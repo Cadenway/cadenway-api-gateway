@@ -15,6 +15,7 @@ import type {
   CodeSent,
   CodeVerification,
   CurrentAvatarReference,
+  CurrentStatusMessage,
   DeletionRequest,
   DeletionScheduled,
   EmailChangeCodeSent,
@@ -58,6 +59,7 @@ import type {
   SignUpRequest,
   SignUpVerification,
   StartAvatarUpload,
+  StatusMessageInput,
   TwoStepChange,
   TwoStepVerification,
   User,
@@ -80,6 +82,7 @@ import {
   GetAvatarReferenceInternalResponse,
   GetAvatarUploadStateInternalResponse,
   GetSignInChallengeSecurityKeyOptionsInternalResponse,
+  GetStatusMessageInternalResponse,
   GetTwoStepVerificationInternalResponse,
   GetUserResponse,
   InspectPasswordResetLinkInternalResponse,
@@ -98,6 +101,7 @@ import {
   ReserveAvatarUploadInternalResponse,
   RevokeOtherSessionsInternalResponse,
   ScheduleAccountDeletionInternalResponse,
+  SetStatusMessageInternalResponse,
   SignInWithCodeInternalResponse,
   SignInWithPasswordInternalResponse,
   SignUpInternalResponse,
@@ -328,6 +332,17 @@ function avatarEtag(
   }
   return { etag };
 }
+
+/**
+ * Constant STATUS_MESSAGE_ETAG
+ *
+ * @description
+ * The strong `ETag` identity-service sends with the version of a status message, `"<version>"`:
+ * `"0"` included, the version of an account whose message never changed.
+ *
+ * @type {RegExp}
+ */
+const STATUS_MESSAGE_ETAG: RegExp = /^"(?:0|[1-9][0-9]*)"$/u;
 
 /**
  * Function signInOf
@@ -919,6 +934,98 @@ export class IdentityServiceClient {
     const operation = 'getAvatarReferenceInternal';
     const response = await answered(operation, this.routes.getAvatarReferenceInternal(userId));
     return expectBody(operation, response, 200, GetAvatarReferenceInternalResponse);
+  }
+
+  /**
+   * Method getStatusMessage
+   *
+   * @description
+   * `GET /internal/v1/users/{userId}/status-message` as the user of the current organization
+   * context, retried once on a connection error or a `503`, as any read.
+   *
+   * @param {string} userId - Id of the account (a UUID), as the introspection returned it.
+   * @returns {Promise<CurrentStatusMessage>} The current message, `null` when there is none or it
+   * expired, and the version of the status message of the account.
+   * @throws {ProblemException} `404 user.not-found`, or `503 upstream.*` when identity-service
+   * cannot answer or answers outside its contract.
+   */
+  public async getStatusMessage(userId: string): Promise<CurrentStatusMessage> {
+    const operation = 'getStatusMessageInternal';
+    const response = await answered(operation, this.routes.getStatusMessageInternal(userId));
+    return expectBody(operation, response, 200, GetStatusMessageInternalResponse);
+  }
+
+  /**
+   * Method setStatusMessage
+   *
+   * @description
+   * `PUT /internal/v1/users/{userId}/status-message` as the user of the current organization
+   * context, with the `If-Match` of the public request relayed unchanged. Not retried, although it
+   * is a `PUT`: a save identity-service already applied moves the version, so a conditional
+   * retry would answer a misleading `412`; the web application reads the message again when the
+   * outcome of a save is unknown.
+   *
+   * The body is rebuilt member by member, so that only the members of the internal contract
+   * travel. `icon` and `clearAfter` are those the public validator of the route accepted, from the
+   * same enumerations of `@cadenway/contracts`.
+   *
+   * @param {string} userId - Id of the account (a UUID), as the introspection returned it.
+   * @param {{ readonly icon: string; readonly text: string; readonly clearAfter: string }} message - The whole message: pictogram, text and expiry choice.
+   * @param {string | undefined} ifMatch - `If-Match` of the public request.
+   * @returns {Promise<CurrentStatusMessage>} The stored message and its version.
+   * @throws {ProblemException} `400 request.invalid`, `404 user.not-found`,
+   * `412 request.version-mismatch`, or `503 upstream.*`.
+   */
+  public async setStatusMessage(
+    userId: string,
+    message: { readonly icon: string; readonly text: string; readonly clearAfter: string },
+    ifMatch: string | undefined,
+  ): Promise<CurrentStatusMessage> {
+    const operation = 'setStatusMessageInternal';
+    const options: InternalRequestInit = { ...NOT_RETRIED, ...ifMatchHeader(ifMatch) };
+    const body: StatusMessageInput = {
+      icon: message.icon as StatusMessageInput['icon'],
+      text: message.text,
+      clearAfter: message.clearAfter as StatusMessageInput['clearAfter'],
+    };
+    const response = await answered(
+      operation,
+      this.routes.setStatusMessageInternal(userId, body, options),
+    );
+    return expectBody(operation, response, 200, SetStatusMessageInternalResponse);
+  }
+
+  /**
+   * Method clearStatusMessage
+   *
+   * @description
+   * `DELETE /internal/v1/users/{userId}/status-message` as the user of the current organization
+   * context, with the `If-Match` of the public request relayed unchanged. Not retried, for the
+   * reason of `setStatusMessage`: a clear already applied moves the version.
+   *
+   * @param {string} userId - Id of the account (a UUID), as the introspection returned it.
+   * @param {string | undefined} ifMatch - `If-Match` of the public request.
+   * @returns {Promise<{ etag: string }>} The strong `ETag` of the version after the clear.
+   * @throws {ProblemException} `400 request.invalid`, `404 user.not-found`,
+   * `412 request.version-mismatch`, or `503 upstream.failed` for a status other than `204` or an
+   * absent or malformed `ETag`.
+   */
+  public async clearStatusMessage(
+    userId: string,
+    ifMatch: string | undefined,
+  ): Promise<{ etag: string }> {
+    const operation = 'clearStatusMessageInternal';
+    const options: InternalRequestInit = { ...NOT_RETRIED, ...ifMatchHeader(ifMatch) };
+    const response = await answered(
+      operation,
+      this.routes.clearStatusMessageInternal(userId, options),
+    );
+    expectStatus(operation, response, 204);
+    const etag: string | null = response.headers.get('ETag');
+    if (etag === null || !STATUS_MESSAGE_ETAG.test(etag)) {
+      throw outsideContract(IDENTITY_SERVICE, operation, 'no strong status message ETag');
+    }
+    return { etag };
   }
 
   /**

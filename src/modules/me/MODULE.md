@@ -1,10 +1,12 @@
 # Current account
 
 Owns the public current-user HTTP operations under `/v1/me`: the account and its profile
-(`GET /v1/me`, `PATCH /v1/me`) and the security of the account (`PUT /v1/me/password`,
-`POST /v1/me/email-change` and its `confirmation`, `POST /v1/me/deletion`). Reads and changes the
-account of the verified session using the Identity port; identity-service checks the values, the
-version, the passwords, the codes and the recent authentication.
+(`GET /v1/me`, `PATCH /v1/me`), the status message of the account (`GET`, `PUT` and
+`DELETE /v1/me/status-message`, `StatusMessageController`) and the security of the account
+(`PUT /v1/me/password`, `POST /v1/me/email-change` and its `confirmation`, `POST /v1/me/deletion`).
+Reads and changes the account of the verified session using the Identity ports (`IdentityUsers`,
+`IdentityStatusMessages`); identity-service checks the values, the version, the passwords, the
+codes and the recent authentication, and computes the expiry of a status message.
 
 ## Public entry points
 
@@ -37,3 +39,33 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   the defaults of the contract (`null`, `null`, `Europe/Paris`) by the shared `toCurrentUser`;
   `passwordChangedAt` is passed on when identity-service sends it and left out otherwise.
 - Passwords and codes are never logged.
+
+## Status message
+
+| Public route                   | Internal call (identity-service), actor `user`      | Answer         |
+| ------------------------------ | --------------------------------------------------- | -------------- |
+| `GET /v1/me/status-message`    | `GET /internal/v1/users/{userId}/status-message`    | `200` + `ETag` |
+| `PUT /v1/me/status-message`    | `PUT /internal/v1/users/{userId}/status-message`    | `200` + `ETag` |
+| `DELETE /v1/me/status-message` | `DELETE /internal/v1/users/{userId}/status-message` | `204` + `ETag` |
+
+- `userId` is the user of the introspected session, never an id of the request. Session only, as
+  the other routes of the module.
+- `If-Match` is optional. The gateway checks it against the public pattern (`"<version>"`; a
+  weak tag, `*`, a list or a bare number answers `400 request.invalid` before any call) and relays
+  it unchanged; identity-service compares it and answers `412 request.version-mismatch` with
+  `details.version`, which is relayed. The `PUT` body is checked strictly with the generated
+  validator (`SetStatusMessageBody`: every member required, no other member, a text of 80 UTF-16
+  code units at most with a visible character), then rebuilt member by member.
+- `ETag` on the `200` of the read and of the save is `"<version>"` of the body, set by the
+  `EtagInterceptor` of the kit; on the `204` of the clear it is the one identity-service sent,
+  checked as a strong version (absent or malformed: `503 upstream.failed`). Every answer, errors
+  and malformed JSON bodies included, carries `Cache-Control: no-store`.
+- Accepted client errors of identity-service: `400 request.invalid` and
+  `412 request.version-mismatch` on `PUT` and `DELETE`, none on `GET`. `404 user.not-found` is
+  `401 auth.session-expired`; any other client error, such as the `404 http.not-found` of an
+  identity-service that does not serve these routes yet, is `503 upstream.failed`.
+- The save and the clear are not retried after a connection error or a `503`, although they are
+  `PUT` and `DELETE`: one already applied moves the version, so a conditional retry would answer a
+  misleading `412`. The web application reads the message again when the outcome is unknown. The
+  read is retried once, as any `GET`.
+- The text of a message is never logged.

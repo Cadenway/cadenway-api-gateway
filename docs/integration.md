@@ -40,6 +40,15 @@ mapped to its internal route of `openapi/internal/identity-service.yaml`:
 | `GET /v1/me`                              | Session                        | `GET /internal/v1/users/{userId}`, `user`                       |
 | `PATCH /v1/me`                            | Cross-site, session            | `PATCH /internal/v1/users/{userId}`, `user`                     |
 
+The status message routes (`@cadenway/contracts` 0.48.0) follow the same pattern; see the
+[me module](../src/modules/me/MODULE.md#status-message) for `If-Match`, `ETag`, retries and errors:
+
+| Public route                   | Guards              | Internal call, actor                                        |
+| ------------------------------ | ------------------- | ----------------------------------------------------------- |
+| `GET /v1/me/status-message`    | Session             | `GET /internal/v1/users/{userId}/status-message`, `user`    |
+| `PUT /v1/me/status-message`    | Cross-site, session | `PUT /internal/v1/users/{userId}/status-message`, `user`    |
+| `DELETE /v1/me/status-message` | Cross-site, session | `DELETE /internal/v1/users/{userId}/status-message`, `user` |
+
 - **Credential guard** (`src/modules/auth/presentation/http/guards/credential/credential.guard.ts`, see
   [Credentials, scopes and rate limit](#credentials-scopes-and-rate-limit)): reads `__Host-cw_session` and introspects it with
   `POST /internal/v1/tokens/introspect` as the actor `system` on every request, without a cache, so

@@ -1504,4 +1504,148 @@ describe('IdentityServiceClient', () => {
       });
     });
   });
+
+  describe('the status message', () => {
+    const user: OrganizationContext = {
+      organizationId: null,
+      actor: { type: 'user', id: CAMILLE.id },
+      role: null,
+      scopes: [],
+    };
+    const url = `http://identity-service.test:3010/internal/v1/users/${CAMILLE.id}/status-message`;
+    const current = {
+      statusMessage: {
+        icon: 'users',
+        text: 'En réunion',
+        clearAfter: '1-hour',
+        clearsAt: '2026-11-28T15:30:00Z',
+      },
+      version: 4,
+    };
+    const save = { icon: 'users', text: 'En réunion', clearAfter: '1-hour' } as const;
+
+    it('reads the message as the user of the context, retrying a 503 once and keeping the members of the contract only', async () => {
+      answer.mockReturnValueOnce(new Response(null, { status: 503 })).mockReturnValueOnce(
+        json(200, {
+          statusMessage: { ...current.statusMessage, internalNote: 'dropped' },
+          version: 4,
+          ownerId: CAMILLE.id,
+        }),
+      );
+
+      await expect(
+        runWithOrganizationContext(user, () => client.getStatusMessage(CAMILLE.id)),
+      ).resolves.toStrictEqual(current);
+      expect(calls).toHaveLength(2);
+      expect(calls[1]).toMatchObject({
+        method: 'GET',
+        url,
+        ifMatch: null,
+        principal: { actor: { type: 'user', id: CAMILLE.id }, organizationId: null },
+      });
+    });
+
+    it('answers a read outside the contract as 503 upstream.failed', async () => {
+      answer.mockReturnValue(json(200, { statusMessage: null }));
+
+      await expect(
+        runWithOrganizationContext(user, () => client.getStatusMessage(CAMILLE.id)),
+      ).rejects.toMatchObject({ problem: { status: 503, code: 'upstream.failed' } });
+    });
+
+    it('saves the message member by member with If-Match unchanged, never retrying the PUT', async () => {
+      answer
+        .mockReturnValueOnce(json(200, { ...current, version: 5 }))
+        .mockReturnValueOnce(new Response(null, { status: 503 }));
+
+      await expect(
+        runWithOrganizationContext(user, () =>
+          client.setStatusMessage(CAMILLE.id, { ...save, extra: true } as typeof save, '"4"'),
+        ),
+      ).resolves.toStrictEqual({ ...current, version: 5 });
+      await expect(
+        runWithOrganizationContext(user, () =>
+          client.setStatusMessage(CAMILLE.id, save, undefined),
+        ),
+      ).rejects.toMatchObject({ problem: { status: 503 } });
+
+      expect(calls).toHaveLength(2);
+      expect(calls[0]).toMatchObject({ method: 'PUT', url, ifMatch: '"4"' });
+      expect(calls[0]?.body).toStrictEqual(save);
+      expect(calls[1]).toMatchObject({ method: 'PUT', url, ifMatch: null });
+    });
+
+    it('relays 412 request.version-mismatch with the current version', async () => {
+      answer.mockReturnValue(
+        json(
+          412,
+          {
+            type: 'about:blank',
+            title: 'Precondition Failed',
+            status: 412,
+            code: 'request.version-mismatch',
+            details: { version: 6 },
+          },
+          'application/problem+json',
+        ),
+      );
+
+      await expect(
+        runWithOrganizationContext(user, () => client.setStatusMessage(CAMILLE.id, save, '"4"')),
+      ).rejects.toMatchObject({
+        problem: { status: 412, code: 'request.version-mismatch', details: { version: 6 } },
+      });
+    });
+
+    it('clears the message with If-Match unchanged and answers the ETag after the clear, never retrying the DELETE', async () => {
+      answer
+        .mockReturnValueOnce(new Response(null, { status: 204, headers: { ETag: '"0"' } }))
+        .mockReturnValueOnce(new Response(null, { status: 503 }));
+
+      await expect(
+        runWithOrganizationContext(user, () => client.clearStatusMessage(CAMILLE.id, '"0"')),
+      ).resolves.toStrictEqual({ etag: '"0"' });
+      await expect(
+        runWithOrganizationContext(user, () => client.clearStatusMessage(CAMILLE.id, undefined)),
+      ).rejects.toMatchObject({ problem: { status: 503 } });
+
+      expect(calls).toHaveLength(2);
+      expect(calls[0]).toMatchObject({ method: 'DELETE', url, body: undefined, ifMatch: '"0"' });
+      expect(calls[1]).toMatchObject({ method: 'DELETE', url, ifMatch: null });
+    });
+
+    it.each([
+      ['no ETag', new Headers()],
+      ['a weak ETag', new Headers({ ETag: 'W/"6"' })],
+      ['an ETag that is not a version', new Headers({ ETag: '"six"' })],
+    ])('answers a clear with %s as 503 upstream.failed', async (_label, headers) => {
+      answer.mockReturnValue(new Response(null, { status: 204, headers }));
+
+      await expect(
+        runWithOrganizationContext(user, () => client.clearStatusMessage(CAMILLE.id, undefined)),
+      ).rejects.toMatchObject({ problem: { status: 503, code: 'upstream.failed' } });
+    });
+
+    it('answers a clear whose status is not 204 as 503 upstream.failed', async () => {
+      answer.mockReturnValue(json(200, current));
+
+      await expect(
+        runWithOrganizationContext(user, () => client.clearStatusMessage(CAMILLE.id, undefined)),
+      ).rejects.toMatchObject({ problem: { status: 503, code: 'upstream.failed' } });
+    });
+
+    it('passes the 404 of an identity-service without these routes on, for the route to answer 503', async () => {
+      answer.mockReturnValue(
+        json(
+          404,
+          { type: 'about:blank', title: 'Not Found', status: 404, code: 'http.not-found' },
+          'application/problem+json',
+        ),
+      );
+
+      await expect(
+        runWithOrganizationContext(user, () => client.getStatusMessage(CAMILLE.id)),
+      ).rejects.toMatchObject({ problem: { status: 404, code: 'http.not-found' } });
+    });
+  });
 });
