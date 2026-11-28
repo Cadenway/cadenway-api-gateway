@@ -9,6 +9,8 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { expectFullConditionalReads } from '../../../../../../../tests/support/conditional-read.js';
+import { unconditionalRead } from '../../../../../../presentation/http/middleware/unconditional-read.middleware.js';
 import { CredentialGuard } from '../../../../../auth/public/credential/credential-guard.js';
 import { RateLimitGuard } from '../../../../../rate-limit/public/requests/rate-limit-guard.js';
 import type { ReminderOperations } from '../../../../application/ports/outbound/notification-service/reminder/reminder-operations.port.js';
@@ -80,6 +82,8 @@ describe('RemindersController', () => {
       .useValue({ canActivate: () => true })
       .compile();
     app = module.createNestApplication();
+    // As `createGatewayApplication` does before every route.
+    app.use(unconditionalRead);
     app.useGlobalFilters(new TestProblemFilter());
     await app.init();
     server = app.getHttpServer() as App;
@@ -114,6 +118,17 @@ describe('RemindersController', () => {
     expect(candidate).toHaveBeenCalledWith(reminderId);
     expect(lookup.mock.invocationCallOrder[0]).toBeLessThan(get.mock.invocationCallOrder[0] ?? 0);
     expect(get).toHaveBeenCalledWith(reminderId, taskId);
+  });
+
+  it('answers a conditional read of the task reminder in full, never 304', async () => {
+    const first = await expectFullConditionalReads((headers) =>
+      request(server).get('/v1/tasks/CAD-482/reminder').set(headers),
+    );
+
+    expect(first.headers.etag).toBe('"3"');
+    expect(first.headers['cache-control']).toBe('private, no-store');
+    expect(first.body).toMatchObject({ id: reminderId, taskKey: 'CAD-482' });
+    expect(getTask).toHaveBeenCalledTimes(3);
   });
 
   it('does not read a reminder once its task is hidden', async () => {

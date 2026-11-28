@@ -1,5 +1,5 @@
 import { ProblemException } from '@cadenway/nest-common';
-import type { Request, Response } from 'express';
+import type { Response } from 'express';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -25,7 +25,6 @@ import { DeleteAttachment } from '../../../../application/use-cases/commands/att
 import { TaskAttachmentController } from './task-attachment.controller.js';
 
 const taskKey = 'CAD-482';
-const plainRequest = { headers: {} } as Request;
 const attachmentId = '019a7004-3b2c-7d4e-8f5a-6b7c8d9e0f15';
 const attachment = {
   id: attachmentId,
@@ -75,16 +74,16 @@ describe('task attachment operations', () => {
   it('checks current task access before every Storage request', async () => {
     const { controller, port, response } = fixture();
     const params = { taskKey, attachmentId };
-    await controller.list({ taskKey }, { limit: 50 }, plainRequest);
+    await controller.list({ taskKey }, { limit: 50 });
     await controller.start(
       { taskKey },
       { fileName: 'capture.png', contentType: 'image/png', sizeBytes: 100 },
       'key',
       response,
     );
-    await controller.get(params, response, plainRequest);
+    await controller.get(params, response);
     await controller.complete(params, response);
-    await controller.download(params, response, plainRequest);
+    await controller.download(params, response);
     await controller.remove(params, '"3"');
     expect(port.authorize.mock.calls).toEqual([
       [taskKey, 'read'],
@@ -123,7 +122,7 @@ describe('task attachment operations', () => {
     port.authorize.mockRejectedValueOnce(
       new ProblemException({ status: 404, code: 'task.not-found', details: { name: 'private' } }),
     );
-    await expect(controller.list({ taskKey }, { limit: 50 }, plainRequest)).rejects.toMatchObject({
+    await expect(controller.list({ taskKey }, { limit: 50 })).rejects.toMatchObject({
       problem: { status: 404, code: 'task.not-found' },
     });
     expect(port.list).not.toHaveBeenCalled();
@@ -137,9 +136,9 @@ describe('task attachment operations', () => {
       undefined,
       response,
     );
-    await controller.get({ taskKey, attachmentId }, response, plainRequest);
+    await controller.get({ taskKey, attachmentId }, response);
     await controller.complete({ taskKey, attachmentId }, response);
-    await controller.download({ taskKey, attachmentId }, response, plainRequest);
+    await controller.download({ taskKey, attachmentId }, response);
     expect(setHeader).toHaveBeenCalledWith(
       'Location',
       `/v1/tasks/${taskKey}/attachments/${attachmentId}`,
@@ -151,16 +150,14 @@ describe('task attachment operations', () => {
   it('rejects metadata for another task or attachment', async () => {
     const { controller, port, response } = fixture();
     port.get.mockResolvedValueOnce({ ...attachment, taskKey: 'CAD-483' });
-    await expect(
-      controller.get({ taskKey, attachmentId }, response, plainRequest),
-    ).rejects.toMatchObject({
+    await expect(controller.get({ taskKey, attachmentId }, response)).rejects.toMatchObject({
       problem: { status: 503, code: 'upstream.failed' },
     });
     port.list.mockResolvedValueOnce({
       items: [{ ...attachment, taskKey: 'CAD-483' }],
       nextCursor: null,
     });
-    await expect(controller.list({ taskKey }, { limit: 50 }, plainRequest)).rejects.toMatchObject({
+    await expect(controller.list({ taskKey }, { limit: 50 })).rejects.toMatchObject({
       problem: { status: 503, code: 'upstream.failed' },
     });
   });

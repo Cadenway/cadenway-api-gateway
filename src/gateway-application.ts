@@ -15,6 +15,7 @@ import helmet from 'helmet';
 import { AppModule } from './app.module.js';
 import type { AppConfig } from './config/app-config.js';
 import { noStore } from './presentation/http/middleware/no-store.middleware.js';
+import { unconditionalRead } from './presentation/http/middleware/unconditional-read.middleware.js';
 import { siteFormProblem } from './problems/public-problem.js';
 
 /**
@@ -113,7 +114,7 @@ export const CORS_MAX_AGE_SECONDS: number = 600;
 const PROFILE_MEDIA_PATH =
   /^\/v1\/(?:(?:me\/avatar|organization\/logo)(?:\/uploads)?|members\/[^/]+\/avatar)\/?$/iu;
 const MEMBERS_PATH = /^\/v1\/members(?:\/[^/]+)?\/?$/iu;
-// One invitation of the current organization: its state is private and never answered with a 304.
+// One invitation of the current organization: its state is private.
 const INVITATION_PATH = /^\/v1\/invitations\/[^/]+\/?$/iu;
 const DOCUMENTS_PATH = /^\/v1\/documents(?:\/[^/]+)?\/?$/iu;
 // All routes addressed by a task key, plus the bulk actions and current-organization collections.
@@ -184,6 +185,8 @@ function noStorePrivateResource(
  * - An incoming `X-Request-Id` or `X-Request-Timeout-Ms` is ignored: a client chooses neither the
  *   reference of its request nor the budget of the internal calls.
  * - Express trusts one proxy hop, Traefik, and computes no entity tag of its own.
+ * - Every `GET` and `HEAD` loses `If-None-Match` and `If-Modified-Since` before any route
+ *   (`unconditionalRead`): a read is answered in full, never with an undeclared `304`.
  * - `helmet` sets its default security headers; `cookie-parser` reads cookies, unsigned, since the
  *   session token is opaque and checked by identity-service.
  * - CORS answers the origins of `ALLOWED_ORIGINS` only, by exact comparison and with credentials.
@@ -236,6 +239,9 @@ export async function createGatewayApplication(
     acceptIncomingRequestTimeout: false,
     logDestination,
   });
+  // Before every route: no public read declares a 304, and a version ETag is no cache validator,
+  // since the same URL and version can be another account's or another organization's.
+  app.use(unconditionalRead);
   app.use(
     QUERY_PATH,
     (error: unknown, request: Request, response: Response, next: NextFunction): void => {
@@ -305,14 +311,8 @@ export async function createGatewayApplication(
     noStorePrivateResource(request, response, next, 'memberId');
   });
   app.use(DOCUMENTS_PATH, (request: Request, response: Response, next: NextFunction): void => {
-    if (request.method === 'GET' || request.method === 'HEAD') {
-      delete request.headers['if-none-match'];
-      delete request.headers['if-modified-since'];
-    }
     noStorePrivateResource(request, response, next, 'documentId');
   });
-  // Keep the numeric ETag available to If-Match writes. It is not a validator of a cached
-  // representation: the same URL and version can refer to different organizations.
   app.use(
     [
       ORGANIZATION_BOUND_PATH,
@@ -323,12 +323,8 @@ export async function createGatewayApplication(
       BILLING_PRIVATE_PATH,
       AUTOMATIONS_PATH,
     ],
-    (request: Request, response: Response, next: NextFunction): void => {
+    (_request: Request, response: Response, next: NextFunction): void => {
       response.setHeader('Cache-Control', 'private, no-store');
-      if (request.method === 'GET' || request.method === 'HEAD') {
-        delete request.headers['if-none-match'];
-        delete request.headers['if-modified-since'];
-      }
       next();
     },
   );

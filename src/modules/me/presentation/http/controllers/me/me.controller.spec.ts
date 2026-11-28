@@ -12,6 +12,7 @@ import {
   identityUnavailable,
   type FakeIdentity,
 } from '../../../../../../../tests/support/fake-identity.js';
+import { expectFullConditionalReads } from '../../../../../../../tests/support/conditional-read.js';
 import { expectPublicResponse } from '../../../../../../../tests/support/public-contract.js';
 import {
   createRouteApplication,
@@ -71,6 +72,35 @@ describe('GET /v1/me', () => {
     expect(response.headers['cache-control']).toBe('no-store');
     expect(identity.introspect).toHaveBeenCalledWith(CAMILLE_TOKEN);
     expect(identity.getUser).toHaveBeenCalledWith(CAMILLE.id);
+  });
+
+  it('answers a conditional read in full, never 304, with the same ETag and no-store', async () => {
+    identity.getUser.mockResolvedValue({ ...CAMILLE });
+
+    const first: request.Response = await expectFullConditionalReads(async (headers) => {
+      const response: request.Response = await request(application.server)
+        .get('/v1/me')
+        .set('Cookie', `__Host-cw_session=${CAMILLE_TOKEN}`)
+        .set(headers);
+      expectPublicResponse('get', '/v1/me', response);
+      return response;
+    });
+
+    expect(first.headers.etag).toBe('"2"');
+    expect(first.headers['cache-control']).toBe('no-store');
+    expect(identity.getUser).toHaveBeenCalledTimes(3);
+  });
+
+  it('answers a conditional HEAD in full, never 304', async () => {
+    identity.getUser.mockResolvedValue({ ...CAMILLE });
+
+    const response: request.Response = await request(application.server)
+      .head('/v1/me')
+      .set('Cookie', `__Host-cw_session=${CAMILLE_TOKEN}`)
+      .set('If-None-Match', '"2"');
+
+    expect(response.status).toBe(200);
+    expect(response.headers.etag).toBe('"2"');
   });
 
   it('reads the account in the organization context of the session: a user, no organization', async () => {

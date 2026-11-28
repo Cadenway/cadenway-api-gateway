@@ -3,6 +3,7 @@ import {
   createFakeIdentity,
   type FakeIdentity,
 } from '../../../../../../../tests/support/fake-identity.js';
+import { expectFullConditionalReads } from '../../../../../../../tests/support/conditional-read.js';
 import {
   createRouteApplication,
   type RouteApplication,
@@ -92,6 +93,20 @@ describe('favorite routes', () => {
   });
   it('covers every declared status', () => {
     expectEveryDeclaredStatus(CASES);
+  });
+  it('answers a conditional read of one favorite in full, never 304', async () => {
+    const first = await expectFullConditionalReads((headers) =>
+      runRouteCase(application, identity, {
+        name: 'conditional favorite read',
+        method: 'get',
+        path: '/v1/me/favorites/{favoriteId}',
+        url: `/v1/me/favorites/${FAVORITE}`,
+        headers,
+        status: 200,
+      }),
+    );
+    expect(first.headers.etag).toBe('"1"');
+    expect(application.task.getFavorite).toHaveBeenCalledTimes(3);
   });
   it.each(CASES.map((routeCase) => [routeCase.name, routeCase] as const))(
     '%s',

@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { expectFullConditionalReads } from '../../../../../../../tests/support/conditional-read.js';
 import {
   createFakeIdentity,
   type FakeIdentity,
@@ -128,6 +129,22 @@ describe('comment and participant routes', () => {
         expect(fakes.task.updateTaskComment).not.toHaveBeenCalled();
       },
     });
+  });
+  it('answers a conditional comment read in full, never 304, with the same ETag and private no-store', async () => {
+    const first = await expectFullConditionalReads((headers) =>
+      runRouteCase(application, identity, {
+        name: 'conditional comment read',
+        method: 'get',
+        path: '/v1/tasks/{taskKey}/comments/{commentId}',
+        url: `/v1/tasks/${TASK}/comments/${COMMENT}`,
+        headers,
+        status: 200,
+      }),
+    );
+
+    expect(first.headers.etag).toBe('"1"');
+    expect(first.headers['cache-control']).toBe('private, no-store');
+    expect(application.task.getTaskComment).toHaveBeenCalledTimes(3);
   });
   it('covers every declared status', () => {
     expectEveryDeclaredStatus(CASES);

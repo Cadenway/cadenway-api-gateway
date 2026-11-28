@@ -98,22 +98,6 @@ function sessionOf(request: Request): RequestSession {
 }
 
 /**
- * Function disableConditionalRead
- *
- * @description
- * Removes `If-None-Match` and `If-Modified-Since` from a read before Express evaluates the
- * freshness of its answer, so that it never answers an undeclared `304`. The `ETag` is the
- * version of the status message, which an expiry does not move and which another account shares:
- * a `304` would keep an expired message, or another account's representation, in the client.
- *
- * @param {Request} request - Incoming read.
- */
-function disableConditionalRead(request: Request): void {
-  delete request.headers['if-none-match'];
-  delete request.headers['if-modified-since'];
-}
-
-/**
  * Class StatusMessageController
  *
  * @description
@@ -130,8 +114,8 @@ function disableConditionalRead(request: Request): void {
  *   compares it and answers `412 request.version-mismatch` with `details.version`.
  * - `ETag: "<version>"` comes from the `EtagInterceptor` of `@cadenway/nest-common` on the `200`
  *   of the read and of the save, and from identity-service, relayed as is, on the `204` of the
- *   clear. `Cache-Control: no-store` comes from `MeRoutesModule`. The read drops
- *   `If-None-Match` and `If-Modified-Since`, so it never answers `304`.
+ *   clear. `Cache-Control: no-store` comes from `MeRoutesModule`. The read never answers
+ *   `304`: `unconditionalRead` drops `If-None-Match` and `If-Modified-Since` of every read.
  * - An account identity-service no longer finds answers `401 auth.session-expired`; any other
  *   client error it is not declared for is `503 upstream.failed`.
  * - The text of a message is never logged.
@@ -220,7 +204,6 @@ export class StatusMessageController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<CurrentStatusMessage> {
-    disableConditionalRead(request);
     const session: RequestSession = sessionOf(request);
     const current: InternalCurrentStatusMessage = await relaySessionUpstream(
       response,

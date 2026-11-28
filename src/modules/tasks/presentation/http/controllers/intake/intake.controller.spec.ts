@@ -14,7 +14,12 @@ import {
 } from 'vitest';
 
 import { StorageServiceClient } from '../../../../../../clients/storage-service.client.js';
-import { createFakeIdentity } from '../../../../../../../tests/support/fake-identity.js';
+import { expectFullConditionalReads } from '../../../../../../../tests/support/conditional-read.js';
+import {
+  createFakeIdentity,
+  type FakeIdentity,
+} from '../../../../../../../tests/support/fake-identity.js';
+import { runRouteCase } from '../../../../../../../tests/support/route-cases.js';
 import {
   createRouteApplication,
   type RouteApplication,
@@ -521,5 +526,56 @@ describe('anonymous intake HTTP protections', () => {
       .set('Access-Control-Request-Headers', 'content-type,intake-draft-key,idempotency-key');
     expect(preflight.status).toBe(204);
     expect(preflight.headers['access-control-allow-headers']).toContain('Intake-Draft-Key');
+  });
+});
+
+describe('GET /v1/lists/{listId}/intake-form conditional reads', () => {
+  let identity: FakeIdentity;
+  let application: RouteApplication;
+
+  beforeAll(async () => {
+    identity = createFakeIdentity();
+    application = await createRouteApplication(identity);
+  });
+
+  afterAll(async () => {
+    await application.app.close();
+  });
+
+  it('answers a conditional read in full, never 304, with the same ETag and no-store', async () => {
+    const configuration = {
+      title: 'Request',
+      description: null,
+      fields: {
+        description: 'optional' as const,
+        priority: 'optional' as const,
+        dueDate: 'optional' as const,
+        contactEmail: 'required' as const,
+      },
+      defaultStatus: 'triage' as const,
+      defaultAssigneeId: null,
+      publicKey: key,
+      version: 2,
+    };
+    application.task.getIntakeFormConfiguration.mockResolvedValue({
+      body: configuration,
+      version: 2,
+    });
+
+    const first = await expectFullConditionalReads((headers) =>
+      runRouteCase(application, identity, {
+        name: 'conditional intake form read',
+        method: 'get',
+        path: '/v1/lists/{listId}/intake-form',
+        url: `/v1/lists/${listId}/intake-form`,
+        headers,
+        status: 200,
+      }),
+    );
+
+    expect(first.headers.etag).toBe('"2"');
+    expect(first.headers['cache-control']).toBe('no-store');
+    expect(first.body).toEqual(configuration);
+    expect(application.task.getIntakeFormConfiguration).toHaveBeenCalledTimes(3);
   });
 });

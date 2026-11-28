@@ -4,8 +4,8 @@ import {
   UpdateNotificationPreferencesResponse,
 } from '@cadenway/contracts/validators/public/inbox';
 import { formatEtag, ProblemException } from '@cadenway/nest-common';
-import { Controller, Get, Inject, Patch, Req, Res, UseGuards } from '@nestjs/common';
-import type { Request, Response } from 'express';
+import { Controller, Get, Inject, Patch, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
 import type { z } from 'zod';
 
 import { conformBody } from '../../../../../../problems/upstream-answer.js';
@@ -47,7 +47,6 @@ export class NotificationPreferencesController {
     organization: false,
   })
   public async get(
-    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<z.output<typeof GetNotificationPreferencesResponse>> {
     const result = conformBody(
@@ -57,8 +56,6 @@ export class NotificationPreferencesController {
       await this.relay(response, () => this.getPreferences.execute()),
     );
     response.setHeader('ETag', formatEtag(result.version));
-    delete request.headers['if-none-match'];
-    delete request.headers['if-modified-since'];
     return result;
   }
 

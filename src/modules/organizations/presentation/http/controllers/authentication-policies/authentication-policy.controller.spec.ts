@@ -1,6 +1,7 @@
 import { getOrganizationContext, type OrganizationContext } from '@cadenway/nest-common';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { expectFullConditionalReads } from '../../../../../../../tests/support/conditional-read.js';
 import {
   ATELIER_NORD_ID,
   CAMILLE,
@@ -544,6 +545,26 @@ describe('routes of /v1/organization/authentication-policy', () => {
     ),
   )('%s', async (_name, routeCase) => {
     await runRouteCase(application, identity, routeCase);
+  });
+
+  it('answers a conditional read in full, never 304, with the same ETag and private no-store', async () => {
+    identity.getAuthenticationPolicy.mockResolvedValue({ ...POLICY });
+
+    const first = await expectFullConditionalReads((headers) =>
+      runRouteCase(application, identity, {
+        name: 'conditional policy read',
+        method: 'get',
+        path: PATH,
+        url: PATH,
+        headers,
+        status: 200,
+      }),
+    );
+
+    expect(first.body).toEqual(POLICY);
+    expect(first.headers.etag).toBe('"2"');
+    expect(first.headers['cache-control']).toBe('private, no-store');
+    expect(identity.getAuthenticationPolicy).toHaveBeenCalledTimes(3);
   });
 
   it('calls identity-service as the user of the session, in its current organization', async () => {

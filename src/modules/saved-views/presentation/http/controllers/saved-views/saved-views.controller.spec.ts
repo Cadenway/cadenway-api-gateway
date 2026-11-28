@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { expectFullConditionalReads } from '../../../../../../../tests/support/conditional-read.js';
 import {
   createFakeIdentity,
   type FakeIdentity,
@@ -127,6 +128,22 @@ describe('saved view routes', () => {
   });
   afterAll(async () => {
     await application.app.close();
+  });
+  it('answers a conditional GET /v1/lists/{listId}/saved-views/{viewId} in full, never 304', async () => {
+    const first = await expectFullConditionalReads((headers) =>
+      runRouteCase(application, identity, {
+        name: 'conditional saved view read',
+        method: 'get',
+        path: '/v1/lists/{listId}/saved-views/{viewId}',
+        url: `/v1/lists/${LIST}/saved-views/${VIEW}`,
+        headers,
+        status: 200,
+      }),
+    );
+
+    expect(first.headers.etag).toBe('"1"');
+    expect(first.headers['cache-control']).toBeUndefined();
+    expect(application.task.getSavedView).toHaveBeenCalledTimes(3);
   });
   it('uses the returned list id in creation and duplication locations', async () => {
     const created = await runRouteCase(application, identity, {

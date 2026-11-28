@@ -5,6 +5,7 @@ import {
 } from '@cadenway/contracts/validators/internal/task-service';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { expectFullConditionalReads } from '../../../../../../../tests/support/conditional-read.js';
 import {
   createFakeIdentity,
   type FakeIdentity,
@@ -253,6 +254,24 @@ describe('routes of /v1/spaces', () => {
 
   afterAll(async () => {
     await application.app.close();
+  });
+
+  it('answers a conditional GET /v1/spaces/{spaceId} in full, never 304', async () => {
+    const first = await expectFullConditionalReads((headers) =>
+      runRouteCase(application, identity, {
+        name: 'conditional space read',
+        method: 'get',
+        path: '/v1/spaces/{spaceId}',
+        url: `/v1/spaces/${SPACE_ID}`,
+        headers,
+        status: 200,
+      }),
+    );
+
+    const space = first.body as { version: number };
+    expect(first.headers.etag).toBe(`"${String(space.version)}"`);
+    expect(first.headers['cache-control']).toBeUndefined();
+    expect(application.task.getSpace).toHaveBeenCalledTimes(3);
   });
 
   it('exercises every status each space route declares', () => {
