@@ -376,6 +376,7 @@ export async function createGatewayApplication(
       '/v1/reminders',
       '/v1/tasks/:taskKey/reminder',
       '/v1/me/notification-preferences',
+      '/v1/me/status-message',
       '/v1/realtime/tickets',
     ],
     (error: unknown, request: Request, response: Response, next: NextFunction): void => {

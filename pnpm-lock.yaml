@@ -171,8 +171,8 @@ importers:
   .:
     dependencies:
       '@cadenway/contracts':
-        specifier: 0.47.0
-        version: 0.47.0
+        specifier: 0.48.0
+        version: 0.48.0
       '@cadenway/nest-common':
         specifier: 0.12.0
         version: 0.12.0(@grpc/grpc-js@1.14.7)(@grpc/proto-loader@0.8.1)(@nestjs/common@12.4.2(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.4.2)(@nestjs/platform-express@12.4.2)(@opentelemetry/api@1.10.0)(drizzle-orm@0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.15.6)(pg@8.23.1))(ioredis@6.0.0)(pg@8.23.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(zod@4.6.7)
@@ -355,8 +355,8 @@ packages:
   '@cacheable/utils@2.5.0':
     resolution: {integrity: sha512-buipgOVDkkPXNR5+xBpDw7Zk2n1EvU7qBJCNUcL7rhQ//kfpOXPAvQ511Os0vpLYJ1pZnvudNytkQt2hst3wqA==}
 
-  '@cadenway/contracts@0.47.0':
-    resolution: {integrity: sha512-swKZ6xEqrvmfFKQOjPsBBNqpQ2eWGB2qHg2X15hhQmAHFodh2Vj4x7Vg9MoDdKjlj4X4+fxVDa5fYgRluloOPg==, tarball: https://npm.pkg.github.com/download/@cadenway/contracts/0.47.0/c0500c33845dbbe4400f69015b64d9ddabd27f28}
+  '@cadenway/contracts@0.48.0':
+    resolution: {integrity: sha512-XfdRV+xATXkKqcELSpD8z0A0y9HicMamOq7ppxaUpJAWV+N+BDqvUl2strJ+dyd4tBpQuKL0mk68Fy3IyjBq4w==, tarball: https://npm.pkg.github.com/download/@cadenway/contracts/0.48.0/e928dc3c902170162dda3e41e72dba4d0834a14c}
 
   '@cadenway/nest-common@0.12.0':
     resolution: {integrity: sha512-0BUPKUyESBTqUucJ2rSexin9HIsXWui62ki+VlXLBpPjCZMBUvF4dfD4p6IAnhKV/BbER0hTQMiZkEVC6R2GWA==, tarball: https://npm.pkg.github.com/download/@cadenway/nest-common/0.12.0/e0794dc5f057c8e737e8efc1d7a74a692129dc02}
@@ -4015,7 +4015,7 @@ snapshots:
       hashery: 1.5.1
       keyv: 5.6.0
 
-  '@cadenway/contracts@0.47.0':
+  '@cadenway/contracts@0.48.0':
     dependencies:
       zod: 4.6.7
 
