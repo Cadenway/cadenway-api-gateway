@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { expectFullConditionalReads } from '../../../../../../../tests/support/conditional-read.js';
 import {
   createFakeIdentity,
   type FakeIdentity,
@@ -89,6 +90,22 @@ describe('task template routes', () => {
   });
   afterAll(async () => {
     await application.app.close();
+  });
+  it('answers a conditional GET /v1/spaces/{spaceId}/task-templates/{templateId} in full, never 304', async () => {
+    const first = await expectFullConditionalReads((headers) =>
+      runRouteCase(application, identity, {
+        name: 'conditional task template read',
+        method: 'get',
+        path: '/v1/spaces/{spaceId}/task-templates/{templateId}',
+        url: `/v1/spaces/${SPACE}/task-templates/${TEMPLATE}`,
+        headers,
+        status: 200,
+      }),
+    );
+
+    expect(first.headers.etag).toBe('"1"');
+    expect(first.headers['cache-control']).toBeUndefined();
+    expect(application.task.getTaskTemplate).toHaveBeenCalledTimes(3);
   });
   it('uses the returned space id in the creation location', async () => {
     const response = await runRouteCase(application, identity, {

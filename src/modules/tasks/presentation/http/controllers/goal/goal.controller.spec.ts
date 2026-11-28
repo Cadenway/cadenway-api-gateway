@@ -2,6 +2,7 @@ import { ProblemException } from '@cadenway/nest-common';
 import type { Response } from 'express';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { expectFullConditionalReads } from '../../../../../../../tests/support/conditional-read.js';
 import {
   createFakeIdentity,
   type FakeIdentity,
@@ -293,5 +294,39 @@ describe('goal HTTP routes', () => {
   });
   it.each(cases.map((item) => [item.name, item] as const))('%s', async (_name, item) => {
     await runRouteCase(application, identity, item);
+  });
+  it('answers a conditional goal read in full, never 304, with the same ETag', async () => {
+    application.task.getGoal.mockResolvedValue({ body: goal, version: 3 });
+
+    const first = await expectFullConditionalReads((headers) =>
+      runRouteCase(application, identity, {
+        name: 'conditional goal read',
+        method: 'get',
+        path: '/v1/goals/{goalId}',
+        url: `/v1/goals/${goalId}?today=${today}`,
+        headers,
+        status: 200,
+      }),
+    );
+
+    expect(first.headers.etag).toBe('"3"');
+    expect(application.task.getGoal).toHaveBeenCalledTimes(3);
+  });
+  it('answers a conditional goal result read in full, never 304, with the same ETag', async () => {
+    application.task.getGoalResult.mockResolvedValue({ body: result, version: 3 });
+
+    const first = await expectFullConditionalReads((headers) =>
+      runRouteCase(application, identity, {
+        name: 'conditional goal result read',
+        method: 'get',
+        path: '/v1/goals/{goalId}/results/{resultId}',
+        url: `/v1/goals/${goalId}/results/${resultId}`,
+        headers,
+        status: 200,
+      }),
+    );
+
+    expect(first.headers.etag).toBe('"3"');
+    expect(application.task.getGoalResult).toHaveBeenCalledTimes(3);
   });
 });

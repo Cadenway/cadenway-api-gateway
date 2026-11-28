@@ -2,6 +2,7 @@ import { ProblemException } from '@cadenway/nest-common';
 import type { Response } from 'express';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { expectFullConditionalReads } from '../../../../../../../tests/support/conditional-read.js';
 import {
   createFakeIdentity,
   type FakeIdentity,
@@ -177,5 +178,37 @@ describe('approval HTTP routes', () => {
   });
   it.each(cases.map((item) => [item.name, item] as const))('%s', async (_name, item) => {
     await runRouteCase(application, identity, item);
+  });
+  it('answers a conditional approval read in full, never 304, with the same ETag and private no-store', async () => {
+    application.task.getTaskApproval.mockResolvedValue({
+      body: {
+        taskKey: key,
+        taskVersion: 13,
+        taskStatus: 'progress',
+        current: {
+          roundId: round,
+          requesterUserId: reviewer,
+          requestedAt: '2026-11-08T10:40:00Z',
+          status: 'pending',
+          reviewers: [],
+        },
+      },
+      version: 13,
+    });
+
+    const first = await expectFullConditionalReads((headers) =>
+      runRouteCase(application, identity, {
+        name: 'conditional approval read',
+        method: 'get',
+        path: '/v1/tasks/{taskKey}/approvals',
+        url: `/v1/tasks/${key}/approvals`,
+        headers,
+        status: 200,
+      }),
+    );
+
+    expect(first.headers.etag).toBe('"13"');
+    expect(first.headers['cache-control']).toBe('private, no-store');
+    expect(application.task.getTaskApproval).toHaveBeenCalledTimes(3);
   });
 });

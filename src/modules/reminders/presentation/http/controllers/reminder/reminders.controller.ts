@@ -102,8 +102,6 @@ export class RemindersController {
     const page = await this.relay(undefined, () =>
       this.listReminders.execute({ organizationId, userId, ...query }, remainingBudgetMs()),
     );
-    delete request.headers['if-none-match'];
-    delete request.headers['if-modified-since'];
     return conformBody('notification-service', 'listReminders', ListRemindersResponse, {
       ...page,
       items: [...page.items],
@@ -122,10 +120,9 @@ export class RemindersController {
   public async getTask(
     @Param(new ZodValidationPipe(GetTaskReminderParams))
     params: z.output<typeof GetTaskReminderParams>,
-    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<z.output<typeof GetTaskReminderResponse>> {
-    return this.versioned(response, request, GetTaskReminderResponse, 'getTaskReminder', () =>
+    return this.versioned(response, GetTaskReminderResponse, 'getTaskReminder', () =>
       this.access.execute('getTask', params.taskKey),
     );
   }
@@ -170,10 +167,9 @@ export class RemindersController {
   })
   public async get(
     @Param(new ZodValidationPipe(GetReminderParams)) params: z.output<typeof GetReminderParams>,
-    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<z.output<typeof GetReminderResponse>> {
-    return this.versioned(response, request, GetReminderResponse, 'getReminder', () =>
+    return this.versioned(response, GetReminderResponse, 'getReminder', () =>
       this.access.execute('get', params.reminderId.toLowerCase()),
     );
   }
@@ -192,12 +188,8 @@ export class RemindersController {
     @IfMatchHeader() ifMatch: string | undefined,
     @Res({ passthrough: true }) response: Response,
   ): Promise<z.output<typeof UpdateReminderNoteResponse>> {
-    return this.versioned(
-      response,
-      undefined,
-      UpdateReminderNoteResponse,
-      'updateReminderNote',
-      () => this.access.execute('update', params.reminderId.toLowerCase(), body, ifMatch),
+    return this.versioned(response, UpdateReminderNoteResponse, 'updateReminderNote', () =>
+      this.access.execute('update', params.reminderId.toLowerCase(), body, ifMatch),
     );
   }
 
@@ -235,7 +227,7 @@ export class RemindersController {
     @IfMatchHeader() ifMatch: string | undefined,
     @Res({ passthrough: true }) response: Response,
   ): Promise<z.output<typeof SnoozeReminderResponse>> {
-    return this.versioned(response, undefined, SnoozeReminderResponse, 'snoozeReminder', () =>
+    return this.versioned(response, SnoozeReminderResponse, 'snoozeReminder', () =>
       this.access.execute('snooze', params.reminderId.toLowerCase(), body, ifMatch),
     );
   }
@@ -255,14 +247,13 @@ export class RemindersController {
     @IfMatchHeader() ifMatch: string | undefined,
     @Res({ passthrough: true }) response: Response,
   ): Promise<z.output<typeof CompleteReminderResponse>> {
-    return this.versioned(response, undefined, CompleteReminderResponse, 'completeReminder', () =>
+    return this.versioned(response, CompleteReminderResponse, 'completeReminder', () =>
       this.access.execute('complete', params.reminderId.toLowerCase(), undefined, ifMatch),
     );
   }
 
   private async versioned<T extends { version: number }>(
     response: Response,
-    request: Request | undefined,
     schema: z.ZodType<T>,
     operation: string,
     call: () => Promise<T>,
@@ -274,10 +265,6 @@ export class RemindersController {
       await this.relay(response, call),
     );
     response.setHeader('ETag', formatEtag(result.version));
-    if (request) {
-      delete request.headers['if-none-match'];
-      delete request.headers['if-modified-since'];
-    }
     return result;
   }
 

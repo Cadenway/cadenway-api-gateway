@@ -2,6 +2,7 @@ import { ProblemException } from '@cadenway/nest-common';
 import type { Response } from 'express';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { expectFullConditionalReads } from '../../../../../../../tests/support/conditional-read.js';
 import {
   createFakeIdentity,
   type FakeIdentity,
@@ -224,6 +225,20 @@ describe('custom field routes', () => {
   afterAll(async () => application.app.close());
   it('covers every declared status', () => {
     expectEveryDeclaredStatus(cases);
+  });
+  it('answers a conditional read of one space custom field in full, never 304', async () => {
+    const first = await expectFullConditionalReads((headers) =>
+      runRouteCase(application, identity, {
+        name: 'conditional custom field read',
+        method: 'get',
+        path: '/v1/spaces/{spaceId}/custom-fields/{fieldId}',
+        url: `/v1/spaces/${spaceId}/custom-fields/${fieldId}`,
+        headers,
+        status: 200,
+      }),
+    );
+    expect(first.headers.etag).toBe(`"${String((first.body as { version: number }).version)}"`);
+    expect(application.task.getSpaceCustomField).toHaveBeenCalledTimes(3);
   });
   it.each(cases.map((routeCase) => [routeCase.name, routeCase] as const))(
     '%s',

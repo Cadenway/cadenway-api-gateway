@@ -359,7 +359,8 @@ export class InvitationsController {
    * organization-service decides who may read it (owner and admins). A caller who left the
    * organization (`404 organization.not-found`) gets the declared `404 invitation.not-found`. The
    * answer is private to the organization: `Cache-Control: private, no-store` (see
-   * `createGatewayApplication`), and no conditional request is answered with a `304`.
+   * `createGatewayApplication`), and no conditional request is answered with a `304`
+   * (`unconditionalRead`).
    *
    * The handler writes the answer itself, so the `EtagInterceptor` of the kit sees no body and
    * sets no `ETag`: the expiry changes the state of an invitation without a new `version`, so a

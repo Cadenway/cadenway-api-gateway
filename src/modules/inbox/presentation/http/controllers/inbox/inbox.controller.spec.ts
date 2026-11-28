@@ -18,6 +18,8 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { expectFullConditionalReads } from '../../../../../../../tests/support/conditional-read.js';
+import { unconditionalRead } from '../../../../../../presentation/http/middleware/unconditional-read.middleware.js';
 import { attachVerifiedCredential } from '../../../../../../presentation/http/session/request-session.js';
 import { CredentialGuard } from '../../../../../auth/public/credential/credential-guard.js';
 import { RateLimitGuard } from '../../../../../rate-limit/public/requests/rate-limit-guard.js';
@@ -92,6 +94,8 @@ describe('InboxController', () => {
       .useValue({ canActivate: () => true })
       .compile();
     app = module.createNestApplication();
+    // As `createGatewayApplication` does before every route.
+    app.use(unconditionalRead);
     app.useGlobalInterceptors(new OrganizationContextInterceptor());
     app.useGlobalFilters(new TestProblemFilter());
     await app.init();
@@ -149,5 +153,14 @@ describe('InboxController', () => {
     const result = await request(server).post('/v1/inbox/notifications/read-all');
     expect(result.status).toBe(200);
     expect(result.body).toEqual({ markedRead: 1, unreadCount: 0 });
+  });
+
+  it('answers a conditional unread-count read in full, never 304', async () => {
+    const first = await expectFullConditionalReads((headers) =>
+      request(server).get('/v1/inbox/unread-count').set(headers),
+    );
+
+    expect(first.body).toEqual({ unreadCount: 1 });
+    expect(unread).toHaveBeenCalledTimes(3);
   });
 });

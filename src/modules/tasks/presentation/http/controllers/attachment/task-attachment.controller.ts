@@ -26,11 +26,10 @@ import {
   Param,
   Post,
   Query,
-  Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
-import type { Request, Response } from 'express';
+import type { Response } from 'express';
 import type { z } from 'zod';
 
 import { conformBody, outsideContract } from '../../../../../../problems/upstream-answer.js';
@@ -85,12 +84,6 @@ const REMOVE: AcceptedProblems = {
   412: ['request.version-mismatch'],
 };
 
-/** Prevents Express from returning an undeclared conditional 304 for these JSON reads. */
-function disableConditionalRead(request: Request): void {
-  delete request.headers['if-none-match'];
-  delete request.headers['if-modified-since'];
-}
-
 /** Public attachment operations guarded by the task's current visibility. */
 @Controller('v1/tasks/:taskKey/attachments')
 @UseGuards(CredentialGuard, RateLimitGuard)
@@ -121,7 +114,6 @@ export class TaskAttachmentController {
     params: z.output<typeof ListTaskAttachmentsParams>,
     @Query(new ZodValidationPipe(ListTaskAttachmentsQueryParams.strict()))
     query: z.output<typeof ListTaskAttachmentsQueryParams>,
-    @Req() request: Request,
   ): Promise<z.output<typeof ListTaskAttachmentsResponse>> {
     const result = conformBody(
       'storage-service',
@@ -136,7 +128,6 @@ export class TaskAttachmentController {
         'an attachment outside the task',
       );
     }
-    disableConditionalRead(request);
     return result;
   }
 
@@ -184,7 +175,6 @@ export class TaskAttachmentController {
     @Param(new ZodValidationPipe(GetTaskAttachmentParams))
     params: z.output<typeof GetTaskAttachmentParams>,
     @Res({ passthrough: true }) response: Response,
-    @Req() request: Request,
   ): Promise<z.output<typeof GetTaskAttachmentResponse>> {
     const result = conformBody(
       'storage-service',
@@ -207,7 +197,6 @@ export class TaskAttachmentController {
       );
     }
     response.setHeader('ETag', formatEtag(result.version));
-    disableConditionalRead(request);
     return result;
   }
 
@@ -261,7 +250,6 @@ export class TaskAttachmentController {
     @Param(new ZodValidationPipe(GetTaskAttachmentDownloadParams))
     params: z.output<typeof GetTaskAttachmentDownloadParams>,
     @Res({ passthrough: true }) response: Response,
-    @Req() request: Request,
   ): Promise<z.output<typeof GetTaskAttachmentDownloadResponse>> {
     const result = conformBody(
       'storage-service',
@@ -274,7 +262,6 @@ export class TaskAttachmentController {
       ),
     );
     response.setHeader('Cache-Control', 'no-store');
-    disableConditionalRead(request);
     return result;
   }
 

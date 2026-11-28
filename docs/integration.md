@@ -562,6 +562,16 @@ on another origin than the applications, not prescribed by a rule:
   `Origin` to the same list.
 - An incoming `X-Request-Id` or `X-Request-Timeout-Ms` is ignored: a client chooses neither the
   reference of its request nor the budget of the internal calls.
+- Every read is answered in full, never `304`: `unconditionalRead`
+  (`src/presentation/http/middleware/`) removes `If-None-Match` and `If-Modified-Since` from every
+  `GET` and `HEAD` before any route. No public read of the installed contracts declares `304`, and
+  Express would otherwise answer one for an `ETag` that matches, or for `If-None-Match: *` on any
+  successful read. The `ETag` of a read is the `version` of a resource, kept for the `If-Match` of a
+  later write; it is no cache validator, since the same URL and version can be another account's or
+  another organization's representation, and some state (an expiry) changes without a new version.
+  Express computes no `ETag` of its own (`etag` disabled), each route keeps the `Cache-Control` its
+  contract declares, and other methods keep both headers. Its spec fails once an installed public
+  read declares `304`, which must then be exempted from the middleware first.
 
 ## Logging And Tracing
 

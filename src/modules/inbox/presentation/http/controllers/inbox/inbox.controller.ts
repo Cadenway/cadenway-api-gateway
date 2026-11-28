@@ -85,8 +85,6 @@ export class InboxController {
         },
       ),
     );
-    delete request.headers['if-none-match'];
-    delete request.headers['if-modified-since'];
     return conformBody(
       'notification-service',
       'listInboxNotifications',
@@ -103,12 +101,8 @@ export class InboxController {
     organization: true,
     organizationPrecondition: true,
   })
-  public async unreadCount(
-    @Req() request: Request,
-  ): Promise<z.output<typeof GetInboxUnreadCountResponse>> {
+  public async unreadCount(): Promise<z.output<typeof GetInboxUnreadCountResponse>> {
     const result = await this.relay(() => this.unread.execute());
-    delete request.headers['if-none-match'];
-    delete request.headers['if-modified-since'];
     return conformBody(
       'notification-service',
       'getInboxUnreadCount',

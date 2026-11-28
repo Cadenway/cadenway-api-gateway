@@ -9,6 +9,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { unconditionalRead } from '../../../../../../presentation/http/middleware/unconditional-read.middleware.js';
 import { CredentialGuard } from '../../../../../auth/public/credential/credential-guard.js';
 import { RateLimitGuard } from '../../../../../rate-limit/public/requests/rate-limit-guard.js';
 import { UpdateNotificationPreferences } from '../../../../application/use-cases/commands/preferences/update-notification-preferences/update-notification-preferences.use-case.js';
@@ -61,6 +62,8 @@ describe('NotificationPreferencesController', () => {
       .useValue({ canActivate: () => true })
       .compile();
     app = module.createNestApplication();
+    // As `createGatewayApplication` does before every route.
+    app.use(unconditionalRead);
     app.useGlobalFilters(new TestProblemFilter());
     await app.init();
     server = app.getHttpServer() as App;
