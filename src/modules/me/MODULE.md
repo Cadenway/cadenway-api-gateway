@@ -60,6 +60,10 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   `EtagInterceptor` of the kit; on the `204` of the clear it is the one identity-service sent,
   checked as a strong version (absent or malformed: `503 upstream.failed`). Every answer, errors
   and malformed JSON bodies included, carries `Cache-Control: no-store`.
+- The read drops `If-None-Match` and `If-Modified-Since` before Express evaluates freshness, so
+  it is always answered in full, never with the undeclared `304`: an expiry does not move the
+  version, and another account can have the same version, so the `ETag` is not a cache
+  validator of the representation.
 - Accepted client errors of identity-service: `400 request.invalid` and
   `412 request.version-mismatch` on `PUT` and `DELETE`, none on `GET`. `404 user.not-found` is
   `401 auth.session-expired`; any other client error, such as the `404 http.not-found` of an

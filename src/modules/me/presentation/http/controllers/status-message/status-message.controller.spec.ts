@@ -620,6 +620,52 @@ describe('the status message under /v1/me/status-message', () => {
     expect(identity.setStatusMessage).not.toHaveBeenCalled();
   });
 
+  it('answers a read with the previous ETag in full after the message expired, never 304', async () => {
+    identity.getStatusMessage
+      .mockResolvedValueOnce(IN_A_MEETING)
+      .mockResolvedValueOnce({ statusMessage: null, version: 4 });
+    const before: request.Response = await runRouteCase(application, identity, {
+      name: 'before the expiry',
+      method: 'get',
+      path: PATH,
+      url: PATH,
+      status: 200,
+    });
+
+    const after: request.Response = await runRouteCase(application, identity, {
+      name: 'after the expiry, with the previous validators',
+      method: 'get',
+      path: PATH,
+      url: PATH,
+      headers: {
+        'If-None-Match': String(before.headers.etag),
+        'If-Modified-Since': 'Sat, 28 Nov 2026 15:31:00 GMT',
+      },
+      status: 200,
+    });
+
+    expect(before.headers.etag).toBe('"4"');
+    expect(after.body).toStrictEqual({ statusMessage: null, version: 4 });
+    expect(after.headers.etag).toBe('"4"');
+    expectNoStore(after);
+    expect(identity.getStatusMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it('answers a read with If-None-Match * in full, never 304', async () => {
+    identity.getStatusMessage.mockResolvedValue(IN_A_MEETING);
+
+    const response: request.Response = await runRouteCase(application, identity, {
+      name: 'wildcard validator',
+      method: 'get',
+      path: PATH,
+      url: PATH,
+      headers: { 'If-None-Match': '*' },
+      status: 200,
+    });
+
+    expect(response.body).toStrictEqual(IN_A_MEETING);
+  });
+
   it('reads a lower-case if-match like If-Match', async () => {
     identity.clearStatusMessage.mockResolvedValue({ etag: '"8"' });
 
