@@ -16,7 +16,11 @@ and `tasks.yaml` and the client of task-service are implemented (see
 [Task core routes](#task-core-routes)) and covered by the route tests, the client tests and
 `tests/tasks.int-spec.ts`; the sharing, access request, archive, trash and deletion routes are
 implemented (see [Access, archive and trash routes](#access-archive-and-trash-routes)) and covered
-by the route tests, the client tests and `tests/task-access-lifecycle.int-spec.ts`.
+by the route tests, the client tests and `tests/task-access-lifecycle.int-spec.ts`; the audit log,
+invitation link and transfer of ownership routes are implemented (see
+[Audit log, invitation link and transfer of ownership](#audit-log-invitation-link-and-transfer-of-ownership))
+and covered by the route tests, the client tests and
+`tests/organization-administration.int-spec.ts`.
 
 ## Public and internal boundaries
 
@@ -442,6 +446,47 @@ encryption bound to the organization and the operation; `503 task.visibility-una
 task-service cannot decide. See the [tasks module](../src/modules/tasks/MODULE.md). Deploy order:
 none; both internal routes already ship.
 
+### Audit log, invitation link and transfer of ownership
+
+The 14 routes `@cadenway/contracts` 0.51.0 adds to `openapi/public/organizations.yaml` and
+`members.yaml` (B11, B12a, B12b) relay organization-service; see the
+[audit log](../src/modules/audit-log/MODULE.md),
+[invitation links](../src/modules/invitation-links/MODULE.md) and
+[ownership transfers](../src/modules/ownership-transfers/MODULE.md) modules. Covered by the route
+tests, the client tests and `tests/organization-administration.int-spec.ts`.
+
+- **Audit log.** `GET /v1/organization/audit-log` relays its filters (`category` comma-separated
+  or repeated) and opaque cursor unchanged; an unknown parameter is `400 request.invalid` before
+  any call. `GET /v1/organization/audit-log/export` streams the CSV of organization-service with
+  its safe `Content-Disposition` filename, checked before the first byte; the row limit
+  (`422 audit-log.export-row-limit-reached`) comes before any byte. Both answer
+  `Cache-Control: private, no-store`. Owner and admins only, decided by organization-service.
+- **Invitation link.** The link of the current organization (read, create, disable, regenerate)
+  answers `private, no-store`; create and regenerate require `Idempotency-Key`, relayed unchanged
+  and retried once like the keyed invitation batch. `POST /v1/invitation-links/inspection` needs
+  no session (`security: []`): allowed `Origin` and JSON first (`CsrfGuard`), counted per client
+  address, called as the actor `anonymous`, `Cache-Control: no-store`. The acceptance is session
+  only and names the user of the session.
+- **Transfer of ownership.** `POST /v1/organization/ownership-transfer` checks that the role of the
+  introspection is `owner` (`403 organization.role-forbidden`, before any call), then asks
+  identity-service for the recent authentication of the session
+  (`getRecentAuthenticationInternal`; `403 auth.reauthentication-required` with `details.methods`
+  without calling organization-service), then requires `Idempotency-Key` and relays it with
+  `If-Match`. The proposed owner lists, accepts and declines under `/v1/me/ownership-transfers`.
+- **Client address.** Every call relayed to organization-service carries `X-Forwarded-For` with
+  the one client address the gateway trusts (see [Public edge](#public-edge)), which
+  organization-service records in the audit entries of its writes; the existing organization,
+  member, logo and invitation writes carry it too.
+- **Deploy order.** This gateway release can ship before organization-service: until a release of
+  organization-service serves an internal route, its public route answers
+  `503 upstream.unavailable` (`details.service: organization-service`) with `Retry-After: 10`
+  (a `404` whose code the internal route does not declare, such as `http.not-found`, means the
+  route is not served; nothing ran). organization-service enables the transfer routes only once
+  identity-service, task-service and realtime-gateway consume
+  `organization.ownership-transferred.v1`, which is already merged in those services; until then
+  the transfer routes answer the same `503`. `getRecentAuthenticationInternal` of identity-service
+  must be deployed before the transfer request can succeed.
+
 ### Access, archive and trash routes
 
 - The 23 routes of phase P3b-1 follow the task core rules above: the 10 of
@@ -590,7 +635,10 @@ on another origin than the applications, not prescribed by a rule:
 - `trust proxy` is `1`: Express believes the `X-Forwarded-*` headers of one hop, Traefik, and never
   a header the client wrote itself. `request.ip` is then the address Traefik saw:
   `toClientAddress` of `src/presentation/http/mappers/` reads it for the `client` of a sign-in and
-  for the limits per client address.
+  for the limits per client address. `forwardClientAddress` keeps it for the rest of the request,
+  after the body parsers, and the organization-service client sends it, one IPv4 or IPv6 address
+  and nothing else, in `X-Forwarded-For` for the audit log; a header the client wrote never
+  reaches an internal service.
 - `helmet` with its defaults.
 - `cookie-parser` without a secret: the session token is opaque and verified by introspection, so
   no cookie is signed.

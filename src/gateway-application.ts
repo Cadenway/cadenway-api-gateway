@@ -14,6 +14,7 @@ import helmet from 'helmet';
 
 import { AppModule } from './app.module.js';
 import type { AppConfig } from './config/app-config.js';
+import { forwardClientAddress } from './presentation/http/middleware/client-address.middleware.js';
 import { noStore } from './presentation/http/middleware/no-store.middleware.js';
 import { unconditionalRead } from './presentation/http/middleware/unconditional-read.middleware.js';
 import { siteFormProblem } from './problems/public-problem.js';
@@ -119,7 +120,10 @@ const INVITATION_PATH = /^\/v1\/invitations\/[^/]+\/?$/iu;
 const DOCUMENTS_PATH = /^\/v1\/documents(?:\/[^/]+)?\/?$/iu;
 // All routes addressed by a task key, plus the bulk actions and current-organization collections.
 const ORGANIZATION_BOUND_PATH =
-  /^\/v1\/(?:tasks\/[^/]+(?:\/[^/]+)*|attachments\/largest|organization(?:\/authentication-policy)?|archives\/(?:lists|tasks)|trash\/(?:empty|entries(?:\/[^/]+(?:\/restore)?)?))\/?$/iu;
+  /^\/v1\/(?:tasks\/[^/]+(?:\/[^/]+)*|attachments\/largest|organization(?:\/(?:authentication-policy|audit-log(?:\/export)?|invitation-link(?:\/regenerate)?|ownership-transfer))?|archives\/(?:lists|tasks)|trash\/(?:empty|entries(?:\/[^/]+(?:\/restore)?)?))\/?$/iu;
+// The transfers of ownership proposed to the caller, and the answers to one.
+const RECEIVED_OWNERSHIP_TRANSFERS_PATH =
+  /^\/v1\/me\/ownership-transfers(?:\/[^/]+\/(?:accept|decline))?\/?$/iu;
 const ONBOARDING_PATH = /^\/v1\/me\/onboarding(?:\/(?:checklist|finish))?\/?$/iu;
 const SEARCH_PATH = /^\/v1\/search\/?$/iu;
 const BILLING_PRIVATE_PATH = /^\/v1\/billing\/(?:subscription|checkout|invoices)\/?$/iu;
@@ -192,6 +196,8 @@ function noStorePrivateResource(
  * - CORS answers the origins of `ALLOWED_ORIGINS` only, by exact comparison and with credentials.
  *   A preflight from any other origin gets no `Access-Control-Allow-Origin`, so the browser
  *   refuses the request.
+ * - The trusted client address of each request (`forwardClientAddress`) travels to
+ *   organization-service in `X-Forwarded-For`, for its audit log.
  *
  * @param {Readonly<AppConfig>} config - Validated configuration of the gateway.
  * @param {CreateApplicationOptions['logDestination']} logDestination - Stream of the log lines;
@@ -318,6 +324,7 @@ export async function createGatewayApplication(
       ORGANIZATION_BOUND_PATH,
       MEMBERS_PATH,
       INVITATION_PATH,
+      RECEIVED_OWNERSHIP_TRANSFERS_PATH,
       ONBOARDING_PATH,
       SEARCH_PATH,
       BILLING_PRIVATE_PATH,
@@ -334,6 +341,7 @@ export async function createGatewayApplication(
       PROFILE_MEDIA_PATH,
       MEMBERS_PATH,
       INVITATION_PATH,
+      RECEIVED_OWNERSHIP_TRANSFERS_PATH,
       DOCUMENTS_PATH,
       ONBOARDING_PATH,
       SEARCH_PATH,
@@ -374,6 +382,7 @@ export async function createGatewayApplication(
       '/v1/me/notification-preferences',
       '/v1/me/status-message',
       '/v1/realtime/tickets',
+      '/v1/invitation-links/inspection',
     ],
     (error: unknown, request: Request, response: Response, next: NextFunction): void => {
       noStore(request, response, () => {
@@ -423,5 +432,7 @@ export async function createGatewayApplication(
       );
     },
   );
+  // After every body parser, whose callbacks would run outside the store of the client address.
+  app.use(forwardClientAddress);
   return app;
 }

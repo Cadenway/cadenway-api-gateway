@@ -13,6 +13,11 @@ import { beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { ATELIER_NORD_ID, CAMILLE } from '../../tests/support/fake-identity.js';
 import {
   ATELIER_NORD,
+  ATELIER_NORD_AUDIT_PAGE,
+  ATELIER_NORD_LINK,
+  ATELIER_NORD_LINK_PREVIEW,
+  PENDING_TRANSFER,
+  RECEIVED_TRANSFERS,
   INES,
   LUMEN_INVITATION,
   MARC_INVITATION,
@@ -23,6 +28,7 @@ import {
   generateSigningKeys,
   type SigningKeys,
 } from '../../tests/support/test-environment.js';
+import { runWithClientAddress } from '../infrastructure/http/client-address-context.js';
 import { RetryableProblemException } from '../problems/upstream-answer.js';
 import { ORGANIZATION_SERVICE, OrganizationServiceClient } from './organization-service.client.js';
 
@@ -45,6 +51,9 @@ interface RecordedCall {
 
   /** Idempotency key supplied for a reservation. */
   readonly idempotencyKey: string | null;
+
+  /** `X-Forwarded-For` of the call. */
+  readonly forwardedFor: string | null;
 
   /** The internal token, verified as organization-service verifies it. */
   readonly principal: InternalPrincipal;
@@ -164,6 +173,7 @@ describe('OrganizationServiceClient', () => {
         body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
         ifMatch: headers.get('If-Match'),
         idempotencyKey: headers.get('Idempotency-Key'),
+        forwardedFor: headers.get('X-Forwarded-For'),
         principal: await verifier.verify(
           (headers.get('Authorization') ?? '').replace(/^Bearer /u, ''),
         ),
@@ -728,5 +738,341 @@ describe('OrganizationServiceClient', () => {
     await asOwner(() => client.revokeInvitation(MARC_INVITATION.id));
 
     expect(calls).toHaveLength(2);
+  });
+
+  describe('client address', () => {
+    it('sends the trusted client address in X-Forwarded-For on every relayed call', async () => {
+      answer.mockReturnValue(new Response(null, { status: 204 }));
+
+      await runWithClientAddress('203.0.113.9', () =>
+        asOwner(() => client.revokeInvitation(MARC_INVITATION.id)),
+      );
+
+      expect(calls[0]?.forwardedFor).toBe('203.0.113.9');
+    });
+
+    it('sends no X-Forwarded-For outside a request or for a value that is not one address', async () => {
+      answer.mockReturnValue(new Response(null, { status: 204 }));
+
+      await asOwner(() => client.revokeInvitation(MARC_INVITATION.id));
+      await runWithClientAddress('198.51.100.1, 203.0.113.9', () =>
+        asOwner(() => client.revokeInvitation(MARC_INVITATION.id)),
+      );
+
+      expect(calls.map((call) => call.forwardedFor)).toEqual([null, null]);
+    });
+  });
+
+  describe('audit log', () => {
+    it('relays the filters and the cursor and checks the private cache policy', async () => {
+      answer.mockReturnValue(
+        Response.json(ATELIER_NORD_AUDIT_PAGE, {
+          headers: { 'Cache-Control': 'private, no-store' },
+        }),
+      );
+
+      await expect(
+        asOwner(() =>
+          client.listAuditLog({
+            cursor: 'opaque',
+            limit: 20,
+            category: ['members', 'invitations'],
+            actorId: CAMILLE.id,
+          }),
+        ),
+      ).resolves.toEqual(ATELIER_NORD_AUDIT_PAGE);
+      const url = new URL(calls[0]?.url ?? '');
+      expect(url.pathname).toBe('/internal/v1/audit-log');
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        cursor: 'opaque',
+        limit: '20',
+        category: 'members,invitations',
+        actorId: CAMILLE.id,
+      });
+    });
+
+    it('refuses a page without its private cache policy', async () => {
+      answer.mockReturnValue(Response.json(ATELIER_NORD_AUDIT_PAGE));
+
+      await expect(asOwner(() => client.listAuditLog({ limit: 50 }))).rejects.toMatchObject({
+        problem: { status: 503, code: 'upstream.failed' },
+      });
+    });
+
+    it('answers 503 upstream.unavailable with a delay while organization-service does not serve the route', async () => {
+      answer.mockReturnValue(
+        json(404, { type: 'about:blank', title: 'Not Found', status: 404, code: 'http.not-found' }),
+      );
+
+      const failure: unknown = await asOwner(() => client.listAuditLog({ limit: 50 })).catch(
+        (error: unknown) => error,
+      );
+
+      expect(failure).toBeInstanceOf(RetryableProblemException);
+      expect((failure as RetryableProblemException).problem).toMatchObject({
+        status: 503,
+        code: 'upstream.unavailable',
+        details: { service: ORGANIZATION_SERVICE },
+      });
+      expect((failure as RetryableProblemException).retryAfterSeconds).toBe(10);
+    });
+
+    it('streams the CSV export with its safe filename', async () => {
+      const csv = '"Date";"Auteur";"Action";"Cible";"Adresse IP"\n';
+      answer.mockReturnValue(
+        new Response(csv, {
+          headers: {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="atelier-nord-audit-log-2026-11-08.csv"',
+            'Cache-Control': 'private, no-store',
+          },
+        }),
+      );
+
+      const file = await asOwner(() => client.openAuditLogExport({ category: ['members'] }));
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of file.content) chunks.push(chunk);
+
+      expect(file.filename).toBe('atelier-nord-audit-log-2026-11-08.csv');
+      expect(Buffer.concat(chunks).toString('utf8')).toBe(csv);
+      expect(calls[0]?.url).toBe(`${BASE_URL}/internal/v1/audit-log/export?category=members`);
+    });
+
+    it.each([
+      ['an unsafe filename', 'attachment; filename="../secret.csv"', 'text/csv'],
+      ['another media type', 'attachment; filename="log.csv"', 'application/json'],
+      ['no attachment', 'inline', 'text/csv'],
+    ])('refuses an export with %s', async (_name, disposition, contentType) => {
+      answer.mockReturnValue(
+        new Response('x', {
+          headers: {
+            'Content-Type': contentType,
+            'Content-Disposition': disposition,
+            'Cache-Control': 'private, no-store',
+          },
+        }),
+      );
+
+      await expect(asOwner(() => client.openAuditLogExport({}))).rejects.toMatchObject({
+        problem: { status: 503, code: 'upstream.failed' },
+      });
+    });
+
+    it('relays the row limit of the export before any byte', async () => {
+      answer.mockReturnValue(
+        json(422, {
+          type: 'about:blank',
+          title: 'x',
+          status: 422,
+          code: 'audit-log.export-row-limit-reached',
+          details: { maxRows: 10000 },
+        }),
+      );
+
+      await expect(asOwner(() => client.openAuditLogExport({}))).rejects.toMatchObject({
+        problem: {
+          status: 422,
+          code: 'audit-log.export-row-limit-reached',
+          details: { maxRows: 10000 },
+        },
+      });
+    });
+  });
+
+  describe('invitation link', () => {
+    const privateLink = (status: number): Response =>
+      Response.json(ATELIER_NORD_LINK, {
+        status,
+        headers: { 'Cache-Control': 'private, no-store' },
+      });
+
+    it('reads, creates, regenerates and disables the link with the key relayed unchanged', async () => {
+      answer.mockReturnValueOnce(privateLink(200));
+      await expect(asOwner(() => client.getInvitationLink())).resolves.toEqual(ATELIER_NORD_LINK);
+      answer.mockReturnValueOnce(privateLink(201));
+      await asOwner(() => client.createInvitationLink({ validityDays: 7 }, 'create-key'));
+      answer.mockReturnValueOnce(privateLink(200));
+      await asOwner(() => client.regenerateInvitationLink('regenerate-key'));
+      answer.mockReturnValueOnce(new Response(null, { status: 204 }));
+      await asOwner(() => client.disableInvitationLink());
+
+      expect(calls.map((call) => [call.method, call.url, call.idempotencyKey])).toEqual([
+        ['GET', `${BASE_URL}/internal/v1/organization/invitation-link`, null],
+        ['POST', `${BASE_URL}/internal/v1/organization/invitation-link`, 'create-key'],
+        [
+          'POST',
+          `${BASE_URL}/internal/v1/organization/invitation-link/regenerate`,
+          'regenerate-key',
+        ],
+        ['DELETE', `${BASE_URL}/internal/v1/organization/invitation-link`, null],
+      ]);
+      expect(calls[1]?.body).toEqual({ validityDays: 7 });
+      expect(calls[2]?.body).toEqual({});
+    });
+
+    it('retries a keyed creation once after a 503, as its key makes the repeat replay', async () => {
+      answer
+        .mockReturnValueOnce(new Response(null, { status: 503 }))
+        .mockReturnValue(privateLink(201));
+
+      await asOwner(() => client.createInvitationLink({}, 'create-key'));
+
+      expect(calls.map((call) => call.idempotencyKey)).toEqual(['create-key', 'create-key']);
+    });
+
+    it('inspects a token as the actor anonymous, without an organization', async () => {
+      answer.mockReturnValue(Response.json(ATELIER_NORD_LINK_PREVIEW));
+
+      await expect(
+        asOwner(() => client.inspectInvitationLink(ATELIER_NORD_LINK.token)),
+      ).resolves.toEqual(ATELIER_NORD_LINK_PREVIEW);
+      expect(calls[0]).toMatchObject({
+        method: 'POST',
+        url: `${BASE_URL}/internal/v1/invitation-links/inspection`,
+        body: { token: ATELIER_NORD_LINK.token },
+        principal: { actor: { type: 'anonymous', id: null }, organizationId: null },
+      });
+    });
+
+    it('accepts a link for the user, without retrying a 503', async () => {
+      answer.mockReturnValue(new Response(null, { status: 503 }));
+
+      await expect(
+        asOwner(() => client.acceptInvitationLink(CAMILLE.id, ATELIER_NORD_LINK.token)),
+      ).rejects.toMatchObject({ problem: { status: 503 } });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.url).toBe(
+        `${BASE_URL}/internal/v1/users/${CAMILLE.id}/invitation-links/acceptance`,
+      );
+      expect(calls[0]?.principal).toMatchObject({
+        actor: OWNER.actor,
+        organizationId: null,
+        role: null,
+      });
+    });
+
+    it('refuses to sign an account call without a verified user', async () => {
+      await expect(
+        client.acceptInvitationLink(CAMILLE.id, ATELIER_NORD_LINK.token),
+      ).rejects.toThrow('acceptInvitationLinkInternal needs the verified user of the request.');
+      expect(calls).toHaveLength(0);
+    });
+
+    it('relays 404 invitation-link.not-found as it is, the route being served', async () => {
+      answer.mockReturnValue(
+        json(404, {
+          type: 'about:blank',
+          title: 'x',
+          status: 404,
+          code: 'invitation-link.not-found',
+        }),
+      );
+
+      const failure: unknown = await asOwner(() => client.getInvitationLink()).catch(
+        (error: unknown) => error,
+      );
+
+      expect(failure).not.toBeInstanceOf(RetryableProblemException);
+      expect((failure as ProblemException).problem.code).toBe('invitation-link.not-found');
+    });
+  });
+
+  describe('deletions that act on the current link or transfer', () => {
+    it.each([
+      ['the disabling of the invitation link', (): Promise<void> => client.disableInvitationLink()],
+      ['the cancellation of the transfer', (): Promise<void> => client.cancelOwnershipTransfer()],
+    ])(
+      'never repeats %s whose answer was lost, so a newer one is never deleted',
+      async (_name, call) => {
+        answer
+          .mockImplementationOnce(() => {
+            throw new TypeError('fetch failed', {
+              cause: Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }),
+            });
+          })
+          .mockReturnValueOnce(new Response(null, { status: 503 }));
+
+        await expect(asOwner(call)).rejects.toMatchObject({ problem: { status: 503 } });
+        await expect(asOwner(call)).rejects.toMatchObject({ problem: { status: 503 } });
+        expect(calls.map((recorded) => recorded.method)).toEqual(['DELETE', 'DELETE']);
+      },
+    );
+  });
+
+  describe('transfer of ownership', () => {
+    it('relays the key and If-Match of a request and retries it once after a 503', async () => {
+      answer
+        .mockReturnValueOnce(new Response(null, { status: 503 }))
+        .mockReturnValue(Response.json(PENDING_TRANSFER, { status: 201 }));
+
+      await expect(
+        asOwner(() =>
+          client.requestOwnershipTransfer({ memberId: INES.id }, 'transfer-key', '"3"'),
+        ),
+      ).resolves.toEqual(PENDING_TRANSFER);
+      expect(calls).toHaveLength(2);
+      expect(calls[1]).toMatchObject({
+        method: 'POST',
+        url: `${BASE_URL}/internal/v1/organization/ownership-transfer`,
+        body: { memberId: INES.id },
+        idempotencyKey: 'transfer-key',
+        ifMatch: '"3"',
+      });
+    });
+
+    it('reads and cancels the transfer of the organization', async () => {
+      answer.mockReturnValueOnce(Response.json(PENDING_TRANSFER));
+      await asOwner(() => client.getOwnershipTransfer());
+      answer.mockReturnValueOnce(new Response(null, { status: 204 }));
+      await asOwner(() => client.cancelOwnershipTransfer());
+
+      expect(calls.map((call) => call.method)).toEqual(['GET', 'DELETE']);
+    });
+
+    it('lists, accepts and declines the transfers of the user, never retrying an answer', async () => {
+      answer.mockReturnValueOnce(Response.json(RECEIVED_TRANSFERS));
+      await asOwner(() => client.listReceivedOwnershipTransfers(INES.userId, { limit: 10 }));
+      answer.mockReturnValueOnce(new Response(null, { status: 503 }));
+      await expect(
+        asOwner(() => client.acceptOwnershipTransfer(INES.userId, PENDING_TRANSFER.id)),
+      ).rejects.toMatchObject({ problem: { status: 503 } });
+      answer.mockReturnValueOnce(new Response(null, { status: 204 }));
+      await asOwner(() => client.declineOwnershipTransfer(INES.userId, PENDING_TRANSFER.id));
+
+      for (const call of calls) {
+        expect(call.principal).toMatchObject({
+          actor: OWNER.actor,
+          organizationId: null,
+          role: null,
+        });
+      }
+      expect(calls.map((call) => [call.method, call.url])).toEqual([
+        ['GET', `${BASE_URL}/internal/v1/users/${INES.userId}/ownership-transfers?limit=10`],
+        [
+          'POST',
+          `${BASE_URL}/internal/v1/users/${INES.userId}/ownership-transfers/${PENDING_TRANSFER.id}/accept`,
+        ],
+        [
+          'POST',
+          `${BASE_URL}/internal/v1/users/${INES.userId}/ownership-transfers/${PENDING_TRANSFER.id}/decline`,
+        ],
+      ]);
+    });
+
+    it('answers 503 upstream.unavailable while organization-service has not enabled the transfer', async () => {
+      answer.mockReturnValue(
+        json(404, { type: 'about:blank', title: 'Not Found', status: 404, code: 'http.not-found' }),
+      );
+
+      await expect(
+        asOwner(() => client.listReceivedOwnershipTransfers(INES.userId, { limit: 10 })),
+      ).rejects.toMatchObject({
+        problem: {
+          status: 503,
+          code: 'upstream.unavailable',
+          details: { service: ORGANIZATION_SERVICE },
+        },
+      });
+    });
   });
 });

@@ -529,6 +529,427 @@ export interface ReceivedInvitationPage {
 }
 
 /**
+ * Group of an audit action, for the filter of the log: `organization` (profile, logo, transfer of ownership),
+ * `members` (joins, role changes, removals), `invitations` (invitations sent, sent again or
+ * revoked, and the invitation link) or `billing` (plan and quota facts of billing-service). Later versions add
+ * categories (`x-extensible-enum`); a client shows an unknown one without a label.
+ */
+export type AuditCategory = string;
+
+/**
+ * What happened, `<entity>.<fact>`, from the event or the action that recorded it:
+ *
+ * - `organization.created`, `organization.updated` (`details.changed` names the members of
+ *   the profile that moved), `organization.logo-changed`;
+ * - `ownership-transfer.requested` and `ownership-transfer.cancelled` (`details.reason`), with
+ *   the proposed owner as target, and `organization.ownership-transferred`, with the new
+ *   owner as target and the previous owner in `details.previousOwnerUserId` and
+ *   `details.previousOwnerName`; the two role
+ *   changes of a transfer are part of its entry, not entries of their own;
+ * - `member.joined` (`details.role`), `member.role-changed` (`details.role`,
+ *   `details.previousRole`), `member.removed` (`details.role`, the role the member had);
+ * - `invitation.issued` (sent or sent again, `details.role`), `invitation.revoked`;
+ * - `invitation-link.created` (`details.role`, `details.validityDays`,
+ *   `details.allowedEmailDomain`), `invitation-link.regenerated`, `invitation-link.disabled`,
+ *   each with the link as target and never its token;
+ * - `subscription.changed` (`details.plan`, no target), `quota.threshold-reached`
+ *   (`details.metric`, `details.thresholdPercent`).
+ *
+ * Later versions add actions as their producers publish the facts (`x-extensible-enum`); a
+ * client shows an unknown action with a generic label rather than hiding the entry.
+ */
+export type AuditAction = string;
+
+/**
+ * Who did it (column "Auteur"). An action made with a personal API token is recorded as its
+ * user.
+ */
+export interface AuditActor {
+  /**
+     * `user`, `automation`, `git` or `system`, as the `actor` of the events
+     * (`components/events.yaml`). Later versions may add types (`x-extensible-enum`).
+     */
+  type: string;
+  /**
+     * Account id for `user`, rule id for `automation`, integration id for `git`, service name
+     * for `system` (`organization-service`, `billing-service`).
+     * @minLength 1
+     * @maxLength 100
+     */
+  id: string;
+  /**
+     * Name of the person when the entry was recorded; `null` for any other type (the web
+     * application shows "Cadenway" for `system`) and once the account is deleted.
+     * @maxLength 120
+     * @nullable
+     */
+  name: string | null;
+}
+
+/**
+ * What the action was on (the muted text after the action).
+ */
+export interface AuditTarget {
+  /**
+     * `organization`, `member`, `invitation`, `invitation-link` or `quota`. Later versions
+     * add types (`x-extensible-enum`).
+     */
+  type: string;
+  /**
+     * Id of the organization, the membership, the invitation or the invitation link (never
+     * its token), or the metric of a quota (`seats`, `storage`); `null` when the target has
+     * none.
+     * @maxLength 100
+     * @nullable
+     */
+  id: string | null;
+  /**
+     * What the web application shows of the target when the entry was recorded: the name of
+     * the organization or of the member, the invited address. `null` for a quota or an
+     * invitation link, whose label the web application derives from `details`, and once the
+     * account of a member is deleted.
+     * @maxLength 254
+     * @nullable
+     */
+  label: string | null;
+}
+
+/**
+ * A role in the organization, `owner`, `admin`, `member` or `guest` today
+ * (`components/organization.yaml`). Later versions may add roles (`x-extensible-enum`).
+ */
+export type AuditRole = string;
+
+/**
+ * The few values an action needs to be read, each present only for the actions that list it
+ * in `AuditAction`. Never a secret, a token, a password or the content of a task. Later
+ * versions add members; a client ignores those it does not know.
+ */
+export interface AuditDetails {
+  role?: AuditRole;
+  previousRole?: AuditRole;
+  /**
+     * The members of the organization profile that changed.
+     * @maxItems 20
+     * @items.maxLength 50
+     */
+  changed?: string[];
+  /** The plan after the change, `free`, `team` or `enterprise` today. */
+  plan?: string;
+  /** The metric of a quota, `seats` or `storage` today. */
+  metric?: string;
+  /**
+     * The threshold crossed, `80` today.
+     * @minimum 1
+     * @maximum 100
+     */
+  thresholdPercent?: number;
+  /**
+     * How many days an invitation link works.
+     * @minimum 1
+     */
+  validityDays?: number;
+  /**
+     * The domain an invitation link is kept to, or `null` for anybody.
+     * @maxLength 253
+     * @nullable
+     */
+  allowedEmailDomain?: string | null;
+  /**
+     * Why a transfer of ownership ended without happening: `cancelled`, `replaced`,
+     * `declined` or `recipient-ineligible` today (`x-extensible-enum`).
+     */
+  reason?: string;
+  /**
+     * Account of the previous owner of a transfer of ownership, by which organization-service
+     * finds the entry when that account is deleted.
+     */
+  previousOwnerUserId?: string;
+  /**
+     * Name of the previous owner of a transfer of ownership when it was recorded; `null`
+     * once the account of `previousOwnerUserId` is deleted.
+     * @maxLength 120
+     * @nullable
+     */
+  previousOwnerName?: string | null;
+}
+
+/**
+ * One line of the "Journal d'audit". Entries never change once recorded.
+ */
+export interface AuditEntry {
+  /** Id of the entry, a UUID v7. */
+  id: string;
+  /** When the action was committed (column "Date"), a UTC instant. */
+  occurredAt: string;
+  category: AuditCategory;
+  action: AuditAction;
+  actor: AuditActor;
+  /** What the action was on; `null` when it has no target. */
+  target: AuditTarget | null;
+  /**
+     * IPv4 or IPv6 address of the browser or API client (column "Adresse IP"), as the gateway
+     * forwarded it to the recording service; `null` ("—") when none was recorded: always for
+     * `system`, and for the facts of other services, whose events carry no address.
+     * @maxLength 45
+     * @nullable
+     */
+  ipAddress: string | null;
+  details: AuditDetails;
+}
+
+export interface AuditEntryPage {
+  items: AuditEntry[];
+  nextCursor: NextCursor | null;
+  /**
+     * How many days the log keeps an entry of this organization: `90` ("Actions sensibles
+     * des 90 derniers jours"), or `730` on the plan `enterprise` ("Journal d’audit sur 2
+     * ans"). Later plans may keep another duration (`x-extensible-enum`).
+     * @minimum 1
+     */
+  retentionDays: number;
+}
+
+/**
+ * The secret of an invitation link, as organization-service issues it: at least 128 random
+ * bits written in 22 to 64 characters of `A-Z`, `a-z`, `0-9`, `-` and `_`. The link is
+ * `<web application>/invite/link#token=<token>`. Sent in a body only, never in a URL of the
+ * API, and never logged.
+ * @minLength 22
+ * @maxLength 64
+ * @pattern ^[A-Za-z0-9_-]+$
+ */
+export type InvitationLinkToken = string;
+
+/**
+ * Role the link grants, `member` today (`x-extensible-enum`).
+ */
+export type InvitationLinkRole = string;
+
+/**
+ * Who created or last regenerated the link.
+ */
+export interface InvitationLinkCreator {
+  userId: string;
+  /**
+     * Full name of the account; `null` once the account is deleted.
+     * @nullable
+     */
+  name: string | null;
+}
+
+/**
+ * The reusable invitation link of an organization, as its owner and admins see it.
+ */
+export interface InvitationLink {
+  /**
+     * Id of the link, a UUID v7, new at each creation and regeneration; the
+     * `invitationLinkId` of `member.joined.v1`. Not a secret, unlike `token`.
+     */
+  id: string;
+  token: InvitationLinkToken;
+  role: InvitationLinkRole;
+  /**
+     * `1`, `7` or `30` today (`x-extensible-enum`).
+     * @minimum 1
+     */
+  validityDays: number;
+  /**
+     * The domain the link is kept to, or `null` for anybody holding it.
+     * @nullable
+     */
+  allowedEmailDomain: string | null;
+  /**
+     * `active` while it works, `expired` once `expiresAt` has passed ("Expiré le {date}",
+     * "Régénérer" makes it work again). Later versions may add statuses
+     * (`x-extensible-enum`).
+     */
+  status: string;
+  createdBy: InvitationLinkCreator;
+  /** When the link was created or last regenerated. */
+  createdAt: string;
+  /** `createdAt` plus `validityDays` days. */
+  expiresAt: string;
+}
+
+/**
+ * Role the link grants ("rôle Membre"): `member` only in this version. A link never grants
+ * `owner` or `admin`, which anybody holding it would get, nor `guest`, whose access is to
+ * chosen lists that a link cannot name. Later versions may accept more values.
+ */
+export type InvitationLinkRoleRequest = typeof InvitationLinkRoleRequest[keyof typeof InvitationLinkRoleRequest];
+
+
+export const InvitationLinkRoleRequest = {
+  member: 'member',
+} as const;
+
+/**
+ * How many days the link works after its creation or its last regeneration: `1`, `7` (the
+ * default, "valable 7 jours") or `30`.
+ */
+export type InvitationLinkValidityDays = typeof InvitationLinkValidityDays[keyof typeof InvitationLinkValidityDays];
+
+
+export const InvitationLinkValidityDays = {
+  NUMBER_1: 1,
+  NUMBER_7: 7,
+  NUMBER_30: 30,
+} as const;
+
+/**
+ * An address domain without `@`, in lowercase ASCII (an internationalized domain in its
+ * `xn--` form), such as `ateliernord.fr`.
+ * @minLength 3
+ * @maxLength 253
+ * @pattern ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])$
+ */
+export type EmailDomain = string;
+
+/**
+ * The settings of a new link. A member left out takes its default: `role` `member`,
+ * `validityDays` `7`, `allowedEmailDomain` `null`.
+ */
+export interface InvitationLinkCreation {
+  role?: InvitationLinkRoleRequest;
+  validityDays?: InvitationLinkValidityDays;
+  /**
+     * Keeps the link to the people whose verified address is at this domain ("Réservé aux
+     * adresses @ateliernord.fr"), subdomains excluded; `null` or absent, anybody holding the
+     * link joins. The web application proposes the domain of the caller's address. Any
+     * domain is accepted in this version: verified domains do not exist yet.
+     */
+  allowedEmailDomain?: EmailDomain | null;
+}
+
+export interface InvitationLinkTokenRequest {
+  /**
+     * The token read from the fragment of the link, sent as it is. Any string is accepted
+     * here: an empty, over-long or otherwise malformed token is not refused by the schema
+     * but answers like an unknown one, `404 invitation-link.not-found`, so that the shape
+     * of a token tells nothing. organization-service compares only a well-formed token
+     * (`InvitationLinkToken`) and answers `404` for any other without looking it up. The
+     * 1 MB limit of a JSON body bounds its size.
+     */
+  token: string;
+}
+
+/**
+ * The organization of a link, as the person sees it before joining.
+ */
+export interface InvitationLinkOrganization {
+  id: string;
+  name: string;
+  slug: string;
+  /**
+     * The description of the organization ("Affichée sur la page d'invitation."), `null` when there is none.
+     * @nullable
+     */
+  description: string | null;
+  /**
+     * Members that take a seat; guests are not counted.
+     * @minimum 1
+     */
+  memberCount: number;
+}
+
+/**
+ * What the join page shows of a working link.
+ */
+export interface InvitationLinkPreview {
+  organization: InvitationLinkOrganization;
+  role: InvitationLinkRole;
+  /**
+     * The domain the link is kept to, so that the page tells a person signed in with another
+     * address before they try; `null` for anybody.
+     * @nullable
+     */
+  allowedEmailDomain: string | null;
+  expiresAt: string;
+}
+
+/**
+ * A person of a transfer, as the organization knows them.
+ */
+export interface OwnershipTransferParty {
+  userId: string;
+  memberId: string;
+  /**
+     * Full name of the account; `null` once the account is deleted.
+     * @nullable
+     */
+  name: string | null;
+}
+
+/**
+ * A request to transfer the ownership of an organization ("Demande de transfert envoyée",
+ * "{name} doit l’accepter sous 7 jours.").
+ */
+export interface OwnershipTransfer {
+  /** Id of the transfer, a UUID v7, the `transferId` of the routes and events. */
+  id: string;
+  /**
+     * `pending` until the proposed owner answers, `expired` once `expiresAt` has passed
+     * without an answer, `accepted` (the ownership moved), `declined` by the proposed owner,
+     * or `cancelled` by the owner, by a newer request or because the proposed owner stopped
+     * being an admin or a member. Later versions may add statuses (`x-extensible-enum`).
+     */
+  status: string;
+  /** The owner who asked. */
+  from: OwnershipTransferParty;
+  /** The proposed owner. */
+  to: OwnershipTransferParty;
+  requestedAt: string;
+  /** `requestedAt` plus 7 days. */
+  expiresAt: string;
+  /**
+     * When it was accepted, declined or cancelled; `null` while pending or expired.
+     * @nullable
+     */
+  answeredAt: string | null;
+}
+
+export interface OwnershipTransferRequest {
+  /**
+     * The membership of the proposed owner ("Nouveau propriétaire"), an admin or a member of
+     * the organization, never a guest nor the owner.
+     */
+  memberId: string;
+}
+
+export type ReceivedOwnershipTransferOrganization = {
+  id: string;
+  name: string;
+  slug: string;
+};
+
+/**
+ * The owner who asked.
+ */
+export type ReceivedOwnershipTransferRequestedBy = {
+  userId: string;
+  /** @nullable */
+  name: string | null;
+};
+
+/**
+ * A pending transfer proposed to the caller ("Camille Martin vous propose de devenir
+ * propriétaire d’Atelier Nord").
+ */
+export interface ReceivedOwnershipTransfer {
+  id: string;
+  organization: ReceivedOwnershipTransferOrganization;
+  /** The owner who asked. */
+  requestedBy: ReceivedOwnershipTransferRequestedBy;
+  expiresAt: string;
+}
+
+export interface ReceivedOwnershipTransferPage {
+  items: ReceivedOwnershipTransfer[];
+  nextCursor: NextCursor | null;
+}
+
+/**
  * Members specific to the code, for example the fields that failed validation.
  */
 export type ProblemDetails = { [key: string]: unknown };
@@ -612,6 +1033,19 @@ export interface SetProfileMedia {
 }
 
 /**
+ * A category to keep, one of the values of `AuditCategory`.
+ */
+export type AuditCategoryRequest = typeof AuditCategoryRequest[keyof typeof AuditCategoryRequest];
+
+
+export const AuditCategoryRequest = {
+  organization: 'organization',
+  members: 'members',
+  invitations: 'invitations',
+  billing: 'billing',
+} as const;
+
+/**
  * One page of members.
  */
 export type ListMembersSuccessResponse = MemberPage;
@@ -679,6 +1113,13 @@ export type BillingOrganizationNotFoundResponse = Problem;
  * `organization.unavailable` when Organization cannot complete the usage read.
  */
 export type BillingUsageUnavailableResponse = Problem;
+
+/**
+ * `auth.issuer-not-allowed` for another issuer, `auth.actor-not-allowed` for another actor type
+ * or ID, or `auth.organization-not-allowed` for a verified token scoped to an organization: the
+ * memberships of an account span its organizations, so the route takes no organization claim.
+ */
+export type AccountMembershipsAccessRefusedResponse = Problem;
 
 /**
  * `organization.unavailable` when Organization cannot read the memberships of the account.
@@ -960,6 +1401,83 @@ export type SlugInvalidResponse = Problem;
 export type SlugReservedResponse = Problem;
 
 /**
+ * - `ownership-transfer.not-found`: no transfer of the organization of the token is pending
+ *   or expired;
+ * - `organization.not-found`: the actor does not belong to the organization of the token.
+ */
+export type OwnershipTransferNotFoundResponse = Problem;
+
+/**
+ * - `ownership-transfer.not-found`: no transfer with this id proposes the actor as owner;
+ * - `user.not-found`: the `userId` of the path is not the actor.
+ */
+export type OwnershipTransferOrUserNotFoundResponse = Problem;
+
+/**
+ * `ownership-transfer.not-pending`: the transfer is no longer pending, with `details.status`
+ * (`expired`, `accepted`, `declined` or `cancelled`).
+ */
+export type OwnershipTransferNotPendingResponse = Problem;
+
+/**
+ * - `ownership-transfer.replay-superseded`: the key replays a request whose transfer is no
+ *   longer the pending one, with `details.transferId`; nothing changed;
+ * - `idempotency.request-in-progress`: the original request with this key is still running.
+ */
+export type OwnershipTransferIdempotencyConflictResponse = Problem;
+
+/**
+ * - `ownership-transfer.recipient-ineligible`: the proposed owner is a guest or the owner,
+ *   with `details.role`;
+ * - `idempotency.key-reused`: this key was already used with another body.
+ */
+export type OwnershipTransferRequestUnprocessableResponse = Problem;
+
+/**
+ * `invitation-link.not-found`: the organization has no invitation link, or the token is not
+ * that of a working link (unknown, malformed, replaced or disabled).
+ */
+export type InvitationLinkNotFoundResponse = Problem;
+
+/**
+ * `invitation-link.expired`: the link expired, with `details.expiresAt`.
+ */
+export type InvitationLinkExpiredResponse = Problem;
+
+/**
+ * - `invitation-link.replay-superseded`: the key replays an answer whose link was replaced
+ *   since, with `details.invitationLinkId`; nothing changed;
+ * - `idempotency.request-in-progress`: the original request with this key is still running.
+ */
+export type InvitationLinkIdempotencyConflictResponse = Problem;
+
+/**
+ * - `invitation-link.not-found`: the token is not that of a working link;
+ * - `user.not-synchronized`: the actor is not in the user directory yet;
+ * - `user.not-found`: the `userId` of the path is not the actor.
+ */
+export type InvitationLinkOrUserNotFoundResponse = Problem;
+
+/**
+ * - `invitation-link.expired`: the link expired, with `details.expiresAt`;
+ * - `organization.seat-quota-exceeded`: joining would add a seat beyond the plan limit.
+ */
+export type InvitationLinkAcceptanceConflictResponse = Problem;
+
+/**
+ * - `invitation-link.email-domain-mismatch`: the verified address of the actor is not at the
+ *   domain the link is kept to, or there is none, with `details.allowedEmailDomain`;
+ * - `auth.issuer-not-allowed`, `auth.actor-not-allowed`: see the internal token.
+ */
+export type InvitationLinkForbiddenResponse = Problem;
+
+/**
+ * `audit-log.export-row-limit-reached` when more than 10,000 entries match, with
+ * `details.maxRows`; no CSV byte was sent.
+ */
+export type AuditExportRowLimitReachedResponse = Problem;
+
+/**
  * `request.version-mismatch`: `If-Match` is not the current version, with `details.version`.
  */
 export type VersionMismatchResponse = Problem;
@@ -985,6 +1503,26 @@ export type IdentityMembershipCursorParameter = Schema & string;
 export type IfMatchParameter = string;
 
 /**
+ * Categories to keep, separated by commas; every category when absent.
+ */
+export type AuditCategoryFilterParameter = AuditCategoryRequest[];
+
+/**
+ * Keep the entries whose `actor.id` is this one.
+ */
+export type AuditActorFilterParameter = string;
+
+/**
+ * Keep the entries that occurred at or after this UTC instant.
+ */
+export type AuditOccurredFromParameter = string;
+
+/**
+ * Keep the entries that occurred strictly before this UTC instant.
+ */
+export type AuditOccurredToParameter = string;
+
+/**
  * Opaque cursor taken from the `nextCursor` of the previous page.
  */
 export type CursorParameter = string;
@@ -995,9 +1533,27 @@ export type CursorParameter = string;
 export type LimitParameter = number;
 
 /**
+ * Required key of one request of transfer of ownership, chosen by the client (a UUID for
+ * example) and sent again, unchanged, when the same request is retried, so that a retry
+ * never replaces the transfer it created. See `POST /v1/organization/ownership-transfer`:
+ * the same key with an equivalent body replays the original answer for 24 hours while that
+ * transfer is still the pending one.
+ */
+export type OwnershipTransferIdempotencyKeyParameter = string;
+
+/**
  * Client-chosen key for replaying an equivalent request.
  */
 export type IdempotencyKeyParameter = string;
+
+/**
+ * Required key of one creation or regeneration of the invitation link, chosen by the client
+ * (a UUID for example) and sent again, unchanged, when the same request is retried. See
+ * "Invitation link retries" in `openapi/public/members.yaml`: the same key with an equivalent
+ * body replays the original answer, its token included, for 24 hours without giving the
+ * link another token, while that link is still the current one.
+ */
+export type InvitationLinkIdempotencyKeyParameter = string;
 
 /**
  * Opaque authenticated cursor returned as `nextCursor` by the preceding page.
@@ -1013,6 +1569,63 @@ export type ListMyOrganizationsInternalParams = {
    * @maximum 100
    */
   limit?: LimitParameter;
+};
+
+export type ListReceivedOwnershipTransfersInternalParams = {
+  /** Opaque cursor taken from the `nextCursor` of the previous page. */
+  cursor?: CursorParameter;
+  /**
+   * Page size.
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: LimitParameter;
+};
+
+export type ListAuditLogInternalParams = {
+  /** Opaque cursor taken from the `nextCursor` of the previous page. */
+  cursor?: CursorParameter;
+  /**
+   * Page size.
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: LimitParameter;
+  /**
+   * Categories to keep, separated by commas; every category when absent.
+   * @minItems 1
+   * @maxItems 10
+   */
+  category?: AuditCategoryFilterParameter;
+  /**
+   * Keep the entries whose `actor.id` is this one.
+   * @minLength 1
+   * @maxLength 100
+   */
+  actorId?: AuditActorFilterParameter;
+  /** Keep the entries that occurred at or after this UTC instant. */
+  occurredFrom?: AuditOccurredFromParameter;
+  /** Keep the entries that occurred strictly before this UTC instant. */
+  occurredTo?: AuditOccurredToParameter;
+};
+
+export type ExportAuditLogInternalParams = {
+  /**
+   * Categories to keep, separated by commas; every category when absent.
+   * @minItems 1
+   * @maxItems 10
+   */
+  category?: AuditCategoryFilterParameter;
+  /**
+   * Keep the entries whose `actor.id` is this one.
+   * @minLength 1
+   * @maxLength 100
+   */
+  actorId?: AuditActorFilterParameter;
+  /** Keep the entries that occurred at or after this UTC instant. */
+  occurredFrom?: AuditOccurredFromParameter;
+  /** Keep the entries that occurred strictly before this UTC instant. */
+  occurredTo?: AuditOccurredToParameter;
 };
 
 export type ListMembersInternalParams = {
@@ -1452,6 +2065,336 @@ const deleteOrganizationLogoInternal = async ( options?: RequestInit): Promise<d
 
   const data: deleteOrganizationLogoInternalResponse['data'] = body ? JSON.parse(body) : undefined
   return { data, status: res.status, headers: res.headers } as deleteOrganizationLogoInternalResponse
+}
+
+
+
+const getGetOwnershipTransferInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/organization/ownership-transfer`
+}
+
+/**
+ * Returns the latest transfer of the organization of the token while it is pending or
+ * expired; `404 ownership-transfer.not-found` otherwise. Owner only
+ * (`403 organization.role-forbidden`). Internal token: actor `user`, organization required.
+ * @summary Read the pending transfer of ownership of the organization of the token
+ */
+const getOwnershipTransferInternal = async ( options?: RequestInit): Promise<getOwnershipTransferInternalResponse> => {
+
+  const res = await fetchFn(getGetOwnershipTransferInternalUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getOwnershipTransferInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getOwnershipTransferInternalResponse
+}
+
+
+
+const getRequestOwnershipTransferInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/organization/ownership-transfer`
+}
+
+/**
+ * Creates a pending transfer of the organization of the token to the admin or member of
+ * `memberId`, valid 7 days, as `POST /v1/organization/ownership-transfer` says, with its
+ * checks in this order: owner only (`403 organization.role-forbidden`);
+ * `Idempotency-Key`, required, with the replay rules of that route ("Retries"): a replay
+ * returns the stored `201` while its transfer is still the pending one, else
+ * `409 ownership-transfer.replay-superseded`, and changes nothing; `If-Match`
+ * optional on the version of the organization (`412 request.version-mismatch`);
+ * `404 member.not-found`; `422 ownership-transfer.recipient-ineligible` with `details.role`
+ * for a guest or the owner. A pending transfer is cancelled in the same
+ * transaction (`organization.ownership-transfer-cancelled.v1`, `reason: replaced`). Emits
+ * `organization.ownership-transfer-requested.v1`. The gateway has checked the recent
+ * authentication of the session with identity-service before the call; this route does not
+ * check it again. Internal token: actor `user`, organization required.
+ * @summary Ask a member to become the owner of the organization of the token
+ */
+const requestOwnershipTransferInternal = async (ownershipTransferRequest: OwnershipTransferRequest, options?: RequestInit): Promise<requestOwnershipTransferInternalResponse> => {
+
+  const res = await fetchFn(getRequestOwnershipTransferInternalUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(ownershipTransferRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: requestOwnershipTransferInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as requestOwnershipTransferInternalResponse
+}
+
+
+
+const getCancelOwnershipTransferInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/organization/ownership-transfer`
+}
+
+/**
+ * Cancels the pending transfer of the organization of the token; again answers `204`. Emits
+ * `organization.ownership-transfer-cancelled.v1` with `reason: cancelled` when one was
+ * pending. Owner only (`403 organization.role-forbidden`). Internal token: actor `user`,
+ * organization required.
+ * @summary Cancel the pending transfer of ownership of the organization of the token
+ */
+const cancelOwnershipTransferInternal = async ( options?: RequestInit): Promise<cancelOwnershipTransferInternalResponse> => {
+
+  const res = await fetchFn(getCancelOwnershipTransferInternalUrl(),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: cancelOwnershipTransferInternalResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as cancelOwnershipTransferInternalResponse
+}
+
+
+
+const getListReceivedOwnershipTransfersInternalUrl = (userId: string,
+    params?: ListReceivedOwnershipTransfersInternalParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/internal/v1/users/${userId}/ownership-transfers?${stringifiedParams}` : `/internal/v1/users/${userId}/ownership-transfers`
+}
+
+/**
+ * Lists the pending transfers, not expired, whose proposed owner is the actor, from every
+ * organization, the most recent first. Reads across organizations with an explicit filter
+ * on the actor, outside a tenant transaction. A `userId` other than the actor answers
+ * `404 user.not-found`. Internal token: actor `user`, no organization.
+ * @summary List the transfers of ownership proposed to the actor
+ */
+const listReceivedOwnershipTransfersInternal = async (userId: string,
+    params?: ListReceivedOwnershipTransfersInternalParams, options?: RequestInit): Promise<listReceivedOwnershipTransfersInternalResponse> => {
+
+  const res = await fetchFn(getListReceivedOwnershipTransfersInternalUrl(userId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listReceivedOwnershipTransfersInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listReceivedOwnershipTransfersInternalResponse
+}
+
+
+
+const getAcceptOwnershipTransferInternalUrl = (userId: string,
+    transferId: string,) => {
+
+
+
+
+  return `/internal/v1/users/${userId}/ownership-transfers/${transferId}/accept`
+}
+
+/**
+ * Accepts a transfer whose proposed owner is the actor, in the tenant transaction of its
+ * organization, serialized with the role changes and removals of its members. First locks
+ * the directory entry of the actor and refuses an account reserved for deletion (see
+ * "Account deletion reservations" above), with `404 ownership-transfer.not-found`. Checks
+ * that the transfer exists and proposes the actor (`404 ownership-transfer.not-found`), then
+ * that it is
+ * pending (`409 ownership-transfer.not-pending` with `details.status`). Then, in the same
+ * transaction: the actor's role becomes `owner`, the previous owner's `admin`, the version
+ * of the organization and of both memberships moves by one, and the transfer is
+ * `accepted`. Emits `organization.ownership-transferred.v1` with both membership changes and
+ * their membership versions, and no `member.role-changed.v1`. A `userId` other than the actor answers
+ * `404 user.not-found`. Internal token: actor `user`, no organization.
+ * @summary Make the actor the owner of an organization
+ */
+const acceptOwnershipTransferInternal = async (userId: string,
+    transferId: string,
+    emptyRequest: EmptyRequest, options?: RequestInit): Promise<acceptOwnershipTransferInternalResponse> => {
+
+  const res = await fetchFn(getAcceptOwnershipTransferInternalUrl(userId,transferId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(emptyRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: acceptOwnershipTransferInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as acceptOwnershipTransferInternalResponse
+}
+
+
+
+const getDeclineOwnershipTransferInternalUrl = (userId: string,
+    transferId: string,) => {
+
+
+
+
+  return `/internal/v1/users/${userId}/ownership-transfers/${transferId}/decline`
+}
+
+/**
+ * Declines a transfer whose proposed owner is the actor, with the checks of the acceptance.
+ * Emits `organization.ownership-transfer-cancelled.v1` with `reason: declined`. A `userId`
+ * other than the actor answers `404 user.not-found`. Internal token: actor `user`, no
+ * organization.
+ * @summary Decline the ownership of an organization
+ */
+const declineOwnershipTransferInternal = async (userId: string,
+    transferId: string,
+    emptyRequest: EmptyRequest, options?: RequestInit): Promise<declineOwnershipTransferInternalResponse> => {
+
+  const res = await fetchFn(getDeclineOwnershipTransferInternalUrl(userId,transferId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(emptyRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: declineOwnershipTransferInternalResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as declineOwnershipTransferInternalResponse
+}
+
+
+
+const getListAuditLogInternalUrl = (params?: ListAuditLogInternalParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/internal/v1/audit-log?${stringifiedParams}` : `/internal/v1/audit-log`
+}
+
+/**
+ * Lists the audit entries of the organization of the token that its retention still keeps,
+ * `occurredAt` descending then `id` descending, with the filters of
+ * `GET /v1/organization/audit-log`; `occurredFrom` later than `occurredTo`, or a cursor sent
+ * with other filters than those it was made with, answers `400 request.invalid`. Owner and
+ * admins only (`403 organization.role-forbidden`), decided from the members of the service.
+ * See "Audit log" above for what feeds it. Internal token: actor `user`, organization
+ * required.
+ * @summary List the audit log of the organization of the token
+ */
+const listAuditLogInternal = async (params?: ListAuditLogInternalParams, options?: RequestInit): Promise<listAuditLogInternalResponse> => {
+
+  const res = await fetchFn(getListAuditLogInternalUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listAuditLogInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listAuditLogInternalResponse
+}
+
+
+
+const getExportAuditLogInternalUrl = (params?: ExportAuditLogInternalParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/internal/v1/audit-log/export?${stringifiedParams}` : `/internal/v1/audit-log/export`
+}
+
+/**
+ * Streams, as `GET /v1/organization/audit-log/export` describes, every entry
+ * `GET /internal/v1/audit-log` would list with the same filters, in the same order. Checks the
+ * 10,000-row limit before the first byte (`422 audit-log.export-row-limit-reached` with
+ * `details.maxRows`) and names the file `<slug>-audit-log-<YYYY-MM-DD>.csv` in
+ * `Content-Disposition`, which the gateway forwards. Owner and admins only
+ * (`403 organization.role-forbidden`). Internal token: actor `user`, organization required.
+ * @summary Export the audit log of the organization of the token as CSV
+ */
+const exportAuditLogInternal = async (params?: ExportAuditLogInternalParams, options?: RequestInit): Promise<exportAuditLogInternalResponse> => {
+
+  const res = await fetchFn(getExportAuditLogInternalUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+  const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: exportAuditLogInternalResponse['data'] = body ? (contentType.includes('json') ? JSON.parse(body) : body) : {}
+  return { data, status: res.status, headers: res.headers } as exportAuditLogInternalResponse
 }
 
 
@@ -2157,6 +3100,240 @@ const refuseInvitationInternal = async (userId: string,
 
 
 
+const getGetInvitationLinkInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/organization/invitation-link`
+}
+
+/**
+ * Returns the invitation link of the organization of the token, expired or not, with its
+ * token; `404 invitation-link.not-found` without one. Owner and admins only. Internal token:
+ * actor `user`, organization required.
+ * @summary Read the invitation link of the organization of the token
+ */
+const getInvitationLinkInternal = async ( options?: RequestInit): Promise<getInvitationLinkInternalResponse> => {
+
+  const res = await fetchFn(getGetInvitationLinkInternalUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getInvitationLinkInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getInvitationLinkInternalResponse
+}
+
+
+
+const getCreateInvitationLinkInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/organization/invitation-link`
+}
+
+/**
+ * Creates the invitation link of the organization of the token with a new random token and
+ * a new id, replacing any previous link, whose token stops working in the same transaction,
+ * as `POST /v1/organization/invitation-link` says. Takes the lock of the invitation link
+ * slot first (see "Invitation link" above). Requires `Idempotency-Key` and replays as
+ * "Invitation link retries" above says. Records `invitation-link.created` in the
+ * audit log; emits nothing. Owner and admins only. Internal token: actor `user`,
+ * organization required.
+ * @summary Create the invitation link of the organization of the token
+ */
+const createInvitationLinkInternal = async (invitationLinkCreation: InvitationLinkCreation, options?: RequestInit): Promise<createInvitationLinkInternalResponse> => {
+
+  const res = await fetchFn(getCreateInvitationLinkInternalUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(invitationLinkCreation)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: createInvitationLinkInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as createInvitationLinkInternalResponse
+}
+
+
+
+const getDisableInvitationLinkInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/organization/invitation-link`
+}
+
+/**
+ * Removes the invitation link of the organization of the token, whose token stops working
+ * for every acceptance that commits after it: it takes the lock of the invitation link slot
+ * first (see "Invitation link" above). Again answers `204`. Records `invitation-link.disabled` in the audit log when there was a
+ * link; emits nothing. Owner and admins only. Internal token: actor `user`, organization
+ * required.
+ * @summary Disable the invitation link of the organization of the token
+ */
+const disableInvitationLinkInternal = async ( options?: RequestInit): Promise<disableInvitationLinkInternalResponse> => {
+
+  const res = await fetchFn(getDisableInvitationLinkInternalUrl(),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: disableInvitationLinkInternalResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as disableInvitationLinkInternalResponse
+}
+
+
+
+const getRegenerateInvitationLinkInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/organization/invitation-link/regenerate`
+}
+
+/**
+ * Gives the link a new token and a new id, keeps its role, domain and number of days, which
+ * start again now, and stops the previous token in the same transaction, under the lock of
+ * the invitation link slot (see "Invitation link" above); requires `Idempotency-Key` and
+ * replays as "Invitation link retries" above says;
+ * `404 invitation-link.not-found` without a link. Records `invitation-link.regenerated` in
+ * the audit log; emits nothing. Owner and admins only. Internal token: actor `user`,
+ * organization required.
+ * @summary Give the invitation link of the organization of the token a new token
+ */
+const regenerateInvitationLinkInternal = async (emptyRequest: EmptyRequest, options?: RequestInit): Promise<regenerateInvitationLinkInternalResponse> => {
+
+  const res = await fetchFn(getRegenerateInvitationLinkInternalUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(emptyRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: regenerateInvitationLinkInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as regenerateInvitationLinkInternalResponse
+}
+
+
+
+const getInspectInvitationLinkInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/invitation-links/inspection`
+}
+
+/**
+ * Finds the working link of a token across organizations, outside a tenant transaction, by a
+ * keyed digest of the token rather than the token itself, and returns its organization,
+ * role, domain and expiry without using it. An unknown, malformed, replaced or disabled
+ * token answers `404 invitation-link.not-found`, an expired one
+ * `409 invitation-link.expired` with `details.expiresAt`. Internal token: actor `anonymous`
+ * or `user`, no organization; a session the request may carry plays no part.
+ * @summary Read the organization of an invitation link
+ */
+const inspectInvitationLinkInternal = async (invitationLinkTokenRequest: InvitationLinkTokenRequest, options?: RequestInit): Promise<inspectInvitationLinkInternalResponse> => {
+
+  const res = await fetchFn(getInspectInvitationLinkInternalUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(invitationLinkTokenRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: inspectInvitationLinkInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as inspectInvitationLinkInternalResponse
+}
+
+
+
+const getAcceptInvitationLinkInternalUrl = (userId: string,) => {
+
+
+
+
+  return `/internal/v1/users/${userId}/invitation-links/acceptance`
+}
+
+/**
+ * Makes the actor a member of the organization of the link, with its role, with the checks
+ * and their order of `POST /v1/invitation-links/acceptance`. The digest lookup outside a
+ * tenant transaction only locates the organization of the token (`404
+ * invitation-link.not-found` when none), and the actor's current verified address is
+ * resolved from Identity before the transaction when that link is kept to a domain
+ * (`503 upstream.unavailable` when Identity cannot answer). Then, in the tenant transaction
+ * of the organization, the directory entry of the actor is locked first and an account
+ * reserved for deletion is refused with `404 invitation-link.not-found` (see "Account
+ * deletion reservations" above); then, under the lock of its invitation link slot (see
+ * "Invitation link" above), the current link is read again and every link check runs on it: enabled and its
+ * current token (`404 invitation-link.not-found`, also when it was disabled, replaced or
+ * regenerated since the lookup), not expired (`409 invitation-link.expired`), the domain
+ * (`403 invitation-link.email-domain-mismatch`). Then: an actor already a member answers
+ * `200` with that membership and changes nothing; the actor in the user directory
+ * (`404 user.not-synchronized`); the seat limit under the seat admission lock
+ * (`409 organization.seat-quota-exceeded`). Emits `member.joined.v1` with
+ * `invitationId: null` and the `invitationLinkId`, and records `member.joined` in the audit
+ * log. A `userId` other than the actor answers `404 user.not-found`. Internal token: actor
+ * `user`, no organization.
+ * @summary Join an organization with its invitation link
+ */
+const acceptInvitationLinkInternal = async (userId: string,
+    invitationLinkTokenRequest: InvitationLinkTokenRequest, options?: RequestInit): Promise<acceptInvitationLinkInternalResponse> => {
+
+  const res = await fetchFn(getAcceptInvitationLinkInternalUrl(userId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(invitationLinkTokenRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: acceptInvitationLinkInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as acceptInvitationLinkInternalResponse
+}
+
+
+
 const getListSearchOrganizationsInternalUrl = (params?: ListSearchOrganizationsInternalParams,) => {
   const normalizedParams = new URLSearchParams();
 
@@ -2645,8 +3822,11 @@ const getReserveAccountDeletionInternalUrl = (userId: string,
  *
  * Organization checks current ownership and creates a durable reservation in one
  * transaction, serialized with operations that give the account ownership or a new
- * membership. A confirmed owner keeps their account. A reserved account cannot become
- * an owner or gain a new membership. The reservation persists through retry and until
+ * membership: the acceptance of an invitation, of an invitation link and of a transfer of
+ * ownership (see "Account deletion reservations" above). A confirmed owner keeps their
+ * account. A reserved account cannot become an owner or gain a new membership. A pending
+ * invitation or transfer of ownership to the account does not prevent the reservation; it
+ * can no longer be accepted. The reservation persists through retry and until
  * the account deletion event is applied. Expiration or absence of an HTTP response does
  * not release it. An equivalent retry of a stored attempt confirms the same reservation.
  * A different attempt cannot replace a reservation.
@@ -2677,7 +3857,7 @@ const reserveAccountDeletionInternal = async (userId: string,
 
 
 
-return { createOrganizationInternal, getCreateOrganizationInternalUrl, listMyOrganizationsInternal, getListMyOrganizationsInternalUrl, getOrganizationInternal, getGetOrganizationInternalUrl, updateOrganizationInternal, getUpdateOrganizationInternalUrl, reserveOrganizationLogoUploadInternal, getReserveOrganizationLogoUploadInternalUrl, getOrganizationLogoUploadStateInternal, getGetOrganizationLogoUploadStateInternalUrl, setOrganizationLogoInternal, getSetOrganizationLogoInternalUrl, deleteOrganizationLogoInternal, getDeleteOrganizationLogoInternalUrl, listMembersInternal, getListMembersInternalUrl, queryListMembersInternal, getQueryListMembersInternalUrl, lookupMemberNamesInternal, getLookupMemberNamesInternalUrl, checkAutomationRecipientInternal, getCheckAutomationRecipientInternalUrl, getMemberInternal, getGetMemberInternalUrl, changeMemberRoleInternal, getChangeMemberRoleInternalUrl, removeMemberInternal, getRemoveMemberInternalUrl, inviteMembersInternal, getInviteMembersInternalUrl, listInvitationsInternal, getListInvitationsInternalUrl, inviteMembersKeyedInternal, getInviteMembersKeyedInternalUrl, getInvitationInternal, getGetInvitationInternalUrl, revokeInvitationInternal, getRevokeInvitationInternalUrl, resendInvitationInternal, getResendInvitationInternalUrl, listReceivedInvitationsInternal, getListReceivedInvitationsInternalUrl, acceptInvitationInternal, getAcceptInvitationInternalUrl, refuseInvitationInternal, getRefuseInvitationInternalUrl, listSearchOrganizationsInternal, getListSearchOrganizationsInternalUrl, listBillingOrganizationsInternal, getListBillingOrganizationsInternalUrl, listBillingMembershipsInternal, getListBillingMembershipsInternalUrl, getBillingActiveSeatCountInternal, getGetBillingActiveSeatCountInternalUrl, listQuotaNotificationRecipientsInternal, getListQuotaNotificationRecipientsInternalUrl, lookupQuotaNotificationRecipientsInternal, getLookupQuotaNotificationRecipientsInternalUrl, getSearchMembershipInternal, getGetSearchMembershipInternalUrl, listIdentityMembershipsInternal, getListIdentityMembershipsInternalUrl, listAccountMembershipsInternal, getListAccountMembershipsInternalUrl, reserveAccountDeletionInternal, getReserveAccountDeletionInternalUrl };
+return { createOrganizationInternal, getCreateOrganizationInternalUrl, listMyOrganizationsInternal, getListMyOrganizationsInternalUrl, getOrganizationInternal, getGetOrganizationInternalUrl, updateOrganizationInternal, getUpdateOrganizationInternalUrl, reserveOrganizationLogoUploadInternal, getReserveOrganizationLogoUploadInternalUrl, getOrganizationLogoUploadStateInternal, getGetOrganizationLogoUploadStateInternalUrl, setOrganizationLogoInternal, getSetOrganizationLogoInternalUrl, deleteOrganizationLogoInternal, getDeleteOrganizationLogoInternalUrl, getOwnershipTransferInternal, getGetOwnershipTransferInternalUrl, requestOwnershipTransferInternal, getRequestOwnershipTransferInternalUrl, cancelOwnershipTransferInternal, getCancelOwnershipTransferInternalUrl, listReceivedOwnershipTransfersInternal, getListReceivedOwnershipTransfersInternalUrl, acceptOwnershipTransferInternal, getAcceptOwnershipTransferInternalUrl, declineOwnershipTransferInternal, getDeclineOwnershipTransferInternalUrl, listAuditLogInternal, getListAuditLogInternalUrl, exportAuditLogInternal, getExportAuditLogInternalUrl, listMembersInternal, getListMembersInternalUrl, queryListMembersInternal, getQueryListMembersInternalUrl, lookupMemberNamesInternal, getLookupMemberNamesInternalUrl, checkAutomationRecipientInternal, getCheckAutomationRecipientInternalUrl, getMemberInternal, getGetMemberInternalUrl, changeMemberRoleInternal, getChangeMemberRoleInternalUrl, removeMemberInternal, getRemoveMemberInternalUrl, inviteMembersInternal, getInviteMembersInternalUrl, listInvitationsInternal, getListInvitationsInternalUrl, inviteMembersKeyedInternal, getInviteMembersKeyedInternalUrl, getInvitationInternal, getGetInvitationInternalUrl, revokeInvitationInternal, getRevokeInvitationInternalUrl, resendInvitationInternal, getResendInvitationInternalUrl, listReceivedInvitationsInternal, getListReceivedInvitationsInternalUrl, acceptInvitationInternal, getAcceptInvitationInternalUrl, refuseInvitationInternal, getRefuseInvitationInternalUrl, getInvitationLinkInternal, getGetInvitationLinkInternalUrl, createInvitationLinkInternal, getCreateInvitationLinkInternalUrl, disableInvitationLinkInternal, getDisableInvitationLinkInternalUrl, regenerateInvitationLinkInternal, getRegenerateInvitationLinkInternalUrl, inspectInvitationLinkInternal, getInspectInvitationLinkInternalUrl, acceptInvitationLinkInternal, getAcceptInvitationLinkInternalUrl, listSearchOrganizationsInternal, getListSearchOrganizationsInternalUrl, listBillingOrganizationsInternal, getListBillingOrganizationsInternalUrl, listBillingMembershipsInternal, getListBillingMembershipsInternalUrl, getBillingActiveSeatCountInternal, getGetBillingActiveSeatCountInternalUrl, listQuotaNotificationRecipientsInternal, getListQuotaNotificationRecipientsInternalUrl, lookupQuotaNotificationRecipientsInternal, getLookupQuotaNotificationRecipientsInternalUrl, getSearchMembershipInternal, getGetSearchMembershipInternalUrl, listIdentityMembershipsInternal, getListIdentityMembershipsInternalUrl, listAccountMembershipsInternal, getListAccountMembershipsInternalUrl, reserveAccountDeletionInternal, getReserveAccountDeletionInternalUrl };
 };
 
 export type createOrganizationInternalResponse201 = {
@@ -3008,6 +4188,316 @@ export type deleteOrganizationLogoInternalResponseError = (deleteOrganizationLog
 };
 
 export type deleteOrganizationLogoInternalResponse = (deleteOrganizationLogoInternalResponseSuccess | deleteOrganizationLogoInternalResponseError)
+
+
+export type getOwnershipTransferInternalResponse200 = {
+  data: OwnershipTransfer
+  status: 200
+}
+
+export type getOwnershipTransferInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type getOwnershipTransferInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type getOwnershipTransferInternalResponse403 = {
+  data: RoleForbiddenResponse
+  status: 403
+}
+
+export type getOwnershipTransferInternalResponse404 = {
+  data: OwnershipTransferNotFoundResponse
+  status: 404
+}
+
+export type getOwnershipTransferInternalResponseSuccess = (getOwnershipTransferInternalResponse200) & {
+  headers: Headers;
+};
+export type getOwnershipTransferInternalResponseError = (getOwnershipTransferInternalResponse400 | getOwnershipTransferInternalResponse401 | getOwnershipTransferInternalResponse403 | getOwnershipTransferInternalResponse404) & {
+  headers: Headers;
+};
+
+export type getOwnershipTransferInternalResponse = (getOwnershipTransferInternalResponseSuccess | getOwnershipTransferInternalResponseError)
+
+
+export type requestOwnershipTransferInternalResponse201 = {
+  data: OwnershipTransfer
+  status: 201
+}
+
+export type requestOwnershipTransferInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type requestOwnershipTransferInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type requestOwnershipTransferInternalResponse403 = {
+  data: RoleForbiddenResponse
+  status: 403
+}
+
+export type requestOwnershipTransferInternalResponse404 = {
+  data: MemberNotFoundResponse
+  status: 404
+}
+
+export type requestOwnershipTransferInternalResponse409 = {
+  data: OwnershipTransferIdempotencyConflictResponse
+  status: 409
+}
+
+export type requestOwnershipTransferInternalResponse412 = {
+  data: VersionMismatchResponse
+  status: 412
+}
+
+export type requestOwnershipTransferInternalResponse422 = {
+  data: OwnershipTransferRequestUnprocessableResponse
+  status: 422
+}
+
+export type requestOwnershipTransferInternalResponseSuccess = (requestOwnershipTransferInternalResponse201) & {
+  headers: Headers;
+};
+export type requestOwnershipTransferInternalResponseError = (requestOwnershipTransferInternalResponse400 | requestOwnershipTransferInternalResponse401 | requestOwnershipTransferInternalResponse403 | requestOwnershipTransferInternalResponse404 | requestOwnershipTransferInternalResponse409 | requestOwnershipTransferInternalResponse412 | requestOwnershipTransferInternalResponse422) & {
+  headers: Headers;
+};
+
+export type requestOwnershipTransferInternalResponse = (requestOwnershipTransferInternalResponseSuccess | requestOwnershipTransferInternalResponseError)
+
+
+export type cancelOwnershipTransferInternalResponse204 = {
+  data: void
+  status: 204
+}
+
+export type cancelOwnershipTransferInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type cancelOwnershipTransferInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type cancelOwnershipTransferInternalResponse403 = {
+  data: RoleForbiddenResponse
+  status: 403
+}
+
+export type cancelOwnershipTransferInternalResponse404 = {
+  data: OrganizationNotFoundResponse
+  status: 404
+}
+
+export type cancelOwnershipTransferInternalResponseSuccess = (cancelOwnershipTransferInternalResponse204) & {
+  headers: Headers;
+};
+export type cancelOwnershipTransferInternalResponseError = (cancelOwnershipTransferInternalResponse400 | cancelOwnershipTransferInternalResponse401 | cancelOwnershipTransferInternalResponse403 | cancelOwnershipTransferInternalResponse404) & {
+  headers: Headers;
+};
+
+export type cancelOwnershipTransferInternalResponse = (cancelOwnershipTransferInternalResponseSuccess | cancelOwnershipTransferInternalResponseError)
+
+
+export type listReceivedOwnershipTransfersInternalResponse200 = {
+  data: ReceivedOwnershipTransferPage
+  status: 200
+}
+
+export type listReceivedOwnershipTransfersInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listReceivedOwnershipTransfersInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type listReceivedOwnershipTransfersInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type listReceivedOwnershipTransfersInternalResponse404 = {
+  data: UserNotFoundResponse
+  status: 404
+}
+
+export type listReceivedOwnershipTransfersInternalResponseSuccess = (listReceivedOwnershipTransfersInternalResponse200) & {
+  headers: Headers;
+};
+export type listReceivedOwnershipTransfersInternalResponseError = (listReceivedOwnershipTransfersInternalResponse400 | listReceivedOwnershipTransfersInternalResponse401 | listReceivedOwnershipTransfersInternalResponse403 | listReceivedOwnershipTransfersInternalResponse404) & {
+  headers: Headers;
+};
+
+export type listReceivedOwnershipTransfersInternalResponse = (listReceivedOwnershipTransfersInternalResponseSuccess | listReceivedOwnershipTransfersInternalResponseError)
+
+
+export type acceptOwnershipTransferInternalResponse200 = {
+  data: OwnershipTransfer
+  status: 200
+}
+
+export type acceptOwnershipTransferInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type acceptOwnershipTransferInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type acceptOwnershipTransferInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type acceptOwnershipTransferInternalResponse404 = {
+  data: OwnershipTransferOrUserNotFoundResponse
+  status: 404
+}
+
+export type acceptOwnershipTransferInternalResponse409 = {
+  data: OwnershipTransferNotPendingResponse
+  status: 409
+}
+
+export type acceptOwnershipTransferInternalResponseSuccess = (acceptOwnershipTransferInternalResponse200) & {
+  headers: Headers;
+};
+export type acceptOwnershipTransferInternalResponseError = (acceptOwnershipTransferInternalResponse400 | acceptOwnershipTransferInternalResponse401 | acceptOwnershipTransferInternalResponse403 | acceptOwnershipTransferInternalResponse404 | acceptOwnershipTransferInternalResponse409) & {
+  headers: Headers;
+};
+
+export type acceptOwnershipTransferInternalResponse = (acceptOwnershipTransferInternalResponseSuccess | acceptOwnershipTransferInternalResponseError)
+
+
+export type declineOwnershipTransferInternalResponse204 = {
+  data: void
+  status: 204
+}
+
+export type declineOwnershipTransferInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type declineOwnershipTransferInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type declineOwnershipTransferInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type declineOwnershipTransferInternalResponse404 = {
+  data: OwnershipTransferOrUserNotFoundResponse
+  status: 404
+}
+
+export type declineOwnershipTransferInternalResponse409 = {
+  data: OwnershipTransferNotPendingResponse
+  status: 409
+}
+
+export type declineOwnershipTransferInternalResponseSuccess = (declineOwnershipTransferInternalResponse204) & {
+  headers: Headers;
+};
+export type declineOwnershipTransferInternalResponseError = (declineOwnershipTransferInternalResponse400 | declineOwnershipTransferInternalResponse401 | declineOwnershipTransferInternalResponse403 | declineOwnershipTransferInternalResponse404 | declineOwnershipTransferInternalResponse409) & {
+  headers: Headers;
+};
+
+export type declineOwnershipTransferInternalResponse = (declineOwnershipTransferInternalResponseSuccess | declineOwnershipTransferInternalResponseError)
+
+
+export type listAuditLogInternalResponse200 = {
+  data: AuditEntryPage
+  status: 200
+}
+
+export type listAuditLogInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listAuditLogInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type listAuditLogInternalResponse403 = {
+  data: RoleForbiddenResponse
+  status: 403
+}
+
+export type listAuditLogInternalResponse404 = {
+  data: OrganizationNotFoundResponse
+  status: 404
+}
+
+export type listAuditLogInternalResponseSuccess = (listAuditLogInternalResponse200) & {
+  headers: Headers;
+};
+export type listAuditLogInternalResponseError = (listAuditLogInternalResponse400 | listAuditLogInternalResponse401 | listAuditLogInternalResponse403 | listAuditLogInternalResponse404) & {
+  headers: Headers;
+};
+
+export type listAuditLogInternalResponse = (listAuditLogInternalResponseSuccess | listAuditLogInternalResponseError)
+
+
+export type exportAuditLogInternalResponse200 = {
+  data: string
+  status: 200
+}
+
+export type exportAuditLogInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type exportAuditLogInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type exportAuditLogInternalResponse403 = {
+  data: RoleForbiddenResponse
+  status: 403
+}
+
+export type exportAuditLogInternalResponse404 = {
+  data: OrganizationNotFoundResponse
+  status: 404
+}
+
+export type exportAuditLogInternalResponse422 = {
+  data: AuditExportRowLimitReachedResponse
+  status: 422
+}
+
+export type exportAuditLogInternalResponseSuccess = (exportAuditLogInternalResponse200) & {
+  headers: Headers;
+};
+export type exportAuditLogInternalResponseError = (exportAuditLogInternalResponse400 | exportAuditLogInternalResponse401 | exportAuditLogInternalResponse403 | exportAuditLogInternalResponse404 | exportAuditLogInternalResponse422) & {
+  headers: Headers;
+};
+
+export type exportAuditLogInternalResponse = (exportAuditLogInternalResponseSuccess | exportAuditLogInternalResponseError)
 
 
 export type listMembersInternalResponse200 = {
@@ -3665,6 +5155,251 @@ export type refuseInvitationInternalResponseError = (refuseInvitationInternalRes
 export type refuseInvitationInternalResponse = (refuseInvitationInternalResponseSuccess | refuseInvitationInternalResponseError)
 
 
+export type getInvitationLinkInternalResponse200 = {
+  data: InvitationLink
+  status: 200
+}
+
+export type getInvitationLinkInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type getInvitationLinkInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type getInvitationLinkInternalResponse403 = {
+  data: RoleForbiddenResponse
+  status: 403
+}
+
+export type getInvitationLinkInternalResponse404 = {
+  data: InvitationLinkNotFoundResponse
+  status: 404
+}
+
+export type getInvitationLinkInternalResponseSuccess = (getInvitationLinkInternalResponse200) & {
+  headers: Headers;
+};
+export type getInvitationLinkInternalResponseError = (getInvitationLinkInternalResponse400 | getInvitationLinkInternalResponse401 | getInvitationLinkInternalResponse403 | getInvitationLinkInternalResponse404) & {
+  headers: Headers;
+};
+
+export type getInvitationLinkInternalResponse = (getInvitationLinkInternalResponseSuccess | getInvitationLinkInternalResponseError)
+
+
+export type createInvitationLinkInternalResponse201 = {
+  data: InvitationLink
+  status: 201
+}
+
+export type createInvitationLinkInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type createInvitationLinkInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type createInvitationLinkInternalResponse403 = {
+  data: RoleForbiddenResponse
+  status: 403
+}
+
+export type createInvitationLinkInternalResponse404 = {
+  data: OrganizationNotFoundResponse
+  status: 404
+}
+
+export type createInvitationLinkInternalResponse409 = {
+  data: InvitationLinkIdempotencyConflictResponse
+  status: 409
+}
+
+export type createInvitationLinkInternalResponse422 = {
+  data: IdempotencyKeyReusedResponse
+  status: 422
+}
+
+export type createInvitationLinkInternalResponseSuccess = (createInvitationLinkInternalResponse201) & {
+  headers: Headers;
+};
+export type createInvitationLinkInternalResponseError = (createInvitationLinkInternalResponse400 | createInvitationLinkInternalResponse401 | createInvitationLinkInternalResponse403 | createInvitationLinkInternalResponse404 | createInvitationLinkInternalResponse409 | createInvitationLinkInternalResponse422) & {
+  headers: Headers;
+};
+
+export type createInvitationLinkInternalResponse = (createInvitationLinkInternalResponseSuccess | createInvitationLinkInternalResponseError)
+
+
+export type disableInvitationLinkInternalResponse204 = {
+  data: void
+  status: 204
+}
+
+export type disableInvitationLinkInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type disableInvitationLinkInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type disableInvitationLinkInternalResponse403 = {
+  data: RoleForbiddenResponse
+  status: 403
+}
+
+export type disableInvitationLinkInternalResponse404 = {
+  data: OrganizationNotFoundResponse
+  status: 404
+}
+
+export type disableInvitationLinkInternalResponseSuccess = (disableInvitationLinkInternalResponse204) & {
+  headers: Headers;
+};
+export type disableInvitationLinkInternalResponseError = (disableInvitationLinkInternalResponse400 | disableInvitationLinkInternalResponse401 | disableInvitationLinkInternalResponse403 | disableInvitationLinkInternalResponse404) & {
+  headers: Headers;
+};
+
+export type disableInvitationLinkInternalResponse = (disableInvitationLinkInternalResponseSuccess | disableInvitationLinkInternalResponseError)
+
+
+export type regenerateInvitationLinkInternalResponse200 = {
+  data: InvitationLink
+  status: 200
+}
+
+export type regenerateInvitationLinkInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type regenerateInvitationLinkInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type regenerateInvitationLinkInternalResponse403 = {
+  data: RoleForbiddenResponse
+  status: 403
+}
+
+export type regenerateInvitationLinkInternalResponse404 = {
+  data: InvitationLinkNotFoundResponse
+  status: 404
+}
+
+export type regenerateInvitationLinkInternalResponse409 = {
+  data: InvitationLinkIdempotencyConflictResponse
+  status: 409
+}
+
+export type regenerateInvitationLinkInternalResponse422 = {
+  data: IdempotencyKeyReusedResponse
+  status: 422
+}
+
+export type regenerateInvitationLinkInternalResponseSuccess = (regenerateInvitationLinkInternalResponse200) & {
+  headers: Headers;
+};
+export type regenerateInvitationLinkInternalResponseError = (regenerateInvitationLinkInternalResponse400 | regenerateInvitationLinkInternalResponse401 | regenerateInvitationLinkInternalResponse403 | regenerateInvitationLinkInternalResponse404 | regenerateInvitationLinkInternalResponse409 | regenerateInvitationLinkInternalResponse422) & {
+  headers: Headers;
+};
+
+export type regenerateInvitationLinkInternalResponse = (regenerateInvitationLinkInternalResponseSuccess | regenerateInvitationLinkInternalResponseError)
+
+
+export type inspectInvitationLinkInternalResponse200 = {
+  data: InvitationLinkPreview
+  status: 200
+}
+
+export type inspectInvitationLinkInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type inspectInvitationLinkInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type inspectInvitationLinkInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type inspectInvitationLinkInternalResponse404 = {
+  data: InvitationLinkNotFoundResponse
+  status: 404
+}
+
+export type inspectInvitationLinkInternalResponse409 = {
+  data: InvitationLinkExpiredResponse
+  status: 409
+}
+
+export type inspectInvitationLinkInternalResponseSuccess = (inspectInvitationLinkInternalResponse200) & {
+  headers: Headers;
+};
+export type inspectInvitationLinkInternalResponseError = (inspectInvitationLinkInternalResponse400 | inspectInvitationLinkInternalResponse401 | inspectInvitationLinkInternalResponse403 | inspectInvitationLinkInternalResponse404 | inspectInvitationLinkInternalResponse409) & {
+  headers: Headers;
+};
+
+export type inspectInvitationLinkInternalResponse = (inspectInvitationLinkInternalResponseSuccess | inspectInvitationLinkInternalResponseError)
+
+
+export type acceptInvitationLinkInternalResponse200 = {
+  data: MyOrganization
+  status: 200
+}
+
+export type acceptInvitationLinkInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type acceptInvitationLinkInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type acceptInvitationLinkInternalResponse403 = {
+  data: InvitationLinkForbiddenResponse
+  status: 403
+}
+
+export type acceptInvitationLinkInternalResponse404 = {
+  data: InvitationLinkOrUserNotFoundResponse
+  status: 404
+}
+
+export type acceptInvitationLinkInternalResponse409 = {
+  data: InvitationLinkAcceptanceConflictResponse
+  status: 409
+}
+
+export type acceptInvitationLinkInternalResponse503 = {
+  data: InvitationAuthorityUnavailableResponse
+  status: 503
+}
+
+export type acceptInvitationLinkInternalResponseSuccess = (acceptInvitationLinkInternalResponse200) & {
+  headers: Headers;
+};
+export type acceptInvitationLinkInternalResponseError = (acceptInvitationLinkInternalResponse400 | acceptInvitationLinkInternalResponse401 | acceptInvitationLinkInternalResponse403 | acceptInvitationLinkInternalResponse404 | acceptInvitationLinkInternalResponse409 | acceptInvitationLinkInternalResponse503) & {
+  headers: Headers;
+};
+
+export type acceptInvitationLinkInternalResponse = (acceptInvitationLinkInternalResponseSuccess | acceptInvitationLinkInternalResponseError)
+
+
 export type listSearchOrganizationsInternalResponse200 = {
   data: SearchOrganizationPage
   status: 200
@@ -3986,7 +5721,7 @@ export type listAccountMembershipsInternalResponse401 = {
 }
 
 export type listAccountMembershipsInternalResponse403 = {
-  data: InternalAccessRefusedResponse
+  data: AccountMembershipsAccessRefusedResponse
   status: 403
 }
 
