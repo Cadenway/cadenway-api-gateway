@@ -685,6 +685,61 @@ describe('IdentityServiceClient', () => {
       });
     });
 
+    it('reads the recent authentication of a session, which must be private', async () => {
+      const recent = { authenticatedAt: '2026-11-08T09:56:00Z', expiresAt: '2026-11-08T10:06:00Z' };
+      answer.mockReturnValueOnce(
+        new Response(JSON.stringify(recent), {
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' },
+        }),
+      );
+
+      await expect(
+        runWithOrganizationContext(user, () =>
+          client.getRecentAuthentication(CAMILLE_SESSION.sessionId),
+        ),
+      ).resolves.toEqual(recent);
+      expect(calls[0]).toMatchObject({
+        method: 'GET',
+        url: `http://identity-service.test:3010/internal/v1/sessions/${CAMILLE_SESSION.sessionId}/recent-authentication`,
+        principal: { actor: { type: 'user', id: CAMILLE.id } },
+      });
+
+      answer.mockReturnValueOnce(json(200, recent));
+      await expect(
+        runWithOrganizationContext(user, () =>
+          client.getRecentAuthentication(CAMILLE_SESSION.sessionId),
+        ),
+      ).rejects.toMatchObject({ problem: { status: 503, code: 'upstream.failed' } });
+    });
+
+    it('relays the refusal of a session without a recent authentication', async () => {
+      answer.mockReturnValue(
+        json(
+          403,
+          {
+            type: 'about:blank',
+            title: 'Forbidden',
+            status: 403,
+            code: 'auth.reauthentication-required',
+            details: { methods: ['password'] },
+          },
+          'application/problem+json',
+        ),
+      );
+
+      await expect(
+        runWithOrganizationContext(user, () =>
+          client.getRecentAuthentication(CAMILLE_SESSION.sessionId),
+        ),
+      ).rejects.toMatchObject({
+        problem: {
+          status: 403,
+          code: 'auth.reauthentication-required',
+          details: { methods: ['password'] },
+        },
+      });
+    });
+
     it('reads the account as the user of the context, keeping the members of the contract only', async () => {
       answer.mockReturnValue(
         json(200, { ...CAMILLE, passwordChangedAt: '2026-01-01T00:00:00Z', mfaEnabled: true }),

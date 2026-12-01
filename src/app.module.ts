@@ -17,7 +17,10 @@ import { AuthModule } from './modules/auth/auth.module.js';
 import { BillingModule } from './modules/billing/billing.module.js';
 import { AutomationsModule } from './modules/automations/automations.module.js';
 import { DocumentsModule } from './modules/documents/documents.module.js';
+import { AuditLogModule } from './modules/audit-log/audit-log.module.js';
+import { InvitationLinksModule } from './modules/invitation-links/invitation-links.module.js';
 import { InvitationsModule } from './modules/invitations/invitations.module.js';
+import { OwnershipTransfersModule } from './modules/ownership-transfers/ownership-transfers.module.js';
 import { InboxModule } from './modules/inbox/inbox.module.js';
 import { ListsModule } from './modules/lists/lists.module.js';
 import { MembersModule } from './modules/members/members.module.js';
@@ -66,6 +69,9 @@ export const ROUTE_MODULES: readonly Type[] = [
   MembersModule,
   ProfileMediaModule,
   InvitationsModule,
+  InvitationLinksModule,
+  OwnershipTransfersModule,
+  AuditLogModule,
   ApiTokensModule,
   SpacesModule,
   ListsModule,

@@ -86,6 +86,31 @@ export const PROBLEM_TITLES: ReadonlyMap<string, string> = new Map<string, strin
     'invitation.daily-limit-reached',
     'Limite d’invitations atteinte pour aujourd’hui : réessayez plus tard.',
   ],
+  [
+    'invitation-link.not-found',
+    'Ce lien d’invitation ne fonctionne plus : demandez-en un nouveau.',
+  ],
+  [
+    'invitation-link.expired',
+    'Ce lien d’invitation a expiré : demandez-en un nouveau à un administrateur de l’organisation.',
+  ],
+  [
+    'invitation-link.replay-superseded',
+    'Ce lien d’invitation a été remplacé entre-temps : rechargez la page.',
+  ],
+  ['ownership-transfer.not-found', 'Demande de transfert introuvable.'],
+  [
+    'ownership-transfer.replay-superseded',
+    'Cette demande de transfert a changé entre-temps : rechargez la page.',
+  ],
+  [
+    'ownership-transfer.recipient-ineligible',
+    'Seuls un administrateur ou un membre peuvent devenir propriétaire.',
+  ],
+  [
+    'audit-log.export-row-limit-reached',
+    'Le journal dépasse la limite d’export : réduisez la période.',
+  ],
   ['api-token.not-found', 'Jeton introuvable.'],
   [
     'auth.reset-throttled',
@@ -273,20 +298,93 @@ export function isProblemStatus(status: number): status is ProblemStatus {
 }
 
 /**
+ * Constant DETAILED_PROBLEM_TITLES
+ *
+ * @description
+ * The French titles the public contracts give a code according to its `details`: the domain an
+ * invitation link is kept to, the status of a transfer of ownership that is no longer pending
+ * (the contract titles `expired` and `cancelled`; the other statuses keep the reason phrase).
+ *
+ * @type {ReadonlyMap<string, (details: Readonly<Record<string, unknown>>) => string | undefined>}
+ */
+export const DETAILED_PROBLEM_TITLES: ReadonlyMap<
+  string,
+  (details: Readonly<Record<string, unknown>>) => string | undefined
+> = new Map<string, (details: Readonly<Record<string, unknown>>) => string | undefined>([
+  [
+    'invitation-link.email-domain-mismatch',
+    (details) =>
+      typeof details.allowedEmailDomain === 'string'
+        ? `Ce lien est réservé aux adresses @${details.allowedEmailDomain}.`
+        : undefined,
+  ],
+  [
+    'ownership-transfer.not-pending',
+    (details) =>
+      details.status === 'expired'
+        ? 'Cette demande de transfert a expiré : demandez au propriétaire de la renouveler.'
+        : details.status === 'cancelled'
+          ? 'Cette demande de transfert a été annulée.'
+          : undefined,
+  ],
+]);
+
+/**
+ * Constant OPERATION_PROBLEM_TITLES
+ *
+ * @description
+ * The French titles one operation gives a code instead of the title of the code, keyed by
+ * `<operationId> <code>`: the owner's read of the transfer of ownership says that none is pending
+ * where the routes of the proposed owner say that the request is not found.
+ *
+ * @type {ReadonlyMap<string, string>}
+ */
+export const OPERATION_PROBLEM_TITLES: ReadonlyMap<string, string> = new Map<string, string>([
+  ['getOwnershipTransfer ownership-transfer.not-found', 'Aucun transfert de propriété en attente.'],
+]);
+
+/**
  * Function publicProblem
  *
  * @description
- * Builds the problem the gateway answers to the applications: the French title of
- * `PROBLEM_TITLES` when the code has one, the reason phrase of the status otherwise. A `title`
- * given in `init` is ignored: the title belongs to the code, never to the thrower, so an internal
- * title never reaches the applications.
+ * Builds the problem the gateway answers to the applications: the French title the code takes from
+ * its `details` (`DETAILED_PROBLEM_TITLES`), else the one of `PROBLEM_TITLES`, else the reason
+ * phrase of the status. A `title` given in `init` is ignored: the title belongs to the code, never
+ * to the thrower, so an internal title never reaches the applications.
  *
  * @param {ProblemInit} init - Status, code and optional members of the problem.
  * @returns {ProblemException} The problem to throw.
  */
 export function publicProblem(init: ProblemInit): ProblemException {
+  const detailed = DETAILED_PROBLEM_TITLES.get(init.code)?.(init.details ?? {});
   // An undefined title makes `ProblemException` fall back to the reason phrase of the status.
-  return new ProblemException({ ...init, title: PROBLEM_TITLES.get(init.code) });
+  return new ProblemException({ ...init, title: detailed ?? PROBLEM_TITLES.get(init.code) });
+}
+
+/**
+ * Function withOperationTitle
+ *
+ * @description
+ * Gives a public problem the title its operation declares for its code
+ * (`OPERATION_PROBLEM_TITLES`); any other error is returned as it is.
+ *
+ * @param {string} operationId - `operationId` of the public operation.
+ * @param {unknown} error - The translated error.
+ * @returns {unknown} The error, retitled when its operation says so.
+ */
+export function withOperationTitle(operationId: string, error: unknown): unknown {
+  if (!(error instanceof ProblemException)) return error;
+  const title = OPERATION_PROBLEM_TITLES.get(`${operationId} ${error.problem.code}`);
+  if (title === undefined) return error;
+  const { status, code, detail, details } = error.problem;
+  return new ProblemException({
+    status: status as ProblemStatus,
+    code,
+    title,
+    ...(detail === undefined ? {} : { detail }),
+    ...(details === undefined ? {} : { details }),
+    cause: error,
+  });
 }
 
 /** Applies the published Site titles while leaving other Gateway routes on the common titles. */

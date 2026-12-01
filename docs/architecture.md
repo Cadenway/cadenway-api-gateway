@@ -56,6 +56,9 @@ event `api-usage.recorded.v1` (phase P5 of the integration plan), through
 | `src/modules/organizations/`         | The routes of `openapi/public/organizations.yaml`                                                                                                                                                                                                                                                         |
 | `src/modules/members/`               | The member routes of `openapi/public/members.yaml`                                                                                                                                                                                                                                                        |
 | `src/modules/invitations/`           | The invitation routes of `openapi/public/members.yaml`                                                                                                                                                                                                                                                    |
+| `src/modules/invitation-links/`      | The invitation link routes of `openapi/public/members.yaml` and their `InvitationLinkRegistry` port                                                                                                                                                                                                       |
+| `src/modules/ownership-transfers/`   | The transfer of ownership routes of `openapi/public/organizations.yaml`, their `OwnershipTransferRegistry` port and the `RecentAuthentications` port of identity-service                                                                                                                                  |
+| `src/modules/audit-log/`             | The audit log routes of `openapi/public/organizations.yaml` (list and CSV export) and their `AuditLogRegistry` port                                                                                                                                                                                       |
 | `src/modules/spaces/`                | The routes of `openapi/public/spaces.yaml` and their `SpaceRegistry` port                                                                                                                                                                                                                                 |
 | `src/modules/lists/`                 | The routes of `openapi/public/lists.yaml` and their `ListRegistry` port                                                                                                                                                                                                                                   |
 | `src/modules/tasks/`                 | The routes of `openapi/public/tasks.yaml`, their `TaskRegistry` port and the task detail aggregate (`GetTaskDetail`)                                                                                                                                                                                      |
@@ -83,7 +86,8 @@ cadenway-api-gateway is the only API the applications and third-party integratio
 | Home            | task-service (my priorities, sprint) + notification-service (mentions, activity)                                         |
 | Command palette | search-service                                                                                                           |
 
-Public routes without a session: the sign-up, sign-in and password reset flows of `openapi/public/auth.yaml` (sign-in methods, sign-up with its code and its verification, sign-in by password or by email code and the five routes of its two-step challenge, the password reset with the inspection of its link and its confirmation, and the sign-out, whose session is optional), a list's intake form, newsletter, contact form, GitHub and GitLab webhooks. API token scopes: `tasks:read`, `tasks:write`, `members:read`, `webhooks:manage`.
+Public routes without a session: the sign-up, sign-in and password reset flows of `openapi/public/auth.yaml` (sign-in methods, sign-up with its code and its verification, sign-in by password or by email code and the five routes of its two-step challenge, the password reset with the inspection of its link and its confirmation, and the sign-out, whose session is optional), the inspection of an invitation link
+(`POST /v1/invitation-links/inspection` of `members.yaml`), a list's intake form, newsletter, contact form, GitHub and GitLab webhooks. API token scopes: `tasks:read`, `tasks:write`, `members:read`, `webhooks:manage`.
 
 ## Architectural ownership
 
@@ -91,7 +95,8 @@ Follow the [Cadenway NestJS architecture reference](https://github.com/Cadenway/
 
 - Each capability lives at `src/modules/<module>/` with `MODULE.md` and `<module>.module.ts`.
   The existing owners are `auth`, `auth-routes`, `me`, `sessions`, `two-step-verification`, `rate-limit`,
-  `organizations`, `members`, `invitations`, `api-tokens`, `spaces`, `lists`, `tasks`, `comments`,
+  `organizations`, `members`, `invitations`, `invitation-links`, `ownership-transfers`, `audit-log`,
+  `api-tokens`, `spaces`, `lists`, `tasks`, `comments`,
   `watchers`, `dependencies`, `task-templates`, `saved-views`, `favorites`, `access`, `archives` and `trash`. Add new owners for aggregated resources and
   unauthenticated workflows when those capabilities are implemented.
 - HTTP controllers, guards and DTOs live in `presentation/http/`. Every route delegates to an

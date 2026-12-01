@@ -1,4 +1,14 @@
 import type {
+  AuditEntryPage,
+  ExportAuditLogInternalParams,
+  InvitationLink,
+  InvitationLinkCreation,
+  InvitationLinkPreview,
+  ListAuditLogInternalParams,
+  ListReceivedOwnershipTransfersInternalParams,
+  OwnershipTransfer,
+  OwnershipTransferRequest,
+  ReceivedOwnershipTransferPage,
   Invitation,
   InvitationBatch,
   InvitationBatchResult,
@@ -46,13 +56,27 @@ import {
   ResendInvitationInternalResponse,
   ReserveOrganizationLogoUploadInternalResponse,
   UpdateOrganizationInternalResponse,
+  AcceptInvitationLinkInternalResponse,
+  AcceptOwnershipTransferInternalResponse,
+  CreateInvitationLinkInternalResponse,
+  GetInvitationLinkInternalResponse,
+  GetOwnershipTransferInternalResponse,
+  InspectInvitationLinkInternalResponse,
+  ListAuditLogInternalResponse,
+  ListReceivedOwnershipTransfersInternalResponse,
+  RegenerateInvitationLinkInternalResponse,
+  RequestOwnershipTransferInternalResponse,
 } from '@cadenway/contracts/validators/internal/organization-service';
 import {
   ProblemException,
   type InternalHttpClient,
   type InternalRequestInit,
+  type InternalTokenClaims,
 } from '@cadenway/nest-common';
+import { trace } from '@opentelemetry/api';
 import type { z } from 'zod';
+
+import { currentClientAddress } from '../infrastructure/http/client-address-context.js';
 
 import {
   answered as answeredBy,
@@ -107,6 +131,162 @@ const EMPTY_REQUEST: Readonly<Record<string, never>> = Object.freeze({});
  * @type {number}
  */
 const KEYED_BATCH_RETRY_AFTER_SECONDS: number = 10;
+
+/**
+ * Constant UNSERVED_ROUTE_RETRY_AFTER_SECONDS
+ *
+ * @description
+ * `Retry-After` of a public route whose internal route the serving organization-service release
+ * does not serve yet: the half-open delay of the circuit breaker, as for the keyed batch.
+ *
+ * @type {number}
+ */
+const UNSERVED_ROUTE_RETRY_AFTER_SECONDS: number = KEYED_BATCH_RETRY_AFTER_SECONDS;
+
+/** Longest time the body of the audit log export may take, capped by the request budget. */
+const AUDIT_LOG_EXPORT_TIMEOUT_MS: number = 120_000;
+
+/** The `Content-Type` of the audit log export: UTF-8 CSV. */
+const CSV_CONTENT_TYPE: RegExp = /^text\/csv(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?$/iu;
+
+/**
+ * The `Content-Disposition` of the audit log export: an attachment with a safe `.csv` basename,
+ * without path segments, quotes or control characters.
+ */
+const CSV_ATTACHMENT: RegExp =
+  /^attachment;\s*filename="([A-Za-z0-9][A-Za-z0-9._-]{0,250}\.csv)"$/u;
+
+/** The private cache policy organization-service declares on audit log and invitation link reads. */
+const PRIVATE_NO_STORE: string = 'private, no-store';
+
+/**
+ * The audit log export as organization-service streams it: the safe filename it chose and the CSV
+ * bytes, read as they come.
+ */
+export interface AuditLogExport {
+  // #region Properties
+  /** Basename of the file, `<slug>-audit-log-<YYYY-MM-DD>.csv`. */
+  readonly filename: string;
+
+  /** The CSV bytes; ending the iteration early cancels the upstream body. */
+  readonly content: AsyncIterable<Uint8Array>;
+  // #endregion
+}
+
+/**
+ * Function anonymousClaims
+ *
+ * @description
+ * Claims of a call made for nobody yet: the inspection of an invitation link, which needs no
+ * session and ignores one that comes along. No id, organization, role or scope; the trace id of
+ * the request when there is one.
+ *
+ * @returns {InternalRequestInit} The options that make the internal HTTP client sign these claims.
+ */
+function anonymousClaims(): InternalRequestInit {
+  const traceId: string | undefined = trace.getActiveSpan()?.spanContext().traceId;
+  const claims: InternalTokenClaims = {
+    actor: { type: 'anonymous', id: null },
+    organizationId: null,
+    role: null,
+    scopes: [],
+    ...(traceId === undefined ? {} : { traceId }),
+  };
+  return { claims };
+}
+
+/**
+ * Function servedBy
+ *
+ * @description
+ * Awaits a call to an internal route that a release of organization-service may not serve yet. A
+ * `404` whose code is none of those the route declares comes from such a release (the kit answers
+ * `404 http.not-found` for a route it does not know): it becomes `503 upstream.unavailable` with
+ * `Retry-After`, and nothing ran. Any other outcome is the one of `answered`.
+ *
+ * @param {string} operation - `operationId` of the call.
+ * @param {readonly string[]} declared404 - The `404` codes the internal route declares.
+ * @param {Promise<TResponse>} call - The generated call.
+ * @returns {Promise<TResponse>} What the call resolved with.
+ * @throws {ProblemException} 503 `upstream.unavailable` with a retry delay when the route is not
+ *   served, or the problem of the internal HTTP client.
+ */
+async function servedBy<TResponse>(
+  operation: string,
+  declared404: readonly string[],
+  call: Promise<TResponse>,
+): Promise<TResponse> {
+  try {
+    return await answered(operation, call);
+  } catch (error) {
+    if (
+      error instanceof ProblemException &&
+      error.problem.status === 404 &&
+      !declared404.includes(error.problem.code)
+    ) {
+      throw routeNotServed(
+        ORGANIZATION_SERVICE,
+        operation,
+        UNSERVED_ROUTE_RETRY_AFTER_SECONDS,
+        error,
+      );
+    }
+    throw error;
+  }
+}
+
+/**
+ * Function expectPrivateNoStore
+ *
+ * @description
+ * Checks the `Cache-Control: private, no-store` an internal read declares as required.
+ *
+ * @param {string} operation - `operationId` of the call.
+ * @param {Headers} headers - Headers of the response.
+ * @throws {ProblemException} 503 `upstream.failed` without it.
+ */
+function expectPrivateNoStore(operation: string, headers: Headers): void {
+  if (headers.get('Cache-Control')?.trim().toLowerCase() !== PRIVATE_NO_STORE) {
+    throw outsideContract(ORGANIZATION_SERVICE, operation, 'missing private no-store');
+  }
+}
+
+/**
+ * Function readCsvBody
+ *
+ * @description
+ * Reads a CSV body chunk by chunk and cancels it when the reader stops early (a client that went
+ * away, a failed write).
+ *
+ * @param {ReadableStream<Uint8Array>} body - The upstream body.
+ * @returns {AsyncGenerator<Uint8Array>} The chunks.
+ */
+async function* readCsvBody(body: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
+  const reader = body.getReader();
+  let done = false;
+  try {
+    for (;;) {
+      let chunk: ReadableStreamReadResult<Uint8Array>;
+      try {
+        chunk = await reader.read();
+      } catch {
+        throw outsideContract(
+          ORGANIZATION_SERVICE,
+          'exportAuditLogInternal',
+          'an interrupted export',
+        );
+      }
+      if (chunk.done) {
+        done = true;
+        return;
+      }
+      yield chunk.value;
+    }
+  } finally {
+    if (!done) void reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
 
 /**
  * Function expectStatus
@@ -222,6 +402,18 @@ export class OrganizationServiceClient {
    * @readonly
    */
   private readonly routes: OrganizationServiceRoutes;
+
+  /**
+   * Property fetchRelayed
+   *
+   * @description
+   * The `fetch` of every call: the internal HTTP client, with the trusted client address of the
+   * request in `X-Forwarded-For`.
+   *
+   * @type {(path: string, init?: InternalRequestInit) => Promise<Response>}
+   * @readonly
+   */
+  private readonly fetchRelayed: (path: string, init?: InternalRequestInit) => Promise<Response>;
   // #endregion
 
   // #region Constructor
@@ -230,18 +422,28 @@ export class OrganizationServiceClient {
    *
    * @description
    * Binds the generated functions to the internal HTTP client of organization-service, which
-   * resolves the generated paths (`/internal/v1/...`) against `ORGANIZATION_SERVICE_URL`.
+   * resolves the generated paths (`/internal/v1/...`) against `ORGANIZATION_SERVICE_URL`. Every
+   * call relayed for a request carries `X-Forwarded-For` with the one client address the gateway
+   * trusts (`request.ip` behind the one trusted proxy hop), which organization-service records in
+   * the audit entries of the action; a call made outside a request carries none.
    *
    * @param {InternalHttpClient} http - Internal HTTP client built for organization-service.
    * @constructor
    */
   public constructor(http: InternalHttpClient) {
+    this.fetchRelayed = (path: string, init?: InternalRequestInit): Promise<Response> => {
+      const address: string | undefined = currentClientAddress();
+      if (address === undefined) return http.fetch(path, init);
+      const headers = new Headers(init?.headers);
+      headers.set('X-Forwarded-For', address);
+      return http.fetch(path, { ...init, headers });
+    };
     this.routes = getOrganizationServiceInternalRoutes(
       async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
         if (typeof input !== 'string') {
           throw new Error('The generated organization-service client passes a path.');
         }
-        return http.fetch(input, init);
+        return this.fetchRelayed(input, init);
       },
     );
   }
@@ -607,24 +809,11 @@ export class OrganizationServiceClient {
       idempotent: true,
       headers: { 'Idempotency-Key': idempotencyKey },
     };
-    let response: Awaited<ReturnType<OrganizationServiceRoutes['inviteMembersKeyedInternal']>>;
-    try {
-      response = await answered(operation, this.routes.inviteMembersKeyedInternal(batch, options));
-    } catch (error) {
-      if (
-        error instanceof ProblemException &&
-        error.problem.status === 404 &&
-        error.problem.code !== 'organization.not-found'
-      ) {
-        throw routeNotServed(
-          ORGANIZATION_SERVICE,
-          operation,
-          KEYED_BATCH_RETRY_AFTER_SECONDS,
-          error,
-        );
-      }
-      throw error;
-    }
+    const response = await servedBy(
+      operation,
+      ['organization.not-found'],
+      this.routes.inviteMembersKeyedInternal(batch, options),
+    );
     return expectBody(operation, response, 200, InviteMembersKeyedInternalResponse);
   }
 
@@ -770,6 +959,309 @@ export class OrganizationServiceClient {
       await answered(
         'refuseInvitationInternal',
         this.routes.refuseInvitationInternal(userId, invitationId, EMPTY_REQUEST),
+      ),
+      204,
+    );
+  }
+
+  /**
+   * Reads one page of the audit log of the organization of the context:
+   * `GET /internal/v1/audit-log`, with the filters and the cursor relayed unchanged (the
+   * categories comma-separated). Retried once like any read.
+   */
+  public async listAuditLog(query: ListAuditLogInternalParams): Promise<AuditEntryPage> {
+    const operation = 'listAuditLogInternal';
+    const response = await servedBy(
+      operation,
+      ['organization.not-found'],
+      this.routes.listAuditLogInternal(query),
+    );
+    const page = expectBody(operation, response, 200, ListAuditLogInternalResponse);
+    expectPrivateNoStore(operation, response.headers);
+    return page;
+  }
+
+  /**
+   * Opens the CSV export of the audit log of the organization of the context:
+   * `GET /internal/v1/audit-log/export` with the filters relayed. organization-service refuses
+   * before the first byte (`422 audit-log.export-row-limit-reached` among them), so every problem
+   * is thrown before this resolves; the body is then read as it comes, within the time left to the
+   * request (120 seconds at most). The status, `Content-Type`, `Cache-Control` and the safe
+   * `Content-Disposition` are checked first.
+   */
+  public async openAuditLogExport(
+    query: ExportAuditLogInternalParams,
+    signal?: AbortSignal,
+  ): Promise<AuditLogExport> {
+    const operation = 'exportAuditLogInternal';
+    const init: InternalRequestInit = {
+      method: 'GET',
+      headers: { Accept: 'text/csv' },
+      streamTimeoutMs: AUDIT_LOG_EXPORT_TIMEOUT_MS,
+      ...(signal === undefined ? {} : { signal }),
+    };
+    const response = await servedBy(
+      operation,
+      ['organization.not-found'],
+      this.fetchRelayed(this.routes.getExportAuditLogInternalUrl(query), init),
+    );
+    const filename = CSV_ATTACHMENT.exec(response.headers.get('Content-Disposition') ?? '')?.[1];
+    const contentType = response.headers.get('Content-Type')?.trim() ?? '';
+    if (
+      response.status !== 200 ||
+      response.body === null ||
+      filename === undefined ||
+      !CSV_CONTENT_TYPE.test(contentType) ||
+      response.headers.get('Cache-Control')?.trim().toLowerCase() !== PRIVATE_NO_STORE
+    ) {
+      void response.body?.cancel().catch(() => undefined);
+      throw outsideContract(ORGANIZATION_SERVICE, operation, 'an unexpected export response');
+    }
+    return { filename, content: readCsvBody(response.body) };
+  }
+
+  /**
+   * Reads the invitation link of the organization of the context, with its token:
+   * `GET /internal/v1/organization/invitation-link`.
+   */
+  public async getInvitationLink(): Promise<InvitationLink> {
+    const operation = 'getInvitationLinkInternal';
+    const response = await servedBy(
+      operation,
+      ['invitation-link.not-found', 'organization.not-found'],
+      this.routes.getInvitationLinkInternal(),
+    );
+    const link = expectBody(operation, response, 200, GetInvitationLinkInternalResponse);
+    expectPrivateNoStore(operation, response.headers);
+    return link;
+  }
+
+  /**
+   * Creates the invitation link of the organization of the context, replacing any previous one:
+   * `POST /internal/v1/organization/invitation-link` with the `Idempotency-Key` relayed unchanged.
+   * Retried once after a connection error or a `503`: the key makes a repeat replay the original
+   * answer, never rotate the token again.
+   */
+  public async createInvitationLink(
+    creation: InvitationLinkCreation,
+    idempotencyKey: string,
+  ): Promise<InvitationLink> {
+    const operation = 'createInvitationLinkInternal';
+    const options: InternalRequestInit = {
+      idempotent: true,
+      headers: { 'Idempotency-Key': idempotencyKey },
+    };
+    const response = await servedBy(
+      operation,
+      ['organization.not-found'],
+      this.routes.createInvitationLinkInternal(creation, options),
+    );
+    const link = expectBody(operation, response, 201, CreateInvitationLinkInternalResponse);
+    expectPrivateNoStore(operation, response.headers);
+    return link;
+  }
+
+  /**
+   * Disables the invitation link of the organization of the context:
+   * `DELETE /internal/v1/organization/invitation-link`, `204` again when there is none, so a
+   * retry is safe.
+   */
+  public async disableInvitationLink(): Promise<void> {
+    const operation = 'disableInvitationLinkInternal';
+    expectStatus(
+      operation,
+      await servedBy(
+        operation,
+        ['organization.not-found'],
+        this.routes.disableInvitationLinkInternal({ idempotent: true } as InternalRequestInit),
+      ),
+      204,
+    );
+  }
+
+  /**
+   * Gives the invitation link of the organization of the context a new token:
+   * `POST /internal/v1/organization/invitation-link/regenerate` with the `Idempotency-Key`
+   * relayed unchanged, retried once like the creation.
+   */
+  public async regenerateInvitationLink(idempotencyKey: string): Promise<InvitationLink> {
+    const operation = 'regenerateInvitationLinkInternal';
+    const options: InternalRequestInit = {
+      idempotent: true,
+      headers: { 'Idempotency-Key': idempotencyKey },
+    };
+    const response = await servedBy(
+      operation,
+      ['invitation-link.not-found', 'organization.not-found'],
+      this.routes.regenerateInvitationLinkInternal(EMPTY_REQUEST, options),
+    );
+    const link = expectBody(operation, response, 200, RegenerateInvitationLinkInternalResponse);
+    expectPrivateNoStore(operation, response.headers);
+    return link;
+  }
+
+  /**
+   * Reads the organization of an invitation link token without using it:
+   * `POST /internal/v1/invitation-links/inspection` as the actor `anonymous`, whatever session
+   * came along. A read, retried once. The token travels in the body only.
+   */
+  public async inspectInvitationLink(token: string): Promise<InvitationLinkPreview> {
+    const operation = 'inspectInvitationLinkInternal';
+    const options: InternalRequestInit = { ...anonymousClaims(), idempotent: true };
+    return expectBody(
+      operation,
+      await servedBy(
+        operation,
+        ['invitation-link.not-found'],
+        this.routes.inspectInvitationLinkInternal({ token }, options),
+      ),
+      200,
+      InspectInvitationLinkInternalResponse,
+    );
+  }
+
+  /**
+   * Makes the user of the context a member with an invitation link:
+   * `POST /internal/v1/users/{userId}/invitation-links/acceptance`. Not retried.
+   */
+  public async acceptInvitationLink(userId: string, token: string): Promise<MyOrganization> {
+    const operation = 'acceptInvitationLinkInternal';
+    const options: InternalRequestInit = { idempotent: false };
+    return expectBody(
+      operation,
+      await servedBy(
+        operation,
+        ['invitation-link.not-found', 'user.not-synchronized', 'user.not-found'],
+        this.routes.acceptInvitationLinkInternal(userId, { token }, options),
+      ),
+      200,
+      AcceptInvitationLinkInternalResponse,
+    );
+  }
+
+  /**
+   * Reads the pending or expired transfer of ownership of the organization of the context:
+   * `GET /internal/v1/organization/ownership-transfer`.
+   */
+  public async getOwnershipTransfer(): Promise<OwnershipTransfer> {
+    const operation = 'getOwnershipTransferInternal';
+    return expectBody(
+      operation,
+      await servedBy(
+        operation,
+        ['ownership-transfer.not-found', 'organization.not-found'],
+        this.routes.getOwnershipTransferInternal(),
+      ),
+      200,
+      GetOwnershipTransferInternalResponse,
+    );
+  }
+
+  /**
+   * Asks a member to become the owner of the organization of the context:
+   * `POST /internal/v1/organization/ownership-transfer`, with the `Idempotency-Key` and the
+   * `If-Match` of the public request relayed unchanged. Retried once after a connection error or
+   * a `503`: the key replays the original `201` instead of replacing the transfer it created.
+   */
+  public async requestOwnershipTransfer(
+    request: OwnershipTransferRequest,
+    idempotencyKey: string,
+    ifMatch: string | undefined,
+  ): Promise<OwnershipTransfer> {
+    const operation = 'requestOwnershipTransferInternal';
+    const options: InternalRequestInit = {
+      idempotent: true,
+      headers: {
+        'Idempotency-Key': idempotencyKey,
+        ...(ifMatch === undefined ? {} : { 'If-Match': ifMatch }),
+      },
+    };
+    return expectBody(
+      operation,
+      await servedBy(
+        operation,
+        ['member.not-found', 'organization.not-found'],
+        this.routes.requestOwnershipTransferInternal(request, options),
+      ),
+      201,
+      RequestOwnershipTransferInternalResponse,
+    );
+  }
+
+  /**
+   * Cancels the pending transfer of ownership of the organization of the context:
+   * `DELETE /internal/v1/organization/ownership-transfer`, `204` again without one.
+   */
+  public async cancelOwnershipTransfer(): Promise<void> {
+    const operation = 'cancelOwnershipTransferInternal';
+    expectStatus(
+      operation,
+      await servedBy(
+        operation,
+        ['organization.not-found'],
+        this.routes.cancelOwnershipTransferInternal({ idempotent: true } as InternalRequestInit),
+      ),
+      204,
+    );
+  }
+
+  /**
+   * Lists the pending transfers of ownership proposed to the user of the context, across
+   * organizations: `GET /internal/v1/users/{userId}/ownership-transfers`.
+   */
+  public async listReceivedOwnershipTransfers(
+    userId: string,
+    page: ListReceivedOwnershipTransfersInternalParams,
+  ): Promise<ReceivedOwnershipTransferPage> {
+    const operation = 'listReceivedOwnershipTransfersInternal';
+    return expectBody(
+      operation,
+      await servedBy(
+        operation,
+        ['user.not-found'],
+        this.routes.listReceivedOwnershipTransfersInternal(userId, page),
+      ),
+      200,
+      ListReceivedOwnershipTransfersInternalResponse,
+    );
+  }
+
+  /**
+   * Makes the user of the context the owner:
+   * `POST /internal/v1/users/{userId}/ownership-transfers/{transferId}/accept`. Not retried: a
+   * second acceptance answers `409 ownership-transfer.not-pending`.
+   */
+  public async acceptOwnershipTransfer(
+    userId: string,
+    transferId: string,
+  ): Promise<OwnershipTransfer> {
+    const operation = 'acceptOwnershipTransferInternal';
+    const options: InternalRequestInit = { idempotent: false };
+    return expectBody(
+      operation,
+      await servedBy(
+        operation,
+        ['ownership-transfer.not-found', 'user.not-found'],
+        this.routes.acceptOwnershipTransferInternal(userId, transferId, EMPTY_REQUEST, options),
+      ),
+      200,
+      AcceptOwnershipTransferInternalResponse,
+    );
+  }
+
+  /**
+   * Declines a transfer of ownership proposed to the user of the context:
+   * `POST /internal/v1/users/{userId}/ownership-transfers/{transferId}/decline`. Not retried.
+   */
+  public async declineOwnershipTransfer(userId: string, transferId: string): Promise<void> {
+    const operation = 'declineOwnershipTransferInternal';
+    const options: InternalRequestInit = { idempotent: false };
+    expectStatus(
+      operation,
+      await servedBy(
+        operation,
+        ['ownership-transfer.not-found', 'user.not-found'],
+        this.routes.declineOwnershipTransferInternal(userId, transferId, EMPTY_REQUEST, options),
       ),
       204,
     );

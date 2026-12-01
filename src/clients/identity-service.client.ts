@@ -95,6 +95,7 @@ import {
   ListApiTokensInternalResponse,
   ListUserSessionsInternalResponse,
   LookupStatusMessagesInternalResponse,
+  GetRecentAuthenticationInternalResponse,
   ReauthenticateInternalResponse,
   RegenerateBackupCodesInternalResponse,
   RequestEmailChangeInternalResponse,
@@ -1306,6 +1307,26 @@ export class IdentityServiceClient {
       200,
       ReauthenticateInternalResponse,
     );
+  }
+
+  /**
+   * Checks that the session proved who its person is in the last 10 minutes:
+   * `GET /internal/v1/sessions/{sessionId}/recent-authentication` as the user of the current
+   * organization context. A read, retried once like any `GET`; it neither opens nor extends the
+   * window. Rejects with `403 auth.reauthentication-required` (`details.methods`) without one and
+   * `404 session.not-found` for a session that ended.
+   */
+  public async getRecentAuthentication(sessionId: string): Promise<RecentAuthentication> {
+    const operation = 'getRecentAuthenticationInternal';
+    const response = await answered(
+      operation,
+      this.routes.getRecentAuthenticationInternal(sessionId),
+    );
+    const recent = expectBody(operation, response, 200, GetRecentAuthenticationInternalResponse);
+    if (response.headers.get('Cache-Control')?.trim().toLowerCase() !== 'private, no-store') {
+      throw outsideContract(IDENTITY_SERVICE, operation, 'missing private no-store');
+    }
+    return recent;
   }
 
   /**

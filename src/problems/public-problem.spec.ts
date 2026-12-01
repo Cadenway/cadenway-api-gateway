@@ -3,11 +3,29 @@ import { describe, expect, it } from 'vitest';
 
 import { problemExamples } from '../../tests/support/public-contract.js';
 import {
+  DETAILED_PROBLEM_TITLES,
   PROBLEM_TITLES,
   isProblemStatus,
   publicProblem,
   siteFormProblem,
+  withOperationTitle,
 } from './public-problem.js';
+
+/**
+ * Constant OPERATION_TITLED_EXAMPLES
+ *
+ * @description
+ * Problem examples whose title belongs to one operation rather than to their code, by pointer,
+ * with that operation (`OPERATION_PROBLEM_TITLES`).
+ *
+ * @type {ReadonlyMap<string, string>}
+ */
+const OPERATION_TITLED_EXAMPLES: ReadonlyMap<string, string> = new Map<string, string>([
+  [
+    'organizations.yaml#/components/responses/OwnershipTransferOrOrganizationNotFound/content/application~1problem+json/examples/ownershipTransferNotFound/value',
+    'getOwnershipTransfer',
+  ],
+]);
 
 /**
  * Function reasonPhrase
@@ -36,20 +54,44 @@ describe('PROBLEM_TITLES', () => {
   it.each(examples.map((example) => [example.pointer, example.value] as const))(
     'gives %s the title of the contract',
     (pointer, example) => {
+      const details = example.details as Readonly<Record<string, unknown>> | undefined;
       const standard = publicProblem({
         status: example.status as 400,
         code: String(example.code),
+        ...(details === undefined ? {} : { details }),
       });
-      const error = pointer.startsWith('site.yaml#') ? siteFormProblem(standard) : standard;
+      const operationId = OPERATION_TITLED_EXAMPLES.get(pointer);
+      const error = pointer.startsWith('site.yaml#')
+        ? siteFormProblem(standard)
+        : operationId === undefined
+          ? standard
+          : withOperationTitle(operationId, standard);
       if (!(error instanceof ProblemException)) throw new Error('The example is not a problem.');
       const problem: Problem = error.problem;
 
       expect(problem.title).toBe(example.title);
       expect(standard.problem.title).toBe(
-        PROBLEM_TITLES.get(String(example.code)) ?? reasonPhrase(Number(example.status)),
+        DETAILED_PROBLEM_TITLES.get(String(example.code))?.(details ?? {}) ??
+          PROBLEM_TITLES.get(String(example.code)) ??
+          reasonPhrase(Number(example.status)),
       );
     },
   );
+
+  it('retitles a code only for the operation that declares another title', () => {
+    const problem = publicProblem({ status: 404, code: 'ownership-transfer.not-found' });
+    const owner = withOperationTitle('getOwnershipTransfer', problem);
+    const recipient = withOperationTitle('acceptOwnershipTransfer', problem);
+
+    expect(owner).toBeInstanceOf(ProblemException);
+    expect((owner as ProblemException).problem).toMatchObject({
+      status: 404,
+      code: 'ownership-transfer.not-found',
+      title: 'Aucun transfert de propriété en attente.',
+    });
+    expect(recipient).toBe(problem);
+    expect(withOperationTitle('getOwnershipTransfer', new Error('other'))).toBeInstanceOf(Error);
+  });
 
   it('holds only codes the public contract shows with a French title', () => {
     const shown: string[] = examples.map((example) => String(example.value.code));
