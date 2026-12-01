@@ -127,6 +127,24 @@ export interface BillingMembershipPage {
   nextCursor: BillingUsageNextCursor | null;
 }
 
+export type AccountMembershipPageItemsItem = {
+  organizationId: string;
+  /** The membership of the account in that organization. */
+  memberId: string;
+};
+
+/**
+ * Cursor of the next page; `null` on the last page.
+ * @nullable
+ */
+export type NextCursor = string | null;
+
+export interface AccountMembershipPage {
+  /** @maxItems 100 */
+  items: AccountMembershipPageItemsItem[];
+  nextCursor: NextCursor | null;
+}
+
 export interface IdentityActiveMembership {
   memberId: string;
   userId: string;
@@ -160,12 +178,6 @@ export interface IdentityMembershipPage {
   /** @nullable */
   nextCursor: string | null;
 }
-
-/**
- * Cursor of the next page; `null` on the last page.
- * @nullable
- */
-export type NextCursor = string | null;
 
 export interface SearchOrganizationPage {
   /** @maxItems 100 */
@@ -669,6 +681,12 @@ export type BillingOrganizationNotFoundResponse = Problem;
 export type BillingUsageUnavailableResponse = Problem;
 
 /**
+ * `organization.unavailable` when Organization cannot read the memberships of the account.
+ * No partial page is returned; realtime-gateway leaves the fact for broker redelivery.
+ */
+export type AccountMembershipsUnavailableResponse = Problem;
+
+/**
  * `request.invalid` for invalid input, including an invalid organization export cursor.
  */
 export type SearchAuthorityBadRequestResponse = Problem;
@@ -1089,6 +1107,17 @@ export type ListQuotaNotificationRecipientsInternalParams = {
 export type ListIdentityMembershipsInternalParams = {
   /** Opaque authenticated cursor returned as `nextCursor` by the preceding page. */
   cursor?: IdentityMembershipCursorParameter;
+  /**
+   * Page size.
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: LimitParameter;
+};
+
+export type ListAccountMembershipsInternalParams = {
+  /** Opaque cursor taken from the `nextCursor` of the previous page. */
+  cursor?: CursorParameter;
   /**
    * Page size.
    * @minimum 1
@@ -2547,6 +2576,58 @@ const listIdentityMembershipsInternal = async (params?: ListIdentityMembershipsI
 
 
 
+const getListAccountMembershipsInternalUrl = (userId: string,
+    params?: ListAccountMembershipsInternalParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/internal/v1/users/${userId}/memberships?${stringifiedParams}` : `/internal/v1/users/${userId}/memberships`
+}
+
+/**
+ * Returns the active memberships of one account across organizations: for each, the
+ * organization and the membership ID of the account there, in ascending organization ID
+ * order, read in one snapshot per page. A removed membership is not listed; an unknown
+ * account lists nothing. realtime-gateway calls it when identity-service reports that the
+ * status message of the account changed (`user.status-message-changed.v1`), to send
+ * `member.status-message-changed.v1` to the room of each organization, naming only the
+ * membership of that organization (`asyncapi/realtime-gateway.yaml`). It never sends the
+ * list itself, nor any entry outside the room of its organization.
+ *
+ * Internal token: issuer `realtime-gateway` only, actor
+ * `{ type: 'system', id: 'realtime-gateway' }`, no organization, role or scopes. Every
+ * response carries `Cache-Control: private, no-store`. Emits no event.
+ * @summary List the active memberships of an account
+ */
+const listAccountMembershipsInternal = async (userId: string,
+    params?: ListAccountMembershipsInternalParams, options?: RequestInit): Promise<listAccountMembershipsInternalResponse> => {
+
+  const res = await fetchFn(getListAccountMembershipsInternalUrl(userId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listAccountMembershipsInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listAccountMembershipsInternalResponse
+}
+
+
+
 const getReserveAccountDeletionInternalUrl = (userId: string,
     attemptId: string,) => {
 
@@ -2596,7 +2677,7 @@ const reserveAccountDeletionInternal = async (userId: string,
 
 
 
-return { createOrganizationInternal, getCreateOrganizationInternalUrl, listMyOrganizationsInternal, getListMyOrganizationsInternalUrl, getOrganizationInternal, getGetOrganizationInternalUrl, updateOrganizationInternal, getUpdateOrganizationInternalUrl, reserveOrganizationLogoUploadInternal, getReserveOrganizationLogoUploadInternalUrl, getOrganizationLogoUploadStateInternal, getGetOrganizationLogoUploadStateInternalUrl, setOrganizationLogoInternal, getSetOrganizationLogoInternalUrl, deleteOrganizationLogoInternal, getDeleteOrganizationLogoInternalUrl, listMembersInternal, getListMembersInternalUrl, queryListMembersInternal, getQueryListMembersInternalUrl, lookupMemberNamesInternal, getLookupMemberNamesInternalUrl, checkAutomationRecipientInternal, getCheckAutomationRecipientInternalUrl, getMemberInternal, getGetMemberInternalUrl, changeMemberRoleInternal, getChangeMemberRoleInternalUrl, removeMemberInternal, getRemoveMemberInternalUrl, inviteMembersInternal, getInviteMembersInternalUrl, listInvitationsInternal, getListInvitationsInternalUrl, inviteMembersKeyedInternal, getInviteMembersKeyedInternalUrl, getInvitationInternal, getGetInvitationInternalUrl, revokeInvitationInternal, getRevokeInvitationInternalUrl, resendInvitationInternal, getResendInvitationInternalUrl, listReceivedInvitationsInternal, getListReceivedInvitationsInternalUrl, acceptInvitationInternal, getAcceptInvitationInternalUrl, refuseInvitationInternal, getRefuseInvitationInternalUrl, listSearchOrganizationsInternal, getListSearchOrganizationsInternalUrl, listBillingOrganizationsInternal, getListBillingOrganizationsInternalUrl, listBillingMembershipsInternal, getListBillingMembershipsInternalUrl, getBillingActiveSeatCountInternal, getGetBillingActiveSeatCountInternalUrl, listQuotaNotificationRecipientsInternal, getListQuotaNotificationRecipientsInternalUrl, lookupQuotaNotificationRecipientsInternal, getLookupQuotaNotificationRecipientsInternalUrl, getSearchMembershipInternal, getGetSearchMembershipInternalUrl, listIdentityMembershipsInternal, getListIdentityMembershipsInternalUrl, reserveAccountDeletionInternal, getReserveAccountDeletionInternalUrl };
+return { createOrganizationInternal, getCreateOrganizationInternalUrl, listMyOrganizationsInternal, getListMyOrganizationsInternalUrl, getOrganizationInternal, getGetOrganizationInternalUrl, updateOrganizationInternal, getUpdateOrganizationInternalUrl, reserveOrganizationLogoUploadInternal, getReserveOrganizationLogoUploadInternalUrl, getOrganizationLogoUploadStateInternal, getGetOrganizationLogoUploadStateInternalUrl, setOrganizationLogoInternal, getSetOrganizationLogoInternalUrl, deleteOrganizationLogoInternal, getDeleteOrganizationLogoInternalUrl, listMembersInternal, getListMembersInternalUrl, queryListMembersInternal, getQueryListMembersInternalUrl, lookupMemberNamesInternal, getLookupMemberNamesInternalUrl, checkAutomationRecipientInternal, getCheckAutomationRecipientInternalUrl, getMemberInternal, getGetMemberInternalUrl, changeMemberRoleInternal, getChangeMemberRoleInternalUrl, removeMemberInternal, getRemoveMemberInternalUrl, inviteMembersInternal, getInviteMembersInternalUrl, listInvitationsInternal, getListInvitationsInternalUrl, inviteMembersKeyedInternal, getInviteMembersKeyedInternalUrl, getInvitationInternal, getGetInvitationInternalUrl, revokeInvitationInternal, getRevokeInvitationInternalUrl, resendInvitationInternal, getResendInvitationInternalUrl, listReceivedInvitationsInternal, getListReceivedInvitationsInternalUrl, acceptInvitationInternal, getAcceptInvitationInternalUrl, refuseInvitationInternal, getRefuseInvitationInternalUrl, listSearchOrganizationsInternal, getListSearchOrganizationsInternalUrl, listBillingOrganizationsInternal, getListBillingOrganizationsInternalUrl, listBillingMembershipsInternal, getListBillingMembershipsInternalUrl, getBillingActiveSeatCountInternal, getGetBillingActiveSeatCountInternalUrl, listQuotaNotificationRecipientsInternal, getListQuotaNotificationRecipientsInternalUrl, lookupQuotaNotificationRecipientsInternal, getLookupQuotaNotificationRecipientsInternalUrl, getSearchMembershipInternal, getGetSearchMembershipInternalUrl, listIdentityMembershipsInternal, getListIdentityMembershipsInternalUrl, listAccountMembershipsInternal, getListAccountMembershipsInternalUrl, reserveAccountDeletionInternal, getReserveAccountDeletionInternalUrl };
 };
 
 export type createOrganizationInternalResponse201 = {
@@ -3887,6 +3968,41 @@ export type listIdentityMembershipsInternalResponseError = (listIdentityMembersh
 };
 
 export type listIdentityMembershipsInternalResponse = (listIdentityMembershipsInternalResponseSuccess | listIdentityMembershipsInternalResponseError)
+
+
+export type listAccountMembershipsInternalResponse200 = {
+  data: AccountMembershipPage
+  status: 200
+}
+
+export type listAccountMembershipsInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listAccountMembershipsInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type listAccountMembershipsInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type listAccountMembershipsInternalResponse503 = {
+  data: AccountMembershipsUnavailableResponse
+  status: 503
+}
+
+export type listAccountMembershipsInternalResponseSuccess = (listAccountMembershipsInternalResponse200) & {
+  headers: Headers;
+};
+export type listAccountMembershipsInternalResponseError = (listAccountMembershipsInternalResponse400 | listAccountMembershipsInternalResponse401 | listAccountMembershipsInternalResponse403 | listAccountMembershipsInternalResponse503) & {
+  headers: Headers;
+};
+
+export type listAccountMembershipsInternalResponse = (listAccountMembershipsInternalResponseSuccess | listAccountMembershipsInternalResponseError)
 
 
 export type reserveAccountDeletionInternalResponse201 = {

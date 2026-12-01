@@ -230,6 +230,88 @@ export type Email = string;
  */
 export type Language = string;
 
+export interface StatusMessageLookup {
+  /**
+     * Accounts of the members of one organization-service answer (a page or one member),
+     * 100 at most; empty answers `items: []`.
+     * @minItems 0
+     * @maxItems 100
+     */
+  userIds: string[];
+}
+
+/**
+ * A pictogram of `StatusMessageIcon`, as a status message carries it. Later versions add
+ * pictograms (`x-extensible-enum`): a client shows an unknown one as `chat`.
+ */
+export type StatusMessageIconValue = string;
+
+/**
+ * Text of a status message ("Que faites-vous ?"), one line of 80 UTF-16 code units at most
+ * (the counter "n / 80" of the dialog counts them, as the input of the web application
+ * does). That is the authoritative limit: identity-service and the generated request
+ * validators of `@cadenway/contracts` enforce it. `maxLength: 80` counts code points, as
+ * JSON Schema does, so for a generic JSON Schema validator, and for the generated response
+ * and event validators, it is only an upper bound: a text of 80 code points or fewer that
+ * takes more than 80 UTF-16 code units (a character outside the Basic Multilingual Plane,
+ * such as an emoji, takes two) is valid for this schema and still answers
+ * `400 request.invalid`. The pattern refuses a control character (U+0000 to
+ * U+001F and U+007F to U+009F, line breaks and tabs included), the line and paragraph
+ * separators (U+2028, U+2029) and the bidirectional controls (U+202A to U+202E, U+2066 to
+ * U+2069), and requires one visible character: white space and the invisible characters
+ * U+200B to U+200D, U+2060, U+3164 and U+2800 alone are refused. Its leading run matches
+ * only those, so it runs in linear time on any input. identity-service removes the
+ * surrounding white space before it stores the text, and the responses and events return
+ * the stored text.
+ * @minLength 1
+ * @maxLength 80
+ * @pattern ^(?:[^\S\u0000-\u001F\u007F-\u009F\u2028\u2029]|[\u200B-\u200D\u2060\u3164\u2800])*[^\s\u0000-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069\u200B-\u200D\u2060\u3164\u2800][^\u0000-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069]*$
+ */
+export type StatusMessageText = string;
+
+/**
+ * A choice of `StatusMessageClearAfter`, as a status message carries it, so that the dialog
+ * selects it again and Compte › Profil shows it ("effacé après 1 h"). Later versions add
+ * choices (`x-extensible-enum`): a client that does not know one shows `clearsAt` instead.
+ */
+export type StatusMessageClearAfterValue = string;
+
+/**
+ * The status message of an account, as identity-service stored it.
+ */
+export interface StatusMessage {
+  icon: StatusMessageIconValue;
+  text: StatusMessageText;
+  clearAfter: StatusMessageClearAfterValue;
+  /**
+     * UTC instant, written with `Z`, from which the message no longer exists, computed by
+     * identity-service from `clearAfter` when the message was saved; `null` for `never`. A
+     * response carries it only while it is later than the moment identity-service answered;
+     * an event delivered late may carry an instant already passed, and its consumer then
+     * treats the message as cleared. A client that keeps a copy hides it at this instant
+     * without waiting for an event.
+     * @nullable
+     */
+  clearsAt: string | null;
+}
+
+export type StatusMessageLookupResultItemsItem = {
+  userId: string;
+  /** The current message, or `null` when there is none or it expired. */
+  statusMessage: StatusMessage | null;
+  /**
+     * Version of the status message of the account, `0` before its first change.
+     * @minimum 0
+     * @maximum 9007199254740991
+     */
+  version: number;
+};
+
+export interface StatusMessageLookupResult {
+  /** @maxItems 100 */
+  items: StatusMessageLookupResultItemsItem[];
+}
+
 export interface VerifiedEmail {
   email: Email;
 }
@@ -386,8 +468,25 @@ export interface User {
      */
   passwordChangedAt?: string;
   /**
-     * Version of the account. A change of the profile, avatar, password, address,
-     * two-step verification or scheduled deletion makes it the next one.
+     * "Format de date": `numeric` ("08/11/2026"), `abbreviated` ("8 nov. 2026") or `iso`
+     * ("2026-11-08"). identity-service always sends the five preferences from this version
+     * on, `numeric`, `monday`, `standard`, `false` and `true` for an account that never set
+     * them; they are optional here so that the API gateway can move to this version first,
+     * and until then the gateway leaves them out of the public answer, which a client reads
+     * as those defaults.
+     */
+  dateFormat?: string;
+  /** "Début de semaine": `monday`, `sunday` or `saturday`. */
+  weekStart?: string;
+  /** "Densité des listes": `compact`, `standard` or `comfortable`. */
+  listDensity?: string;
+  /** "Réduire les animations"; `false` follows the setting of the device. */
+  reducedMotion?: boolean;
+  /** "Raccourcis à une touche". */
+  singleKeyShortcuts?: boolean;
+  /**
+     * Version of the account. A change of the profile, preferences, avatar, password,
+     * address, two-step verification or scheduled deletion makes it the next one.
      * @minimum 1
      */
   version: number;
@@ -506,6 +605,33 @@ export const ProfilePatchLanguage = {
   es: 'es',
 } as const;
 
+export type ProfilePatchDateFormat = typeof ProfilePatchDateFormat[keyof typeof ProfilePatchDateFormat];
+
+
+export const ProfilePatchDateFormat = {
+  numeric: 'numeric',
+  abbreviated: 'abbreviated',
+  iso: 'iso',
+} as const;
+
+export type ProfilePatchWeekStart = typeof ProfilePatchWeekStart[keyof typeof ProfilePatchWeekStart];
+
+
+export const ProfilePatchWeekStart = {
+  monday: 'monday',
+  sunday: 'sunday',
+  saturday: 'saturday',
+} as const;
+
+export type ProfilePatchListDensity = typeof ProfilePatchListDensity[keyof typeof ProfilePatchListDensity];
+
+
+export const ProfilePatchListDensity = {
+  compact: 'compact',
+  standard: 'standard',
+  comfortable: 'comfortable',
+} as const;
+
 /**
  * JSON Merge Patch of the profile, as the public request carried it.
  */
@@ -535,6 +661,11 @@ export interface ProfilePatch {
      */
   timeZone?: string;
   language?: ProfilePatchLanguage;
+  dateFormat?: ProfilePatchDateFormat;
+  weekStart?: ProfilePatchWeekStart;
+  listDensity?: ProfilePatchListDensity;
+  reducedMotion?: boolean;
+  singleKeyShortcuts?: boolean;
 }
 
 export interface OrganizationChoice {
@@ -1408,61 +1539,6 @@ export interface SetProfileMedia {
 export interface CurrentAvatarReference {
   /** The current avatar, or null when the account has no avatar. */
   assetId: ProfileMediaId | null;
-}
-
-/**
- * A pictogram of `StatusMessageIcon`, as a status message carries it. Later versions add
- * pictograms (`x-extensible-enum`): a client shows an unknown one as `chat`.
- */
-export type StatusMessageIconValue = string;
-
-/**
- * Text of a status message ("Que faites-vous ?"), one line of 80 UTF-16 code units at most
- * (the counter "n / 80" of the dialog counts them, as the input of the web application
- * does). That is the authoritative limit: identity-service and the generated request
- * validators of `@cadenway/contracts` enforce it. `maxLength: 80` counts code points, as
- * JSON Schema does, so for a generic JSON Schema validator, and for the generated response
- * and event validators, it is only an upper bound: a text of 80 code points or fewer that
- * takes more than 80 UTF-16 code units (a character outside the Basic Multilingual Plane,
- * such as an emoji, takes two) is valid for this schema and still answers
- * `400 request.invalid`. The pattern refuses a control character (U+0000 to
- * U+001F and U+007F to U+009F, line breaks and tabs included), the line and paragraph
- * separators (U+2028, U+2029) and the bidirectional controls (U+202A to U+202E, U+2066 to
- * U+2069), and requires one visible character: white space and the invisible characters
- * U+200B to U+200D, U+2060, U+3164 and U+2800 alone are refused. Its leading run matches
- * only those, so it runs in linear time on any input. identity-service removes the
- * surrounding white space before it stores the text, and the responses and events return
- * the stored text.
- * @minLength 1
- * @maxLength 80
- * @pattern ^(?:[^\S\u0000-\u001F\u007F-\u009F\u2028\u2029]|[\u200B-\u200D\u2060\u3164\u2800])*[^\s\u0000-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069\u200B-\u200D\u2060\u3164\u2800][^\u0000-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069]*$
- */
-export type StatusMessageText = string;
-
-/**
- * A choice of `StatusMessageClearAfter`, as a status message carries it, so that the dialog
- * selects it again and Compte › Profil shows it ("effacé après 1 h"). Later versions add
- * choices (`x-extensible-enum`): a client that does not know one shows `clearsAt` instead.
- */
-export type StatusMessageClearAfterValue = string;
-
-/**
- * The status message of an account, as identity-service stored it.
- */
-export interface StatusMessage {
-  icon: StatusMessageIconValue;
-  text: StatusMessageText;
-  clearAfter: StatusMessageClearAfterValue;
-  /**
-     * UTC instant, written with `Z`, from which the message no longer exists, computed by
-     * identity-service from `clearAfter` when the message was saved; `null` for `never`. A
-     * response carries it only while it is later than the moment identity-service answered;
-     * an event delivered late may carry an instant already passed, and its consumer then
-     * treats the message as cleared. A client that keeps a copy hides it at this instant
-     * without waiting for an event.
-     * @nullable
-     */
-  clearsAt: string | null;
 }
 
 /**
@@ -3038,6 +3114,61 @@ const clearStatusMessageInternal = async (userId: string, options?: RequestInit)
 
 
 
+const getLookupStatusMessagesInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/status-messages/lookup`
+}
+
+/**
+ * Returns the current status message and its version for each requested account, as
+ * `GET /internal/v1/users/{userId}/status-message` reads it: `statusMessage` is `null` when
+ * there is none or when its `clearsAt` has passed, an expiry computed at the read; `version`
+ * is `0` before the first change. An unknown or deleted account is omitted. Repeated and
+ * case-equivalent identifiers give one result per account; the order of the results is
+ * unspecified. An empty `userIds` answers `items: []`.
+ *
+ * **Trust boundary.** identity-service does not decide who may see these messages and does
+ * not check the accounts against its copy of the memberships, which can lag behind
+ * organization-service: the gateway is the authority, through organization-service. The
+ * gateway calls this route for `GET /v1/members`, `QUERY /v1/members` and
+ * `GET /v1/members/{memberId}` only, after organization-service answered for the verified
+ * actor and organization of the request, and passes only the `userId` of the members of
+ * that answer. It never passes an account from any other source (a request parameter, a
+ * cache, another organization or another route), so the route never discloses the message
+ * of an account to people who cannot see that account as a member. It skips the call when
+ * the answer holds no member. It copies each result into `statusMessage` and
+ * `statusMessageVersion` of its member; an omitted account leaves both absent. A failure
+ * fails the member read with `503`: the gateway already depends on identity-service for the
+ * introspection of every request.
+ *
+ * Internal token: issuer `api-gateway` only, actor `user` and the organization of the
+ * request, which identity-service records for tracing but does not check against its copy
+ * of the memberships. Every response carries `Cache-Control: no-store`. Emits no event.
+ * @summary Read the status messages of the members the gateway lists
+ */
+const lookupStatusMessagesInternal = async (statusMessageLookup: StatusMessageLookup, options?: RequestInit): Promise<lookupStatusMessagesInternalResponse> => {
+
+  const res = await fetchFn(getLookupStatusMessagesInternalUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(statusMessageLookup)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: lookupStatusMessagesInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as lookupStatusMessagesInternalResponse
+}
+
+
+
 const getGetUserUrl = (userId: string,) => {
 
 
@@ -3083,8 +3214,11 @@ const getUpdateUserUrl = (userId: string,) => {
  * Applies a JSON Merge Patch to the profile of the account of the actor, as
  * `PATCH /v1/me` says: another id, or an unknown one, answers `404 user.not-found`; a time
  * zone that is not an IANA name answers `400 request.invalid`; `If-Match` is optional
- * (`412 request.version-mismatch`). Emits `user.profile-updated.v1` when something changed.
- * Internal token: actor `user`, no organization.
+ * (`412 request.version-mismatch`). The same patch changes the preferences (`dateFormat`,
+ * `weekStart`, `listDensity`, `reducedMotion`, `singleKeyShortcuts`); a change of one makes
+ * the version of the account the next one. Emits `user.profile-updated.v1` when a member of
+ * the profile changed, with `changed` naming those members only: a patch that changes only
+ * preferences emits nothing. Internal token: actor `user`, no organization.
  * @summary Update the profile of a user
  */
 const updateUser = async (userId: string,
@@ -4364,7 +4498,7 @@ const introspectApiToken = async (apiTokenIntrospectionRequest: ApiTokenIntrospe
 
 
 
-return { discoverSignInMethodsInternal, getDiscoverSignInMethodsInternalUrl, startFederatedSignInInternal, getStartFederatedSignInInternalUrl, completeOAuthSignInInternal, getCompleteOAuthSignInInternalUrl, completeSamlSignInInternal, getCompleteSamlSignInInternalUrl, finishFederatedSignInInternal, getFinishFederatedSignInInternalUrl, signUpInternal, getSignUpInternalUrl, resendSignUpCodeInternal, getResendSignUpCodeInternalUrl, verifySignUpInternal, getVerifySignUpInternalUrl, signInWithPasswordInternal, getSignInWithPasswordInternalUrl, requestSignInCodeInternal, getRequestSignInCodeInternalUrl, signInWithCodeInternal, getSignInWithCodeInternalUrl, inspectSignInChallengeInternal, getInspectSignInChallengeInternalUrl, answerSignInChallengeWithAuthenticatorAppInternal, getAnswerSignInChallengeWithAuthenticatorAppInternalUrl, answerSignInChallengeWithBackupCodeInternal, getAnswerSignInChallengeWithBackupCodeInternalUrl, getSignInChallengeSecurityKeyOptionsInternal, getGetSignInChallengeSecurityKeyOptionsInternalUrl, answerSignInChallengeWithSecurityKeyInternal, getAnswerSignInChallengeWithSecurityKeyInternalUrl, introspectToken, getIntrospectTokenUrl, revokeSession, getRevokeSessionUrl, reserveAvatarUploadInternal, getReserveAvatarUploadInternalUrl, getAvatarUploadStateInternal, getGetAvatarUploadStateInternalUrl, setAvatarInternal, getSetAvatarInternalUrl, deleteAvatarInternal, getDeleteAvatarInternalUrl, getAvatarReferenceInternal, getGetAvatarReferenceInternalUrl, getStatusMessageInternal, getGetStatusMessageInternalUrl, setStatusMessageInternal, getSetStatusMessageInternalUrl, clearStatusMessageInternal, getClearStatusMessageInternalUrl, getUser, getGetUserUrl, updateUser, getUpdateUserUrl, switchSessionOrganization, getSwitchSessionOrganizationUrl, requestPasswordResetInternal, getRequestPasswordResetInternalUrl, inspectPasswordResetLinkInternal, getInspectPasswordResetLinkInternalUrl, confirmPasswordResetInternal, getConfirmPasswordResetInternalUrl, reauthenticateInternal, getReauthenticateInternalUrl, revokeOtherSessionsInternal, getRevokeOtherSessionsInternalUrl, getNotificationRecipientInternal, getGetNotificationRecipientInternalUrl, getVerifiedEmailInternal, getGetVerifiedEmailInternalUrl, listUserSessionsInternal, getListUserSessionsInternalUrl, changePasswordInternal, getChangePasswordInternalUrl, requestEmailChangeInternal, getRequestEmailChangeInternalUrl, confirmEmailChangeInternal, getConfirmEmailChangeInternalUrl, scheduleAccountDeletionInternal, getScheduleAccountDeletionInternalUrl, getTwoStepVerificationInternal, getGetTwoStepVerificationInternalUrl, disableTwoStepVerificationInternal, getDisableTwoStepVerificationInternalUrl, startAuthenticatorAppSetupInternal, getStartAuthenticatorAppSetupInternalUrl, confirmAuthenticatorAppSetupInternal, getConfirmAuthenticatorAppSetupInternalUrl, regenerateBackupCodesInternal, getRegenerateBackupCodesInternalUrl, startSecurityKeyRegistrationInternal, getStartSecurityKeyRegistrationInternalUrl, addSecurityKeyInternal, getAddSecurityKeyInternalUrl, removeSecurityKeyInternal, getRemoveSecurityKeyInternalUrl, getAuthenticationPolicyInternal, getGetAuthenticationPolicyInternalUrl, updateAuthenticationPolicyInternal, getUpdateAuthenticationPolicyInternalUrl, issueRealtimeTicketInternal, getIssueRealtimeTicketInternalUrl, redeemRealtimeTicketInternal, getRedeemRealtimeTicketInternalUrl, createApiTokenInternal, getCreateApiTokenInternalUrl, listApiTokensInternal, getListApiTokensInternalUrl, revokeApiTokenInternal, getRevokeApiTokenInternalUrl, introspectApiToken, getIntrospectApiTokenUrl };
+return { discoverSignInMethodsInternal, getDiscoverSignInMethodsInternalUrl, startFederatedSignInInternal, getStartFederatedSignInInternalUrl, completeOAuthSignInInternal, getCompleteOAuthSignInInternalUrl, completeSamlSignInInternal, getCompleteSamlSignInInternalUrl, finishFederatedSignInInternal, getFinishFederatedSignInInternalUrl, signUpInternal, getSignUpInternalUrl, resendSignUpCodeInternal, getResendSignUpCodeInternalUrl, verifySignUpInternal, getVerifySignUpInternalUrl, signInWithPasswordInternal, getSignInWithPasswordInternalUrl, requestSignInCodeInternal, getRequestSignInCodeInternalUrl, signInWithCodeInternal, getSignInWithCodeInternalUrl, inspectSignInChallengeInternal, getInspectSignInChallengeInternalUrl, answerSignInChallengeWithAuthenticatorAppInternal, getAnswerSignInChallengeWithAuthenticatorAppInternalUrl, answerSignInChallengeWithBackupCodeInternal, getAnswerSignInChallengeWithBackupCodeInternalUrl, getSignInChallengeSecurityKeyOptionsInternal, getGetSignInChallengeSecurityKeyOptionsInternalUrl, answerSignInChallengeWithSecurityKeyInternal, getAnswerSignInChallengeWithSecurityKeyInternalUrl, introspectToken, getIntrospectTokenUrl, revokeSession, getRevokeSessionUrl, reserveAvatarUploadInternal, getReserveAvatarUploadInternalUrl, getAvatarUploadStateInternal, getGetAvatarUploadStateInternalUrl, setAvatarInternal, getSetAvatarInternalUrl, deleteAvatarInternal, getDeleteAvatarInternalUrl, getAvatarReferenceInternal, getGetAvatarReferenceInternalUrl, getStatusMessageInternal, getGetStatusMessageInternalUrl, setStatusMessageInternal, getSetStatusMessageInternalUrl, clearStatusMessageInternal, getClearStatusMessageInternalUrl, lookupStatusMessagesInternal, getLookupStatusMessagesInternalUrl, getUser, getGetUserUrl, updateUser, getUpdateUserUrl, switchSessionOrganization, getSwitchSessionOrganizationUrl, requestPasswordResetInternal, getRequestPasswordResetInternalUrl, inspectPasswordResetLinkInternal, getInspectPasswordResetLinkInternalUrl, confirmPasswordResetInternal, getConfirmPasswordResetInternalUrl, reauthenticateInternal, getReauthenticateInternalUrl, revokeOtherSessionsInternal, getRevokeOtherSessionsInternalUrl, getNotificationRecipientInternal, getGetNotificationRecipientInternalUrl, getVerifiedEmailInternal, getGetVerifiedEmailInternalUrl, listUserSessionsInternal, getListUserSessionsInternalUrl, changePasswordInternal, getChangePasswordInternalUrl, requestEmailChangeInternal, getRequestEmailChangeInternalUrl, confirmEmailChangeInternal, getConfirmEmailChangeInternalUrl, scheduleAccountDeletionInternal, getScheduleAccountDeletionInternalUrl, getTwoStepVerificationInternal, getGetTwoStepVerificationInternalUrl, disableTwoStepVerificationInternal, getDisableTwoStepVerificationInternalUrl, startAuthenticatorAppSetupInternal, getStartAuthenticatorAppSetupInternalUrl, confirmAuthenticatorAppSetupInternal, getConfirmAuthenticatorAppSetupInternalUrl, regenerateBackupCodesInternal, getRegenerateBackupCodesInternalUrl, startSecurityKeyRegistrationInternal, getStartSecurityKeyRegistrationInternalUrl, addSecurityKeyInternal, getAddSecurityKeyInternalUrl, removeSecurityKeyInternal, getRemoveSecurityKeyInternalUrl, getAuthenticationPolicyInternal, getGetAuthenticationPolicyInternalUrl, updateAuthenticationPolicyInternal, getUpdateAuthenticationPolicyInternalUrl, issueRealtimeTicketInternal, getIssueRealtimeTicketInternalUrl, redeemRealtimeTicketInternal, getRedeemRealtimeTicketInternalUrl, createApiTokenInternal, getCreateApiTokenInternalUrl, listApiTokensInternal, getListApiTokensInternalUrl, revokeApiTokenInternal, getRevokeApiTokenInternalUrl, introspectApiToken, getIntrospectApiTokenUrl };
 };
 
 export type discoverSignInMethodsInternalResponse200 = {
@@ -5395,6 +5529,36 @@ export type clearStatusMessageInternalResponseError = (clearStatusMessageInterna
 };
 
 export type clearStatusMessageInternalResponse = (clearStatusMessageInternalResponseSuccess | clearStatusMessageInternalResponseError)
+
+
+export type lookupStatusMessagesInternalResponse200 = {
+  data: StatusMessageLookupResult
+  status: 200
+}
+
+export type lookupStatusMessagesInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type lookupStatusMessagesInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type lookupStatusMessagesInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type lookupStatusMessagesInternalResponseSuccess = (lookupStatusMessagesInternalResponse200) & {
+  headers: Headers;
+};
+export type lookupStatusMessagesInternalResponseError = (lookupStatusMessagesInternalResponse400 | lookupStatusMessagesInternalResponse401 | lookupStatusMessagesInternalResponse403) & {
+  headers: Headers;
+};
+
+export type lookupStatusMessagesInternalResponse = (lookupStatusMessagesInternalResponseSuccess | lookupStatusMessagesInternalResponseError)
 
 
 export type getUserResponse200 = {
