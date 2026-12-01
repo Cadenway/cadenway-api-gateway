@@ -37,8 +37,10 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   `private, no-store` and a safe `Content-Disposition` (`attachment; filename="<basename>.csv"`,
   no path segment, quote or control character) before the first byte, and the gateway answers
   `Content-Disposition` with the same basename. organization-service refuses before any byte
-  (`422 audit-log.export-row-limit-reached`, `details.maxRows`, relayed). A failure after the
-  first byte closes the connection, so that no truncated file is kept; a client that goes away
+  (`422 audit-log.export-row-limit-reached`, `details.maxRows`, relayed). The gateway reads the
+  first chunk before it starts the answer, so a stream that fails at once is answered as its
+  problem (`503 upstream.*`) rather than a reset connection. A failure after the first byte closes
+  the connection, so that no truncated file is kept; a client that goes away
   cancels the upstream body. Known limit: the transfer shares the request budget of the gateway
   (10 seconds); 10,000 rows fit well within it on the internal network.
 - Until organization-service serves an internal route (`404` with a code the route does not

@@ -68,6 +68,7 @@ import {
   RequestOwnershipTransferInternalResponse,
 } from '@cadenway/contracts/validators/internal/organization-service';
 import {
+  getOrganizationContext,
   ProblemException,
   type InternalHttpClient,
   type InternalRequestInit,
@@ -190,6 +191,36 @@ function anonymousClaims(): InternalRequestInit {
     organizationId: null,
     role: null,
     scopes: [],
+    ...(traceId === undefined ? {} : { traceId }),
+  };
+  return { claims };
+}
+
+/**
+ * Function accountClaims
+ *
+ * @description
+ * Claims of a call made for the verified user of the request whatever their current
+ * organization: the routes of the proposed owner of a transfer and the acceptance of an invitation
+ * link act across organizations (internal token: actor `user`, no organization). The actor and
+ * scopes come from the verified context; the organization and role it may hold are left out, so
+ * that a selected organization never reaches these calls.
+ *
+ * @param {string} operation - `operationId` of the call, for the error of a missing context.
+ * @returns {InternalRequestInit} The options that make the internal HTTP client sign these claims.
+ * @throws {Error} Without a verified user in the context: a programming error.
+ */
+function accountClaims(operation: string): InternalRequestInit {
+  const context = getOrganizationContext();
+  if (context?.actor.type !== 'user') {
+    throw new Error(`${operation} needs the verified user of the request.`);
+  }
+  const traceId: string | undefined = trace.getActiveSpan()?.spanContext().traceId;
+  const claims: InternalTokenClaims = {
+    actor: context.actor,
+    organizationId: null,
+    role: null,
+    scopes: [...context.scopes],
     ...(traceId === undefined ? {} : { traceId }),
   };
   return { claims };
@@ -1122,11 +1153,12 @@ export class OrganizationServiceClient {
 
   /**
    * Makes the user of the context a member with an invitation link:
-   * `POST /internal/v1/users/{userId}/invitation-links/acceptance`. Not retried.
+   * `POST /internal/v1/users/{userId}/invitation-links/acceptance`, signed for the user without an
+   * organization (`accountClaims`). Not retried.
    */
   public async acceptInvitationLink(userId: string, token: string): Promise<MyOrganization> {
     const operation = 'acceptInvitationLinkInternal';
-    const options: InternalRequestInit = { idempotent: false };
+    const options: InternalRequestInit = { ...accountClaims(operation), idempotent: false };
     return expectBody(
       operation,
       await servedBy(
@@ -1207,7 +1239,8 @@ export class OrganizationServiceClient {
 
   /**
    * Lists the pending transfers of ownership proposed to the user of the context, across
-   * organizations: `GET /internal/v1/users/{userId}/ownership-transfers`.
+   * organizations: `GET /internal/v1/users/{userId}/ownership-transfers`, signed for the user
+   * without an organization (`accountClaims`).
    */
   public async listReceivedOwnershipTransfers(
     userId: string,
@@ -1219,7 +1252,7 @@ export class OrganizationServiceClient {
       await servedBy(
         operation,
         ['user.not-found'],
-        this.routes.listReceivedOwnershipTransfersInternal(userId, page),
+        this.routes.listReceivedOwnershipTransfersInternal(userId, page, accountClaims(operation)),
       ),
       200,
       ListReceivedOwnershipTransfersInternalResponse,
@@ -1228,15 +1261,16 @@ export class OrganizationServiceClient {
 
   /**
    * Makes the user of the context the owner:
-   * `POST /internal/v1/users/{userId}/ownership-transfers/{transferId}/accept`. Not retried: a
-   * second acceptance answers `409 ownership-transfer.not-pending`.
+   * `POST /internal/v1/users/{userId}/ownership-transfers/{transferId}/accept`, signed for the
+   * user without an organization (`accountClaims`). Not retried: a second acceptance answers
+   * `409 ownership-transfer.not-pending`.
    */
   public async acceptOwnershipTransfer(
     userId: string,
     transferId: string,
   ): Promise<OwnershipTransfer> {
     const operation = 'acceptOwnershipTransferInternal';
-    const options: InternalRequestInit = { idempotent: false };
+    const options: InternalRequestInit = { ...accountClaims(operation), idempotent: false };
     return expectBody(
       operation,
       await servedBy(
@@ -1251,11 +1285,12 @@ export class OrganizationServiceClient {
 
   /**
    * Declines a transfer of ownership proposed to the user of the context:
-   * `POST /internal/v1/users/{userId}/ownership-transfers/{transferId}/decline`. Not retried.
+   * `POST /internal/v1/users/{userId}/ownership-transfers/{transferId}/decline`, signed for the
+   * user without an organization (`accountClaims`). Not retried.
    */
   public async declineOwnershipTransfer(userId: string, transferId: string): Promise<void> {
     const operation = 'declineOwnershipTransferInternal';
-    const options: InternalRequestInit = { idempotent: false };
+    const options: InternalRequestInit = { ...accountClaims(operation), idempotent: false };
     expectStatus(
       operation,
       await servedBy(

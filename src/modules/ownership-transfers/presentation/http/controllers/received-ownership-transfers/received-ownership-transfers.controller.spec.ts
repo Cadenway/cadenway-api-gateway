@@ -1,7 +1,9 @@
+import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
   CAMILLE,
+  CAMILLE_ORGANIZATION_TOKEN,
   createFakeIdentity,
   identityProblem,
   identityUnavailable,
@@ -20,6 +22,7 @@ import {
   runRouteCase,
   type RouteCase,
 } from '../../../../../../../tests/support/route-cases.js';
+import { ALLOWED_ORIGIN } from '../../../../../../../tests/support/test-environment.js';
 
 const PATH = '/v1/me/ownership-transfers';
 const ACCEPT_PATH = '/v1/me/ownership-transfers/{transferId}/accept';
@@ -339,7 +342,23 @@ describe('routes of /v1/me/ownership-transfers', () => {
   it.each(CASES.map((routeCase: RouteCase) => [routeCase.name, routeCase] as const))(
     '%s',
     async (_name, routeCase) => {
-      await runRouteCase(application, identity, routeCase);
+      const response = await runRouteCase(application, identity, routeCase);
+
+      expect(response.headers['cache-control']).toBe('private, no-store');
     },
   );
+
+  it('keeps a malformed JSON body of an answer private', async () => {
+    const response = await request(application.server)
+      .post(ACCEPT_URL)
+      .set('Cookie', `__Host-cw_session=${CAMILLE_ORGANIZATION_TOKEN}`)
+      .set('Origin', ALLOWED_ORIGIN)
+      .set('Content-Type', 'application/json')
+      .send('{"role":');
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({ code: 'request.invalid' });
+    expect(response.headers['cache-control']).toBe('private, no-store');
+    expect(application.organization.acceptOwnershipTransfer).not.toHaveBeenCalled();
+  });
 });

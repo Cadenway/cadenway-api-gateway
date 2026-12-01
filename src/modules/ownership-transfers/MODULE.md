@@ -29,7 +29,9 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
 
 - Session only: a personal API token gets `403 auth.api-token-not-accepted`. The owner's routes
   need a current organization and check `If-Organization-Match`; the proposed owner's routes work
-  without one and name the user of the session.
+  without one and name the user of the session. Their internal token carries the verified user
+  and no organization or role (actor `user`, no organization, as the internal contract says),
+  even when the session has selected an organization.
 - The request runs its checks in the order of the contract, after the session, the cross-site
   check, the current organization and `If-Organization-Match`:
   1. the caller is the owner, from the role of the introspection: anybody else gets
@@ -51,7 +53,8 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   en attente.", the proposed owner's "Demande de transfert introuvable.";
   `409 ownership-transfer.not-pending` is titled after `details.status` (`expired`, `cancelled`),
   the reason phrase otherwise.
-- The owner's answers carry `Cache-Control: private, no-store`, errors included.
+- Every answer of both sides carries `Cache-Control: private, no-store`, errors included
+  (`createGatewayApplication`).
 - Rollout: organization-service enables the transfer routes once identity-service, task-service
   and realtime-gateway consume `organization.ownership-transferred.v1`. Until then (`404` with a
   code the route does not declare, such as `http.not-found`) every route answers

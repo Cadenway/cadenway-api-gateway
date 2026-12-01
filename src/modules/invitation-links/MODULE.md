@@ -46,7 +46,8 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   `user`, and is retried once (a read). Its answers carry `Cache-Control: no-store`, a malformed
   body included.
 - The acceptance is session only, needs no current organization, names the user of the session
-  and is never retried. `403 invitation-link.email-domain-mismatch` is titled with the domain of
+  and is never retried. Its internal token carries the verified user and no organization or role,
+  even when the session has selected one. `403 invitation-link.email-domain-mismatch` is titled with the domain of
   `details.allowedEmailDomain`; `404 user.not-found` (a path user that is not the actor) cannot
   follow from a request and answers `503 upstream.failed`.
 - The token travels in the body only and is never logged. Bodies are strict

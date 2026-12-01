@@ -248,6 +248,42 @@ describe('organization administration through the public gateway', () => {
       expect(organizationCalls()[0]?.headers.get('Accept')).toBe('text/csv');
     });
 
+    it('answers 503 as a problem when the CSV stream fails before its first byte', async () => {
+      organizationAnswer = () =>
+        new HttpResponse(
+          new ReadableStream<Uint8Array>({
+            async pull(controller): Promise<void> {
+              await new Promise((resolve) => setTimeout(resolve, 20));
+              controller.error(new Error('organization-service lost the export'));
+            },
+          }),
+          {
+            headers: {
+              ...PRIVATE,
+              'Content-Type': 'text/csv; charset=utf-8',
+              'Content-Disposition': 'attachment; filename="atelier-nord-audit-log-2026-11-08.csv"',
+            },
+          },
+        );
+
+      const response = await send(
+        'get',
+        '/v1/organization/audit-log/export',
+        '/v1/organization/audit-log/export',
+      );
+
+      // The mocked network may surface the failure at the call (`upstream.unreachable`) or at the
+      // first read (`upstream.failed`); either way the answer is a problem, never a reset. The
+      // route spec of the controller covers a failure of the first read exactly.
+      expect(response.status).toBe(503);
+      expect(response.body).toMatchObject({ details: { service: 'organization-service' } });
+      expect(['upstream.failed', 'upstream.unreachable']).toContain(
+        (response.body as { readonly code?: string }).code,
+      );
+      expect(response.headers['content-disposition']).toBeUndefined();
+      expect(response.headers['cache-control']).toBe('private, no-store');
+    });
+
     it('answers the row limit as a problem, without any CSV', async () => {
       organizationAnswer = () =>
         problem(422, 'audit-log.export-row-limit-reached', { maxRows: 10000 });
@@ -472,6 +508,87 @@ describe('organization administration through the public gateway', () => {
         `/internal/v1/users/${CAMILLE.id}/ownership-transfers/${PENDING_TRANSFER.id}/accept`,
       );
       expect(call?.headers.get('X-Forwarded-For')).toBe(CLIENT_ADDRESS);
+    });
+  });
+
+  describe('account routes', () => {
+    it('signs the four account calls for the user without the organization the session selected', async () => {
+      const transferPath = `/v1/me/ownership-transfers/${PENDING_TRANSFER.id}`;
+      organizationAnswer = (call) => {
+        const path = new URL(call.url).pathname;
+        if (path.endsWith('/ownership-transfers')) {
+          return HttpResponse.json({ items: [], nextCursor: null });
+        }
+        if (path.endsWith('/accept')) {
+          return HttpResponse.json({
+            ...PENDING_TRANSFER,
+            status: 'accepted',
+            answeredAt: '2026-11-09T08:00:00Z',
+          });
+        }
+        if (path.endsWith('/decline')) return new HttpResponse(null, { status: 204 });
+        return HttpResponse.json({
+          id: ATELIER_NORD_ID,
+          name: 'Atelier Nord',
+          slug: 'atelier-nord',
+          role: 'member',
+          memberCount: 19,
+          plan: 'free',
+          joinedAt: '2026-11-09T10:30:00Z',
+        });
+      };
+
+      const answers = [
+        await send('get', '/v1/me/ownership-transfers', '/v1/me/ownership-transfers'),
+        await send(
+          'post',
+          '/v1/me/ownership-transfers/{transferId}/accept',
+          `${transferPath}/accept`,
+          { body: {} },
+        ),
+        await send(
+          'post',
+          '/v1/me/ownership-transfers/{transferId}/decline',
+          `${transferPath}/decline`,
+          { body: {} },
+        ),
+        await send('post', '/v1/invitation-links/acceptance', '/v1/invitation-links/acceptance', {
+          body: { token: ATELIER_NORD_LINK.token },
+        }),
+      ];
+
+      expect(answers.map((answer) => answer.status)).toEqual([200, 200, 204, 200]);
+      expect(organizationCalls().map((call) => call.path)).toEqual([
+        `/internal/v1/users/${CAMILLE.id}/ownership-transfers?limit=50`,
+        `/internal/v1/users/${CAMILLE.id}/ownership-transfers/${PENDING_TRANSFER.id}/accept`,
+        `/internal/v1/users/${CAMILLE.id}/ownership-transfers/${PENDING_TRANSFER.id}/decline`,
+        `/internal/v1/users/${CAMILLE.id}/invitation-links/acceptance`,
+      ]);
+      for (const call of organizationCalls()) {
+        expect(call.principal, call.path).toMatchObject({
+          actor: { type: 'user', id: CAMILLE.id },
+          organizationId: null,
+          role: null,
+        });
+      }
+    });
+
+    it('keeps every answer of the received transfers private, errors included', async () => {
+      organizationAnswer = () => problem(404, 'ownership-transfer.not-found');
+
+      const listed = await send('get', '/v1/me/ownership-transfers', '/v1/me/ownership-transfers', {
+        session: null,
+      });
+      const missing = await send(
+        'post',
+        '/v1/me/ownership-transfers/{transferId}/decline',
+        `/v1/me/ownership-transfers/${PENDING_TRANSFER.id}/decline`,
+        { body: {} },
+      );
+
+      expect([listed.status, missing.status]).toEqual([401, 404]);
+      expect(listed.headers['cache-control']).toBe('private, no-store');
+      expect(missing.headers['cache-control']).toBe('private, no-store');
     });
   });
 });

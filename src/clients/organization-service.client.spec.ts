@@ -944,6 +944,18 @@ describe('OrganizationServiceClient', () => {
       expect(calls[0]?.url).toBe(
         `${BASE_URL}/internal/v1/users/${CAMILLE.id}/invitation-links/acceptance`,
       );
+      expect(calls[0]?.principal).toMatchObject({
+        actor: OWNER.actor,
+        organizationId: null,
+        role: null,
+      });
+    });
+
+    it('refuses to sign an account call without a verified user', async () => {
+      await expect(
+        client.acceptInvitationLink(CAMILLE.id, ATELIER_NORD_LINK.token),
+      ).rejects.toThrow('acceptInvitationLinkInternal needs the verified user of the request.');
+      expect(calls).toHaveLength(0);
     });
 
     it('relays 404 invitation-link.not-found as it is, the route being served', async () => {
@@ -1005,6 +1017,13 @@ describe('OrganizationServiceClient', () => {
       answer.mockReturnValueOnce(new Response(null, { status: 204 }));
       await asOwner(() => client.declineOwnershipTransfer(INES.userId, PENDING_TRANSFER.id));
 
+      for (const call of calls) {
+        expect(call.principal).toMatchObject({
+          actor: OWNER.actor,
+          organizationId: null,
+          role: null,
+        });
+      }
       expect(calls.map((call) => [call.method, call.url])).toEqual([
         ['GET', `${BASE_URL}/internal/v1/users/${INES.userId}/ownership-transfers?limit=10`],
         [

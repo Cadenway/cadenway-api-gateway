@@ -16,7 +16,7 @@ import {
   runRouteCase,
   type RouteCase,
 } from '../../../../../../../tests/support/route-cases.js';
-import { routeNotServed } from '../../../../../../problems/upstream-answer.js';
+import { outsideContract, routeNotServed } from '../../../../../../problems/upstream-answer.js';
 
 const PATH = '/v1/organization/audit-log';
 const EXPORT_PATH = '/v1/organization/audit-log/export';
@@ -297,6 +297,32 @@ const EXPORT_CASES: readonly RouteCase[] = [
       counter.consume.mockResolvedValue({ allowed: false, retryAfterSeconds: 5 }),
     status: 429,
     code: 'rate-limit.exceeded',
+  },
+  {
+    name: 'GET export answers 503 upstream.failed as a problem when the stream fails before its first chunk',
+    method: 'get',
+    path: EXPORT_PATH,
+    url: EXPORT_PATH,
+    arrange: ({ organization }) =>
+      organization.openAuditLogExport.mockResolvedValue({
+        filename: 'atelier-nord-audit-log-2026-11-08.csv',
+        content: {
+          [Symbol.asyncIterator]: () => ({
+            next: () =>
+              Promise.reject(
+                outsideContract('organization-service', 'exportAuditLogInternal', 'interrupted'),
+              ),
+          }),
+        },
+      }),
+    status: 503,
+    code: 'upstream.failed',
+    check: (response) => {
+      expect(response.headers['content-type']).toMatch(/^application\/problem\+json/u);
+      expect(response.headers['content-disposition']).toBeUndefined();
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(response.body).toMatchObject({ details: { service: 'organization-service' } });
+    },
   },
   {
     name: 'GET export answers 503 when organization-service cannot answer',

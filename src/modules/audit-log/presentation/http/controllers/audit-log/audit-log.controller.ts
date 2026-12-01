@@ -82,6 +82,34 @@ function toFilter(query: z.output<typeof EXPORT_QUERY>): AuditLogFilter {
 }
 
 /**
+ * Function resume
+ *
+ * @description
+ * The CSV bytes from the chunk already read: that chunk, then the rest of the iterator. Ending
+ * early ends the iterator, which cancels the upstream body.
+ *
+ * @param {IteratorResult<Uint8Array>} first - The chunk read before the answer started.
+ * @param {AsyncIterator<Uint8Array>} chunks - The rest of the body.
+ * @returns {AsyncGenerator<Uint8Array>} Every chunk, in order.
+ */
+async function* resume(
+  first: IteratorResult<Uint8Array>,
+  chunks: AsyncIterator<Uint8Array>,
+): AsyncGenerator<Uint8Array> {
+  let finished = false;
+  try {
+    let current: IteratorResult<Uint8Array> = first;
+    while (current.done !== true) {
+      yield current.value;
+      current = await chunks.next();
+    }
+    finished = true;
+  } finally {
+    if (!finished) await chunks.return?.();
+  }
+}
+
+/**
  * Class AuditLogController
  *
  * @description
@@ -154,18 +182,33 @@ export class AuditLogController {
       if (!response.writableFinished) lifetime.abort();
     };
     response.once('close', disconnect);
+    let chunks: AsyncIterator<Uint8Array> | undefined;
     try {
-      const file: AuditLogFile = await relayUpstream(response, EXPORT_PROBLEMS, () =>
-        this.exporting.execute(toFilter(query), lifetime.signal),
-      );
+      // The first chunk is read before the answer starts: a stream that fails at once is still
+      // answered as its translated problem, never as a reset connection.
+      const opened = await relayUpstream(response, EXPORT_PROBLEMS, async () => {
+        const file: AuditLogFile = await this.exporting.execute(toFilter(query), lifetime.signal);
+        const content = file.content[Symbol.asyncIterator]();
+        chunks = content;
+        return { filename: file.filename, content, first: await content.next() };
+      });
+      if (lifetime.signal.aborted) {
+        void opened.content.return?.();
+        return;
+      }
       response.status(200);
       response.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      response.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+      response.setHeader('Content-Disposition', `attachment; filename="${opened.filename}"`);
       response.setHeader('Cache-Control', 'private, no-store');
-      await pipeline(Readable.from(file.content, { objectMode: false }), response, {
-        signal: lifetime.signal,
-      });
+      await pipeline(
+        Readable.from(resume(opened.first, opened.content), { objectMode: false }),
+        response,
+        {
+          signal: lifetime.signal,
+        },
+      );
     } catch (error) {
+      void chunks?.return?.();
       if (lifetime.signal.aborted) return;
       if (response.headersSent) {
         response.destroy();

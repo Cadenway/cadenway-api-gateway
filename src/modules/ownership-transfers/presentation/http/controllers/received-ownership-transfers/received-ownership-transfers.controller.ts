@@ -103,7 +103,9 @@ function sessionOf(request: Request): RequestSession {
  * The proposed owner's side of the transfer of ownership (`openapi/public/organizations.yaml`):
  * list the transfers proposed to the caller across organizations, accept or decline one. Session
  * only (`403 auth.api-token-not-accepted` for a personal API token); no current organization is
- * needed. Every call names the user the introspection returned.
+ * needed. Every call names the user the introspection returned and is signed without an
+ * organization. Every answer, errors included, carries `Cache-Control: private, no-store` (see
+ * `createGatewayApplication`).
  */
 @Controller('v1/me/ownership-transfers')
 @UseGuards(CredentialGuard, RateLimitGuard)

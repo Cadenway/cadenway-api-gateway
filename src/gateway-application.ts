@@ -121,6 +121,9 @@ const DOCUMENTS_PATH = /^\/v1\/documents(?:\/[^/]+)?\/?$/iu;
 // All routes addressed by a task key, plus the bulk actions and current-organization collections.
 const ORGANIZATION_BOUND_PATH =
   /^\/v1\/(?:tasks\/[^/]+(?:\/[^/]+)*|attachments\/largest|organization(?:\/(?:authentication-policy|audit-log(?:\/export)?|invitation-link(?:\/regenerate)?|ownership-transfer))?|archives\/(?:lists|tasks)|trash\/(?:empty|entries(?:\/[^/]+(?:\/restore)?)?))\/?$/iu;
+// The transfers of ownership proposed to the caller, and the answers to one.
+const RECEIVED_OWNERSHIP_TRANSFERS_PATH =
+  /^\/v1\/me\/ownership-transfers(?:\/[^/]+\/(?:accept|decline))?\/?$/iu;
 const ONBOARDING_PATH = /^\/v1\/me\/onboarding(?:\/(?:checklist|finish))?\/?$/iu;
 const SEARCH_PATH = /^\/v1\/search\/?$/iu;
 const BILLING_PRIVATE_PATH = /^\/v1\/billing\/(?:subscription|checkout|invoices)\/?$/iu;
@@ -321,6 +324,7 @@ export async function createGatewayApplication(
       ORGANIZATION_BOUND_PATH,
       MEMBERS_PATH,
       INVITATION_PATH,
+      RECEIVED_OWNERSHIP_TRANSFERS_PATH,
       ONBOARDING_PATH,
       SEARCH_PATH,
       BILLING_PRIVATE_PATH,
@@ -337,6 +341,7 @@ export async function createGatewayApplication(
       PROFILE_MEDIA_PATH,
       MEMBERS_PATH,
       INVITATION_PATH,
+      RECEIVED_OWNERSHIP_TRANSFERS_PATH,
       DOCUMENTS_PATH,
       ONBOARDING_PATH,
       SEARCH_PATH,
