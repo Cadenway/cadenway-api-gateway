@@ -488,6 +488,36 @@ tests, the client tests and `tests/organization-administration.int-spec.ts`.
   the transfer routes answer the same `503`. `getRecentAuthenticationInternal` of identity-service
   must be deployed before the transfer request can succeed.
 
+- **Write limit.** Since `@cadenway/contracts` 0.52.1, a fresh keyed creation or regeneration of
+  the invitation link, and a fresh transfer request, answer organization-service's
+  `429 rate-limit.exceeded` once the organization made 60 of them in the last hour, relayed with
+  `details.nextAvailableAt` and a `Retry-After` derived from it (previously undeclared, hence
+  `503 upstream.failed`). A replay with an earlier key is never limited. The gateway's own
+  `429` keeps its `Retry-After` without `details`.
+
+### Billing plans, seats, plan changes, portal and sales requests
+
+The 8 routes `@cadenway/contracts` 0.52.1 adds to `openapi/public/billing.yaml`, and the optional
+`interval` of `startBillingCheckout`, relay billing-service; see the
+[billing module](../src/modules/billing/MODULE.md). Covered by the route, adapter and client tests
+and `tests/billing.int-spec.ts`.
+
+- **Catalog.** `GET /v1/billing/plans` serves any session, with or without a selected
+  organization, without a membership check; a success answers `private, max-age=300`, an error
+  `private, no-store`.
+- **Owner routes.** The details, seats, scheduled seat and plan changes, portal and sales request
+  check the active owner with Organization on every request, retries included, then call
+  Billing as the user and organization of the session. Subscription changes require `If-Match`
+  and `Idempotency-Key`, validated before any call and relayed unchanged; the details and the
+  changes answer the `ETag` of the subscription record.
+- **Retries.** Reads are retried once like every read; every billing write is sent once and
+  never retried by the gateway (`idempotent: false`), a `DELETE` included.
+- **Deploy order.** This gateway release can ship before billing-service: until a Billing release
+  serves one of the new internal routes, its public route answers `503 upstream.unavailable`
+  (`details.service: billing-service`) with `Retry-After: 10` (any `404`, since none of these
+  internal routes declares one); nothing ran. The sales request also needs identity-service to
+  accept the `billing-service` issuer on `getVerifiedEmailInternal`.
+
 ### Access, archive and trash routes
 
 - The 23 routes of phase P3b-1 follow the task core rules above: the 10 of

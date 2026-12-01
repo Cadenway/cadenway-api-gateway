@@ -62,12 +62,16 @@ const READ_PROBLEMS: AcceptedProblems = {
  * a later change replaced (`409 invitation-link.replay-superseded`, `details.invitationLinkId`),
  * the original request still runs (`409 idempotency.request-in-progress`), the key went with
  * another body (`422 idempotency.key-reused`). The last two keep the reason phrase of their status.
+ * A fresh key once the organization made 60 such writes in the last hour answers
+ * `429 rate-limit.exceeded` with `details.nextAvailableAt`, from which `relayUpstream` derives
+ * `Retry-After`; a replay is never limited.
  *
  * @type {AcceptedProblems}
  */
 const KEYED_PROBLEMS: AcceptedProblems = {
   409: ['invitation-link.replay-superseded', 'idempotency.request-in-progress'],
   422: ['idempotency.key-reused'],
+  429: ['rate-limit.exceeded'],
 };
 
 /** Client errors of the creation: a caller who left the organization is `404`. */

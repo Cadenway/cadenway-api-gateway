@@ -58,6 +58,8 @@ export const PROBLEM_TITLES: ReadonlyMap<string, string> = new Map<string, strin
   ['organization.role-forbidden', 'Votre rôle ne permet pas cette action.'],
   ['organization.seat-quota-exceeded', 'La limite de sièges du forfait est atteinte.'],
   ['organization.not-found', 'Organisation introuvable.'],
+  ['billing.seats-below-usage', 'Il y a plus de membres que de sièges demandés.'],
+  ['billing.usage-exceeds-plan', 'L’usage dépasse les limites du plan Gratuit.'],
   ['organization.slug-taken', 'Cette adresse est déjà utilisée par une autre organisation.'],
   ['organization.slug-invalid', 'L’adresse doit compter au moins 2 caractères.'],
   ['organization.slug-reserved', 'Cette adresse est réservée : choisissez-en une autre.'],
@@ -335,12 +337,17 @@ export const DETAILED_PROBLEM_TITLES: ReadonlyMap<
  * @description
  * The French titles one operation gives a code instead of the title of the code, keyed by
  * `<operationId> <code>`: the owner's read of the transfer of ownership says that none is pending
- * where the routes of the proposed owner say that the request is not found.
+ * where the routes of the proposed owner say that the request is not found, and a subscription
+ * change says that the subscription, not any information, changed in the meantime.
  *
  * @type {ReadonlyMap<string, string>}
  */
 export const OPERATION_PROBLEM_TITLES: ReadonlyMap<string, string> = new Map<string, string>([
   ['getOwnershipTransfer ownership-transfer.not-found', 'Aucun transfert de propriété en attente.'],
+  ['updateBillingSeats request.version-mismatch', 'L’abonnement a changé entre-temps.'],
+  ['cancelBillingSeatChange request.version-mismatch', 'L’abonnement a changé entre-temps.'],
+  ['scheduleBillingPlanChange request.version-mismatch', 'L’abonnement a changé entre-temps.'],
+  ['cancelBillingPlanChange request.version-mismatch', 'L’abonnement a changé entre-temps.'],
 ]);
 
 /**

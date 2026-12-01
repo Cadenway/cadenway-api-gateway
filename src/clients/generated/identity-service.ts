@@ -3601,15 +3601,21 @@ const getGetVerifiedEmailInternalUrl = (userId: string,) => {
  * current address or an account scheduled for deletion answers `404 user.not-found`.
  * A pending email change does not change the result until confirmation.
  *
- * Organization is the only caller. Its internal token has issuer `organization-service`,
- * audience `identity-service` and actor `{ type: 'system', id: 'organization-service' }`,
- * with no organization, role or scopes. The path must use the authenticated actor's account
- * ID from the invitation operation. This operation takes no query parameters or body.
+ * Two callers are allowed, each for the authenticated actor of its own operation. Its
+ * internal token has audience `identity-service`, no organization, role or scopes, and
+ * either issuer `organization-service` with actor
+ * `{ type: 'system', id: 'organization-service' }`, or issuer `billing-service` with
+ * actor `{ type: 'system', id: 'billing-service' }`. The path must use the account ID of
+ * the authenticated actor of that operation: the invitation operation for Organization,
+ * the sales request for Billing, whose owner role the gateway has just checked. This
+ * operation takes no query parameters or body.
  *
- * Organization uses the result for the current invitation operation only, refuses the
- * operation if verification is unavailable and keeps the address out of logs, traces,
- * problems and public responses. No result is cached. This operation emits no event.
- * @summary Read the current verified address for invitation authorization
+ * Organization uses the result for the current invitation operation only and refuses the
+ * operation if verification is unavailable. Billing copies the address into the
+ * restricted `sales-request.submitted.v1` event only and refuses the request if it cannot
+ * read it. Both keep the address out of logs, traces, problems and public responses. No
+ * result is cached. This operation emits no event.
+ * @summary Read the current verified address of the authenticated actor of an operation
  */
 const getVerifiedEmailInternal = async (userId: string, options?: RequestInit): Promise<getVerifiedEmailInternalResponse> => {
 

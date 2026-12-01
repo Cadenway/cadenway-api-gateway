@@ -25,6 +25,10 @@ const OPERATION_TITLED_EXAMPLES: ReadonlyMap<string, string> = new Map<string, s
     'organizations.yaml#/components/responses/OwnershipTransferOrOrganizationNotFound/content/application~1problem+json/examples/ownershipTransferNotFound/value',
     'getOwnershipTransfer',
   ],
+  [
+    'billing.yaml#/components/responses/SubscriptionPreconditionFailed/content/application~1problem+json/examples/versionMismatch/value',
+    'updateBillingSeats',
+  ],
 ]);
 
 /**
