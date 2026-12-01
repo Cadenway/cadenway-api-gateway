@@ -3,7 +3,8 @@
 Owns the member routes of `openapi/public/members.yaml` on the current organization: list and
 read the members, change the role of a member and remove one. organization-service owns the
 members and decides every role rule (guests do not read the list, nobody changes the role of the
-owner or removes them, nobody becomes owner); the gateway decides none.
+owner or removes them, nobody becomes owner); the gateway decides none. identity-service owns the
+status messages the reads add to each member.
 
 ## Public entry points
 
@@ -15,13 +16,13 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
 
 ## API
 
-| Public route                    | Internal call                            | Credential                       |
-| ------------------------------- | ---------------------------------------- | -------------------------------- |
-| `GET /v1/members`               | `GET /internal/v1/members`               | session, or token `members:read` |
-| `QUERY /v1/members`             | `QUERY /internal/v1/members`             | session, or token `members:read` |
-| `GET /v1/members/{memberId}`    | `GET /internal/v1/members/{memberId}`    | session, or token `members:read` |
-| `PATCH /v1/members/{memberId}`  | `PATCH /internal/v1/members/{memberId}`  | session                          |
-| `DELETE /v1/members/{memberId}` | `DELETE /internal/v1/members/{memberId}` | session                          |
+| Public route                    | Internal call                                                                                     | Credential                       |
+| ------------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `GET /v1/members`               | `GET /internal/v1/members`, then `POST /internal/v1/status-messages/lookup` (identity)            | session, or token `members:read` |
+| `QUERY /v1/members`             | `QUERY /internal/v1/members`, then `POST /internal/v1/status-messages/lookup` (identity)          | session, or token `members:read` |
+| `GET /v1/members/{memberId}`    | `GET /internal/v1/members/{memberId}`, then `POST /internal/v1/status-messages/lookup` (identity) | session, or token `members:read` |
+| `PATCH /v1/members/{memberId}`  | `PATCH /internal/v1/members/{memberId}`                                                           | session                          |
+| `DELETE /v1/members/{memberId}` | `DELETE /internal/v1/members/{memberId}`                                                          | session                          |
 
 ## Decisions
 
@@ -37,6 +38,19 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
 - `twoStepVerificationEnabled` (column "Deux étapes") is passed on as organization-service sends
   it: present for the owner and the admins, absent for anyone else. The gateway decides nothing
   about who sees it.
+- `statusMessage` and `statusMessageVersion` ("Message de statut") come from identity-service,
+  read after organization-service answered, with the `userId` of the members of that answer only
+  (`MemberStatusMessagesService`): identity-service does not check the memberships, so no account
+  from the request, a cache or another organization is ever looked up. The lookup is signed for
+  the user and organization of the request, skipped for an empty page, and retried once as a
+  read. A result is matched to its member without regard to case; an account identity-service
+  omits leaves both fields absent. The role change answers neither field and makes no lookup.
+- Any failure of the lookup, a client error of identity-service included, answers `503` with
+  `details.service: identity-service` (`MemberReadUnavailable`): never a page that looks as if
+  nobody had a message. The client errors of organization-service are translated as before.
+- The member reads answer `Cache-Control: private, no-store` (set for these paths in
+  `createGatewayApplication`) and never `304`; their `ETag` stays the version of the membership,
+  so a change of the status message moves `statusMessageVersion`, never the `ETag`.
 - A session or a token whose organization is withheld for want of two-step verification gets
   `403 organization.mfa-required` from the credential guard, before the scope and the
   organization checks.

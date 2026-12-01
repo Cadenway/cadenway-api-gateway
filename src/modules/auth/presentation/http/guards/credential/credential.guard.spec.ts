@@ -378,6 +378,7 @@ describe('CredentialGuard and the organization withheld for want of two-step ver
         total: 1,
         counts: { owner: 1, admin: 0, member: 0, guest: 0 },
       });
+      identity.lookupStatusMessages.mockResolvedValue([]);
 
       await runRouteCase(application, identity, {
         name: 'token served',

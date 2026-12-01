@@ -183,6 +183,7 @@ export function createFakeIdentity(): FakeIdentity {
     getStatusMessage: vi.fn(unexpected),
     setStatusMessage: vi.fn(unexpected),
     clearStatusMessage: vi.fn(unexpected),
+    lookupStatusMessages: vi.fn(unexpected),
     updateUser: vi.fn(unexpected),
     switchSessionOrganization: vi.fn(unexpected),
     createApiToken: vi.fn(unexpected),

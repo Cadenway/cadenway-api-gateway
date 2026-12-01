@@ -1,3 +1,5 @@
+import type { StatusMessage } from '../status-messages/status-message.model.js';
+
 /**
  * Interface Member
  *
@@ -95,5 +97,31 @@ export interface Member {
    * @readonly
    */
   readonly twoStepVerificationEnabled?: boolean;
+
+  /**
+   * Property statusMessage
+   *
+   * @description
+   * The current status message of the account of the member, from identity-service; `null` when
+   * there is none or it expired. Present, with `statusMessageVersion`, on the member reads once
+   * identity-service answered for the account; absent from a role change and for an account
+   * identity-service omitted.
+   *
+   * @type {StatusMessage | null | undefined}
+   * @readonly
+   */
+  readonly statusMessage?: StatusMessage | null;
+
+  /**
+   * Property statusMessageVersion
+   *
+   * @description
+   * Version of the status message of the account, `0` before its first change; present exactly
+   * when `statusMessage` is.
+   *
+   * @type {number | undefined}
+   * @readonly
+   */
+  readonly statusMessageVersion?: number;
   // #endregion
 }

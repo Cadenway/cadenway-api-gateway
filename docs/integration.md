@@ -354,6 +354,22 @@ Phase P2b of the integration plan and its security follow-ups, `@cadenway/contra
   `ETag`: the expiry changes the state of an invitation without a new `version`, so a tag derived
   from it would wrongly say "unchanged" (organization-service sends none either). The handler
   writes the answer itself, so the `EtagInterceptor` of the kit sees no body to tag.
+- **Status messages of the members** (`@cadenway/contracts` 0.49.0). `GET /v1/members`,
+  `QUERY /v1/members` and `GET /v1/members/{memberId}` add `statusMessage` and
+  `statusMessageVersion` to each member. Once organization-service answered, the gateway calls
+  `POST /internal/v1/status-messages/lookup` of identity-service with the `userId` of the members
+  of that answer only, never an account from the request or another source, as the same user and
+  organization (issuer `api-gateway`, actor `user`); identity-service does not check the
+  memberships, so organization-service stays the authority on who is listed. An empty page makes
+  no call. Each result is copied into its member, matched without regard to case; a member whose
+  account identity-service omits keeps both fields absent. The lookup only reads and is retried
+  once after a connection error or a `503`. Any failure of it, a client error included, answers
+  `503` (`MemberReadUnavailable`) with `details.service: identity-service`, never a partial page.
+  A personal API token with `members:read` reads the messages as its user; a guest still gets
+  `403 organization.role-forbidden` from organization-service, before any lookup. The answers keep
+  `Cache-Control: private, no-store`, and the member `ETag` stays the membership `version`, the
+  `If-Match` token of `PATCH`, which answers neither field. Deploy order: identity-service with the
+  lookup first; until then its unknown-route `404` makes these reads answer `503 upstream.failed`.
 
 - **Query parameters.** The validators generated from the contracts read `limit` from its text;
   the gateway only splits the `role` of `GET /v1/members` on its commas before validation.
