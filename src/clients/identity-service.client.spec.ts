@@ -693,15 +693,26 @@ describe('IdentityServiceClient', () => {
         }),
       );
 
+      const inOrganization: OrganizationContext = {
+        organizationId: ATELIER_NORD_ID,
+        actor: { type: 'user', id: CAMILLE.id },
+        role: 'owner',
+        scopes: ['members:read'],
+      };
       await expect(
-        runWithOrganizationContext(user, () =>
+        runWithOrganizationContext(inOrganization, () =>
           client.getRecentAuthentication(CAMILLE_SESSION.sessionId),
         ),
       ).resolves.toEqual(recent);
       expect(calls[0]).toMatchObject({
         method: 'GET',
         url: `http://identity-service.test:3010/internal/v1/sessions/${CAMILLE_SESSION.sessionId}/recent-authentication`,
-        principal: { actor: { type: 'user', id: CAMILLE.id } },
+        principal: {
+          actor: { type: 'user', id: CAMILLE.id },
+          organizationId: null,
+          role: null,
+          scopes: ['members:read'],
+        },
       });
 
       answer.mockReturnValueOnce(json(200, recent));

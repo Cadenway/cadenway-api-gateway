@@ -427,6 +427,16 @@ describe('organization administration through the public gateway', () => {
       expect(identityCalls('/internal/v1/sessions/')[0]?.path).toBe(
         `/internal/v1/sessions/${SESSION_ID}/recent-authentication`,
       );
+      // The session has Atelier Nord selected; the check is signed for the user alone.
+      expect(identityCalls('/internal/v1/sessions/')[0]?.principal).toMatchObject({
+        actor: { type: 'user', id: CAMILLE.id },
+        organizationId: null,
+        role: null,
+      });
+      expect(organizationCalls()[0]?.principal).toMatchObject({
+        organizationId: ATELIER_NORD_ID,
+        role: 'owner',
+      });
       const [call] = organizationCalls();
       expect(call?.headers.get('Idempotency-Key')).toBe('transfer-key-1');
       expect(call?.headers.get('If-Match')).toBe('"3"');

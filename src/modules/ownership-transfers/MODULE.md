@@ -36,7 +36,8 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   check, the current organization and `If-Organization-Match`:
   1. the caller is the owner, from the role of the introspection: anybody else gets
      `403 organization.role-forbidden` before any call (`AuthorizeOwnershipTransfer`);
-  2. identity-service confirms a recent authentication of the session: otherwise
+  2. identity-service confirms a recent authentication of the session, asked with a token signed
+     for the user without an organization or a role (actor `user`, no organization): otherwise
      `403 auth.reauthentication-required` with `details.methods` and organization-service is not
      called; a session that ended since its introspection (`404 session.not-found`) is
      `401 auth.session-expired`;

@@ -459,7 +459,8 @@ tests, the client tests and `tests/organization-administration.int-spec.ts`.
   or repeated) and opaque cursor unchanged; an unknown parameter is `400 request.invalid` before
   any call. `GET /v1/organization/audit-log/export` streams the CSV of organization-service with
   its safe `Content-Disposition` filename, checked before the first byte; the row limit
-  (`422 audit-log.export-row-limit-reached`) comes before any byte. Both answer
+  (`422 audit-log.export-row-limit-reached`) comes before any byte, and the export has a request
+  deadline of 120 seconds, as the task CSV export. Both answer
   `Cache-Control: private, no-store`. Owner and admins only, decided by organization-service.
 - **Invitation link.** The link of the current organization (read, create, disable, regenerate)
   answers `private, no-store`; create and regenerate require `Idempotency-Key`, relayed unchanged

@@ -1,4 +1,11 @@
-import { Module, type FactoryProvider } from '@nestjs/common';
+import { requestDeadlineMiddleware } from '@cadenway/nest-common';
+import {
+  Module,
+  RequestMethod,
+  type FactoryProvider,
+  type MiddlewareConsumer,
+  type NestModule,
+} from '@nestjs/common';
 
 import { ClientsModule } from '../../clients/clients.module.js';
 import { OrganizationServiceClient } from '../../clients/organization-service.client.js';
@@ -19,6 +26,17 @@ import { AuditLogController } from './presentation/http/controllers/audit-log/au
  * @type {unique symbol}
  */
 const AUDIT_LOG_REGISTRY: unique symbol = Symbol('AuditLogRegistry');
+
+/**
+ * Constant AUDIT_LOG_EXPORT_BUDGET_MS
+ *
+ * @description
+ * Request deadline of the CSV export, in milliseconds: 120 seconds, the longest body deadline of
+ * the internal HTTP client.
+ *
+ * @type {number}
+ */
+const AUDIT_LOG_EXPORT_BUDGET_MS: number = 120_000;
 
 /**
  * Constant PROVIDERS
@@ -59,4 +77,25 @@ const PROVIDERS: readonly FactoryProvider[] = [
   providers: [...PROVIDERS],
   controllers: [AuditLogController],
 })
-export class AuditLogModule {}
+export class AuditLogModule implements NestModule {
+  // #region Methods
+  /**
+   * Method configure
+   *
+   * @description
+   * Gives the CSV export a request deadline of 120 seconds, as the task CSV export has, so that the
+   * shared 10-second budget does not cut a long download; the internal call keeps its 2-second
+   * deadline for the response headers and reads the body within the time left. An incoming
+   * `X-Request-Timeout-Ms` is ignored. The list keeps the shared budget.
+   *
+   * @param {MiddlewareConsumer} consumer - Middleware registry of NestJS.
+   */
+  public configure(consumer: MiddlewareConsumer): void {
+    consumer
+      .apply(
+        requestDeadlineMiddleware({ budgetMs: AUDIT_LOG_EXPORT_BUDGET_MS, acceptIncoming: false }),
+      )
+      .forRoutes({ path: 'v1/organization/audit-log/export', method: RequestMethod.GET });
+  }
+  // #endregion
+}

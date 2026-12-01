@@ -1,3 +1,4 @@
+import { remainingBudgetMs } from '@cadenway/nest-common';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -365,5 +366,42 @@ describe('routes of /v1/organization/audit-log', () => {
     ),
   )('%s', async (_name, routeCase) => {
     await runRouteCase(application, identity, routeCase);
+  });
+
+  it('gives the export a request deadline of 120 seconds, and the list the shared 10', async () => {
+    let exportBudget: number | undefined;
+    let listBudget: number | undefined;
+    application.organization.openAuditLogExport.mockImplementation(() => {
+      exportBudget = remainingBudgetMs();
+      return Promise.resolve({
+        filename: 'atelier-nord-audit-log-2026-11-08.csv',
+        content: csvChunks(),
+      });
+    });
+    application.organization.listAuditLog.mockImplementation(() => {
+      listBudget = remainingBudgetMs();
+      return Promise.resolve(ATELIER_NORD_AUDIT_PAGE);
+    });
+
+    await runRouteCase(application, identity, {
+      name: 'export deadline',
+      method: 'get',
+      path: EXPORT_PATH,
+      url: EXPORT_PATH,
+      headers: { 'X-Request-Timeout-Ms': '1000' },
+      status: 200,
+    });
+    await runRouteCase(application, identity, {
+      name: 'list deadline',
+      method: 'get',
+      path: PATH,
+      url: PATH,
+      status: 200,
+    });
+
+    expect(exportBudget).toBeGreaterThan(110_000);
+    expect(exportBudget).toBeLessThanOrEqual(120_000);
+    expect(listBudget).toBeGreaterThan(0);
+    expect(listBudget).toBeLessThanOrEqual(10_000);
   });
 });
