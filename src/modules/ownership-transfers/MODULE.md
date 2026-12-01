@@ -48,7 +48,9 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   `201`. `409 ownership-transfer.replay-superseded` (`details.transferId`),
   `409 idempotency.request-in-progress`, `412 request.version-mismatch`,
   `422 ownership-transfer.recipient-ineligible` (`details.role`) and `422 idempotency.key-reused`
-  are relayed. The acceptance and the decline are never retried (a repeat answers
+  are relayed, and so is `429 rate-limit.exceeded` once the organization made 60 transfer
+  requests in the last hour (a fresh key only), with `details.nextAvailableAt` and a
+  `Retry-After` derived from it (`@cadenway/contracts` 0.52.1). The acceptance and the decline are never retried (a repeat answers
   `409 ownership-transfer.not-pending`). The cancellation is never retried either, although it is
   a `DELETE`: it cancels whatever transfer is pending, so a repeat after a cancellation whose answer
   was lost could cancel a transfer requested in between. Only the reads are retried.

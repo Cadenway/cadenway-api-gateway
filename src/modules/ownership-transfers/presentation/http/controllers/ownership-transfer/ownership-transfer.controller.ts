@@ -92,7 +92,10 @@ const ENDED_SESSION: readonly string[] = ['session.not-found'];
  * (`409 ownership-transfer.replay-superseded` with `details.transferId`,
  * `409 idempotency.request-in-progress`, `422 idempotency.key-reused`), `If-Match`
  * (`412 request.version-mismatch`, `details.version`), the member (`404 member.not-found`) and
- * its role (`422 ownership-transfer.recipient-ineligible`, `details.role`).
+ * its role (`422 ownership-transfer.recipient-ineligible`, `details.role`). A fresh key once the
+ * organization made 60 transfer requests in the last hour answers `429 rate-limit.exceeded` with
+ * `details.nextAvailableAt`, from which `relayUpstream` derives `Retry-After`; a replay is never
+ * limited.
  *
  * @type {AcceptedProblems}
  */
@@ -103,6 +106,7 @@ const REQUEST_PROBLEMS: AcceptedProblems = {
   409: ['ownership-transfer.replay-superseded', 'idempotency.request-in-progress'],
   412: ['request.version-mismatch'],
   422: ['ownership-transfer.recipient-ineligible', 'idempotency.key-reused'],
+  429: ['rate-limit.exceeded'],
 };
 
 /** Client errors of organization-service that the cancellation answers as they are. */

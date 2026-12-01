@@ -343,6 +343,35 @@ describe('organization administration through the public gateway', () => {
       expect(call?.body).toEqual({ validityDays: 7 });
     });
 
+    it.each([
+      ['/v1/organization/invitation-link', { validityDays: 7 }],
+      ['/v1/organization/invitation-link/regenerate', {}],
+    ])(
+      'relays the organization write limit of %s with Retry-After and nextAvailableAt',
+      async (path, body) => {
+        const nextAvailableAt = new Date(Date.now() + 90_000).toISOString();
+        organizationAnswer = () =>
+          problem(429, 'rate-limit.exceeded', { nextAvailableAt, service: 'internal' });
+
+        const response = await send('post', path, path, {
+          body,
+          headers: { 'Idempotency-Key': 'link-key-limited' },
+        });
+
+        expect(response.status).toBe(429);
+        expect(response.body).toMatchObject({
+          code: 'rate-limit.exceeded',
+          title: 'Trop de requêtes : réessayez dans un instant.',
+          details: { nextAvailableAt },
+        });
+        expect(response.body).not.toHaveProperty('details.service');
+        expect(Number(response.headers['retry-after'])).toBeGreaterThanOrEqual(89);
+        expect(Number(response.headers['retry-after'])).toBeLessThanOrEqual(90);
+        expect(response.headers['cache-control']).toBe('private, no-store');
+        expect(organizationCalls()).toHaveLength(1);
+      },
+    );
+
     it('forwards one trusted address, never the hops a client wrote itself', async () => {
       organizationAnswer = () => new HttpResponse(null, { status: 204 });
 
@@ -442,6 +471,27 @@ describe('organization administration through the public gateway', () => {
       expect(call?.headers.get('If-Match')).toBe('"3"');
       expect(call?.headers.get('X-Forwarded-For')).toBe(CLIENT_ADDRESS);
       expect(call?.body).toEqual({ memberId: INES.id });
+    });
+
+    it('relays the transfer request limit of organization-service with Retry-After', async () => {
+      const nextAvailableAt = new Date(Date.now() + 30_000).toISOString();
+      organizationAnswer = () => problem(429, 'rate-limit.exceeded', { nextAvailableAt });
+
+      const response = await send(
+        'post',
+        '/v1/organization/ownership-transfer',
+        '/v1/organization/ownership-transfer',
+        { body: { memberId: INES.id }, headers: { 'Idempotency-Key': 'transfer-key-limited' } },
+      );
+
+      expect(response.status).toBe(429);
+      expect(response.body).toMatchObject({
+        code: 'rate-limit.exceeded',
+        details: { nextAvailableAt },
+      });
+      expect(Number(response.headers['retry-after'])).toBeGreaterThanOrEqual(29);
+      expect(Number(response.headers['retry-after'])).toBeLessThanOrEqual(30);
+      expect(organizationCalls()).toHaveLength(1);
     });
 
     it('refuses a caller who is not the owner before any recent authentication', async () => {

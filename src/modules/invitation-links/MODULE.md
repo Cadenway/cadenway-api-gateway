@@ -36,7 +36,10 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   batch: the key makes a repeat replay the answer, never rotate the token again.
   `409 invitation-link.replay-superseded` (`details.invitationLinkId`),
   `409 idempotency.request-in-progress` and `422 idempotency.key-reused` are relayed; the last two
-  keep the reason phrase of their status. The disabling is never retried, although it is a
+  keep the reason phrase of their status. A fresh key once the organization made 60 creations
+  (or 60 regenerations) in the last hour is `429 rate-limit.exceeded` from organization-service,
+  relayed with `details.nextAvailableAt` and a `Retry-After` derived from it (`@cadenway/contracts`
+  0.52.1); a replay is never limited. The disabling is never retried, although it is a
   `DELETE`: it disables whatever link is current, so a repeat after a disabling whose answer was
   lost could disable a link created in between. The acceptance is never retried; the read and the
   inspection are.
