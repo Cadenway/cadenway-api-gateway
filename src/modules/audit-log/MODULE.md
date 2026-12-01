@@ -41,8 +41,10 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   first chunk before it starts the answer, so a stream that fails at once is answered as its
   problem (`503 upstream.*`) rather than a reset connection. A failure after the first byte closes
   the connection, so that no truncated file is kept; a client that goes away
-  cancels the upstream body. Known limit: the transfer shares the request budget of the gateway
-  (10 seconds); 10,000 rows fit well within it on the internal network.
+  cancels the upstream body. The export route has its own request deadline of 120 seconds
+  (`requestDeadlineMiddleware` in `AuditLogModule`, an incoming `X-Request-Timeout-Ms` ignored),
+  as the task CSV export has: the internal call keeps its 2-second deadline for the response
+  headers and reads the body within the time left. The list keeps the shared 10-second budget.
 - Until organization-service serves an internal route (`404` with a code the route does not
   declare, such as `http.not-found`), the route answers `503 upstream.unavailable`
   (`details.service: organization-service`) with `Retry-After: 10`.

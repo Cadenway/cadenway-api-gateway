@@ -133,6 +133,7 @@ import {
   outsideContract,
   type GeneratedResponse,
 } from '../problems/upstream-answer.js';
+import { accountClaims } from '../infrastructure/http/account-claims.js';
 import { getIdentityServiceInternalRoutes } from './generated/identity-service.js';
 
 /**
@@ -1311,16 +1312,17 @@ export class IdentityServiceClient {
 
   /**
    * Checks that the session proved who its person is in the last 10 minutes:
-   * `GET /internal/v1/sessions/{sessionId}/recent-authentication` as the user of the current
-   * organization context. A read, retried once like any `GET`; it neither opens nor extends the
-   * window. Rejects with `403 auth.reauthentication-required` (`details.methods`) without one and
-   * `404 session.not-found` for a session that ended.
+   * `GET /internal/v1/sessions/{sessionId}/recent-authentication`, signed for the verified user
+   * without an organization or a role (`accountClaims`: actor `user`, no organization), whatever
+   * organization the session selected. A read, retried once like any `GET`; it neither opens nor
+   * extends the window. Rejects with `403 auth.reauthentication-required` (`details.methods`)
+   * without one and `404 session.not-found` for a session that ended.
    */
   public async getRecentAuthentication(sessionId: string): Promise<RecentAuthentication> {
     const operation = 'getRecentAuthenticationInternal';
     const response = await answered(
       operation,
-      this.routes.getRecentAuthenticationInternal(sessionId),
+      this.routes.getRecentAuthenticationInternal(sessionId, accountClaims(operation)),
     );
     const recent = expectBody(operation, response, 200, GetRecentAuthenticationInternalResponse);
     if (response.headers.get('Cache-Control')?.trim().toLowerCase() !== 'private, no-store') {
