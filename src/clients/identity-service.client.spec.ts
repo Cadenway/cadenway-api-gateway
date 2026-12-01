@@ -1634,6 +1634,84 @@ describe('IdentityServiceClient', () => {
       ).rejects.toMatchObject({ problem: { status: 503, code: 'upstream.failed' } });
     });
 
+    describe('the lookup of the members the gateway lists', () => {
+      const member: OrganizationContext = {
+        organizationId: ATELIER_NORD_ID,
+        actor: { type: 'user', id: CAMILLE.id },
+        role: 'member',
+        scopes: ['members:read'],
+      };
+      const lookupUrl = 'http://identity-service.test:3010/internal/v1/status-messages/lookup';
+      const ines = '019a5f3c-9e1f-7b2a-8c3d-4e5f6a7b8c31';
+      const found = [
+        { userId: CAMILLE.id, ...current },
+        { userId: ines, statusMessage: null, version: 0 },
+      ];
+
+      it('sends exactly the accounts given, as the user and organization of the context, and keeps the members of the contract only', async () => {
+        answer.mockReturnValue(
+          json(200, {
+            items: [{ ...found[0], internalNote: 'dropped' }, found[1]],
+            nextCursor: null,
+          }),
+        );
+
+        await expect(
+          runWithOrganizationContext(member, () => client.lookupStatusMessages([CAMILLE.id, ines])),
+        ).resolves.toStrictEqual(found);
+        expect(calls).toHaveLength(1);
+        expect(calls[0]).toMatchObject({
+          method: 'POST',
+          url: lookupUrl,
+          principal: {
+            issuer: GATEWAY_ISSUER,
+            actor: { type: 'user', id: CAMILLE.id },
+            organizationId: ATELIER_NORD_ID,
+          },
+        });
+        expect(calls[0]?.body).toStrictEqual({ userIds: [CAMILLE.id, ines] });
+      });
+
+      it('retries the lookup once after a 503, as a read', async () => {
+        answer
+          .mockReturnValueOnce(new Response(null, { status: 503 }))
+          .mockReturnValueOnce(json(200, { items: [] }));
+
+        await expect(
+          runWithOrganizationContext(member, () => client.lookupStatusMessages([ines])),
+        ).resolves.toStrictEqual([]);
+        expect(calls).toHaveLength(2);
+        expect(calls[1]?.body).toStrictEqual({ userIds: [ines] });
+      });
+
+      it('answers a lookup outside the contract as 503 upstream.failed naming identity-service', async () => {
+        answer.mockReturnValue(json(200, { items: [{ userId: ines, statusMessage: null }] }));
+
+        await expect(
+          runWithOrganizationContext(member, () => client.lookupStatusMessages([ines])),
+        ).rejects.toMatchObject({
+          problem: { status: 503, code: 'upstream.failed', details: { service: IDENTITY_SERVICE } },
+        });
+      });
+
+      it('passes a client error of the lookup on with details.service, for the route to answer 503', async () => {
+        answer.mockReturnValue(
+          json(
+            400,
+            { type: 'about:blank', title: 'Bad Request', status: 400, code: 'request.invalid' },
+            'application/problem+json',
+          ),
+        );
+
+        await expect(
+          runWithOrganizationContext(member, () => client.lookupStatusMessages([ines])),
+        ).rejects.toMatchObject({
+          problem: { status: 400, code: 'request.invalid', details: { service: IDENTITY_SERVICE } },
+        });
+        expect(calls).toHaveLength(1);
+      });
+    });
+
     it('passes the 404 of an identity-service without these routes on, for the route to answer 503', async () => {
       answer.mockReturnValue(
         json(

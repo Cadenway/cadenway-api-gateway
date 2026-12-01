@@ -5,7 +5,7 @@ import {
   ListMembersQueryParams,
   QueryListMembersBody,
 } from '@cadenway/contracts/validators/public/members';
-import { ZodValidationPipe } from '@cadenway/nest-common';
+import { ProblemException, ZodValidationPipe } from '@cadenway/nest-common';
 import {
   Body,
   Controller,
@@ -111,6 +111,31 @@ const MEMBER_ALIASES: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Constant IDENTITY_SERVICE
+ *
+ * @description
+ * The service of the status messages of the member reads, as `details.service` of the problems
+ * its lookup raises.
+ *
+ * @type {string}
+ */
+const IDENTITY_SERVICE: string = 'identity-service';
+
+/**
+ * Function isIdentityProblem
+ *
+ * @description
+ * Recognizes a failure of the status message lookup of identity-service, which every problem of
+ * its internal HTTP client names in `details.service`.
+ *
+ * @param {unknown} error - What a use case threw.
+ * @returns {boolean} `true` for a problem of identity-service.
+ */
+function isIdentityProblem(error: unknown): boolean {
+  return error instanceof ProblemException && error.problem.details?.service === IDENTITY_SERVICE;
+}
+
+/**
  * Constant LIST_QUERY
  *
  * @description
@@ -133,7 +158,11 @@ const LIST_QUERY = ListMembersQueryParams.extend({
  * `403 auth.scope-missing`, `403 auth.api-token-not-accepted` and
  * `403 organization.not-selected` before any call; `RateLimitGuard` counts the session or the
  * token. organization-service decides every role rule (a guest does not read the list, nobody
- * changes or removes the owner) and answers a member of another organization `404`.
+ * changes or removes the owner) and answers a member of another organization `404`. The three
+ * reads carry the status message of each member, which identity-service answers for the accounts
+ * of the members organization-service returned; their answers, like every answer of these paths,
+ * carry `Cache-Control: private, no-store` (set in `createGatewayApplication`), and their `ETag`
+ * stays the version of the membership.
  */
 @Controller('v1/members')
 @UseGuards(CredentialGuard, RateLimitGuard)
@@ -352,7 +381,12 @@ export class MembersController {
    *
    * @description
    * Runs a use case and translates its failure into the public problem of the route (see
-   * `toPublicProblem`).
+   * `toPublicProblem`). `accepted` and `aliases` apply to organization-service only: the status
+   * message lookup of identity-service has no client error the public operations declare, so any
+   * failure of it answers the `503` of `MemberReadUnavailable` with
+   * `details.service: identity-service` (`upstream.*` as the internal HTTP client raised it,
+   * `upstream.unauthorized` for a refused internal token, `upstream.failed` otherwise), never a
+   * page without the messages.
    *
    * @param {AcceptedProblems} accepted - Client errors the public operation declares.
    * @param {Readonly<Record<string, string>>} aliases - Public code of an internal code.
@@ -367,7 +401,9 @@ export class MembersController {
     try {
       return await call();
     } catch (error) {
-      throw toPublicProblem(error, accepted, aliases);
+      throw isIdentityProblem(error)
+        ? toPublicProblem(error, {})
+        : toPublicProblem(error, accepted, aliases);
     }
   }
   // #endregion

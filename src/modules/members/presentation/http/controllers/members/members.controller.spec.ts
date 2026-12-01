@@ -1,6 +1,6 @@
 import { getOrganizationContext, type OrganizationContext } from '@cadenway/nest-common';
 import request from 'supertest';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ALL_SCOPES,
@@ -26,6 +26,7 @@ import {
   runRouteCase,
   type RouteCase,
 } from '../../../../../../../tests/support/route-cases.js';
+import { expectFullConditionalReads } from '../../../../../../../tests/support/conditional-read.js';
 import { ALLOWED_ORIGIN } from '../../../../../../../tests/support/test-environment.js';
 
 /**
@@ -76,6 +77,93 @@ const PAGE: {
   total: 2,
   counts: { owner: 1, admin: 2, member: 15, guest: 4 },
 };
+
+/**
+ * Type LookedUpStatusMessage
+ *
+ * @description
+ * One result of the status message lookup, as the identity-service client answers it.
+ *
+ * @type {Awaited<ReturnType<FakeIdentity['lookupStatusMessages']>>[number]}
+ */
+type LookedUpStatusMessage = Awaited<ReturnType<FakeIdentity['lookupStatusMessages']>>[number];
+
+/**
+ * Constant CAMILLE_STATUS
+ *
+ * @description
+ * Camille is in a meeting for an hour (the example of the contract).
+ *
+ * @type {LookedUpStatusMessage}
+ */
+const CAMILLE_STATUS: LookedUpStatusMessage = {
+  userId: CAMILLE.id,
+  statusMessage: {
+    icon: 'users',
+    text: 'En réunion',
+    clearAfter: '1-hour',
+    clearsAt: '2026-11-24T10:00:00Z',
+  },
+  version: 4,
+};
+
+/**
+ * Constant INES_STATUS
+ *
+ * @description
+ * Inès has never set a status message.
+ *
+ * @type {LookedUpStatusMessage}
+ */
+const INES_STATUS: LookedUpStatusMessage = { userId: INES.userId, statusMessage: null, version: 0 };
+
+/**
+ * Function withStatus
+ *
+ * @description
+ * A member as the public reads answer it, with the status message identity-service answered.
+ *
+ * @param {T} member - The member organization-service answered.
+ * @param {LookedUpStatusMessage} status - The status message of its account.
+ * @returns {T & { statusMessage: LookedUpStatusMessage['statusMessage']; statusMessageVersion: number }} The public member.
+ */
+function withStatus<T extends object>(
+  member: T,
+  status: LookedUpStatusMessage,
+): T & { statusMessage: LookedUpStatusMessage['statusMessage']; statusMessageVersion: number } {
+  return { ...member, statusMessage: status.statusMessage, statusMessageVersion: status.version };
+}
+
+/**
+ * Constant PUBLIC_PAGE
+ *
+ * @description
+ * `PAGE` as `GET /v1/members` answers it, with the status messages of its members.
+ *
+ * @type {object}
+ */
+const PUBLIC_PAGE = {
+  ...PAGE,
+  items: [withStatus(CAMILLE_MEMBER, CAMILLE_STATUS), withStatus(INES, INES_STATUS)],
+};
+
+/**
+ * Function lookUpKnownAccounts
+ *
+ * @description
+ * The default answer of the fake lookup: the status messages of Camille and Inès among the
+ * requested accounts, any other account omitted, as identity-service omits an unknown one.
+ *
+ * @param {readonly string[]} userIds - The requested accounts.
+ * @returns {Promise<readonly LookedUpStatusMessage[]>} Their status messages.
+ */
+function lookUpKnownAccounts(
+  userIds: readonly string[],
+): Promise<readonly LookedUpStatusMessage[]> {
+  return Promise.resolve(
+    [CAMILLE_STATUS, INES_STATUS].filter((status) => userIds.includes(status.userId)),
+  );
+}
 
 /**
  * Constant CASES
@@ -146,13 +234,15 @@ const CASES: readonly RouteCase[] = [
     url: '/v1/members?limit=20&search=ines&role=owner,admin',
     arrange: ({ organization }) => organization.listMembers.mockResolvedValue({ ...PAGE }),
     status: 200,
-    check: (response, { organization }) => {
-      expect(response.body).toEqual(PAGE);
+    check: (response, { identity, organization }) => {
+      expect(response.body).toEqual(PUBLIC_PAGE);
+      expect(response.headers['cache-control']).toBe('private, no-store');
       expect(organization.listMembers).toHaveBeenCalledWith({
         limit: 20,
         search: 'ines',
         role: ['owner', 'admin'],
       });
+      expect(identity.lookupStatusMessages.mock.calls).toEqual([[[CAMILLE.id, INES.userId]]]);
     },
   },
   {
@@ -238,6 +328,43 @@ const CASES: readonly RouteCase[] = [
       ),
     status: 503,
     code: 'upstream.timeout',
+    check: (response, { identity }) => {
+      expect(response.body).toMatchObject({ details: { service: 'organization-service' } });
+      expect(identity.lookupStatusMessages).not.toHaveBeenCalled();
+    },
+  },
+  {
+    name: 'GET /v1/members answers 503 naming identity-service, without a page, when the status messages cannot be read',
+    method: 'get',
+    path: '/v1/members',
+    url: '/v1/members',
+    arrange: ({ identity, organization }) => {
+      organization.listMembers.mockResolvedValue({ ...PAGE });
+      identity.lookupStatusMessages.mockRejectedValue(identityUnavailable('timeout'));
+    },
+    status: 503,
+    code: 'upstream.timeout',
+    check: (response) => {
+      expect(response.body).toMatchObject({ details: { service: 'identity-service' } });
+      expect(response.body).not.toHaveProperty('items');
+      expect(response.headers['cache-control']).toBe('private, no-store');
+    },
+  },
+  {
+    name: 'GET /v1/members/{memberId} answers 503 naming identity-service when the status message cannot be read',
+    method: 'get',
+    path: '/v1/members/{memberId}',
+    url: MEMBER_URL,
+    arrange: ({ identity, organization }) => {
+      organization.getMember.mockResolvedValue({ ...INES });
+      identity.lookupStatusMessages.mockRejectedValue(identityUnavailable('circuit-open'));
+    },
+    status: 503,
+    code: 'upstream.circuit-open',
+    check: (response) => {
+      expect(response.body).toMatchObject({ details: { service: 'identity-service' } });
+      expect(response.headers.etag).toBeUndefined();
+    },
   },
   {
     name: 'GET /v1/members/{memberId} answers the member with its ETag to a members:read token',
@@ -247,10 +374,12 @@ const CASES: readonly RouteCase[] = [
     credential: 'members-token',
     arrange: ({ organization }) => organization.getMember.mockResolvedValue({ ...INES }),
     status: 200,
-    check: (response, { organization }) => {
-      expect(response.body).toEqual(INES);
+    check: (response, { identity, organization }) => {
+      expect(response.body).toEqual(withStatus(INES, INES_STATUS));
       expect(response.headers.etag).toBe('"2"');
+      expect(response.headers['cache-control']).toBe('private, no-store');
       expect(organization.getMember).toHaveBeenCalledWith(INES.id);
+      expect(identity.lookupStatusMessages.mock.calls).toEqual([[[INES.userId]]]);
     },
   },
   {
@@ -566,6 +695,10 @@ describe('routes of /v1/members', () => {
     application = await createRouteApplication(identity);
   });
 
+  beforeEach(() => {
+    identity.lookupStatusMessages.mockImplementation(lookUpKnownAccounts);
+  });
+
   afterEach(() => {
     vi.resetAllMocks();
   });
@@ -614,7 +747,13 @@ describe('routes of /v1/members', () => {
         status: 200,
       });
 
-      expect(response.body).toEqual(page);
+      expect(response.body).toEqual({
+        ...page,
+        items: [
+          withStatus(page.items[0] ?? CAMILLE_MEMBER, CAMILLE_STATUS),
+          withStatus(page.items[1] ?? INES, INES_STATUS),
+        ],
+      });
     });
 
     it('passes twoStepVerificationEnabled on for one member too', async () => {
@@ -678,6 +817,261 @@ describe('routes of /v1/members', () => {
     });
   });
 
+  describe('the status messages of the members', () => {
+    it('answers QUERY /v1/members with the status messages of the page, looked up for its accounts only', async () => {
+      application.organization.queryListMembers.mockResolvedValue({ ...PAGE });
+
+      const response = await runRouteCase(application, identity, {
+        name: 'query',
+        method: 'query',
+        path: '/v1/members',
+        url: '/v1/members',
+        body: { search: 'ines', limit: 20 },
+        status: 200,
+      });
+
+      expect(response.body).toEqual(PUBLIC_PAGE);
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(identity.lookupStatusMessages.mock.calls).toEqual([[[CAMILLE.id, INES.userId]]]);
+      expect(application.organization.queryListMembers.mock.invocationCallOrder[0]).toBeLessThan(
+        identity.lookupStatusMessages.mock.invocationCallOrder[0] ?? 0,
+      );
+    });
+
+    it('leaves both members absent for an account identity-service omits', async () => {
+      application.organization.listMembers.mockResolvedValue({ ...PAGE });
+      identity.lookupStatusMessages.mockResolvedValue([CAMILLE_STATUS]);
+
+      const response = await runRouteCase(application, identity, {
+        name: 'omitted',
+        method: 'get',
+        path: '/v1/members',
+        url: '/v1/members',
+        status: 200,
+      });
+
+      expect(response.body).toEqual({
+        ...PAGE,
+        items: [withStatus(CAMILLE_MEMBER, CAMILLE_STATUS), INES],
+      });
+      const [, ines] = (response.body as { items: Record<string, unknown>[] }).items;
+      expect(ines).not.toHaveProperty('statusMessage');
+      expect(ines).not.toHaveProperty('statusMessageVersion');
+    });
+
+    it('leaves both members absent from a member whose account identity-service omits', async () => {
+      application.organization.getMember.mockResolvedValue({ ...INES });
+      identity.lookupStatusMessages.mockResolvedValue([]);
+
+      const response = await runRouteCase(application, identity, {
+        name: 'omitted member',
+        method: 'get',
+        path: '/v1/members/{memberId}',
+        url: MEMBER_URL,
+        status: 200,
+      });
+
+      expect(response.body).toEqual(INES);
+      expect(response.headers.etag).toBe('"2"');
+    });
+
+    it('copies a result whose account identity-service writes in another case, and nothing for an account outside the page', async () => {
+      application.organization.listMembers.mockResolvedValue({ ...PAGE });
+      identity.lookupStatusMessages.mockResolvedValue([
+        { ...CAMILLE_STATUS, userId: CAMILLE.id.toUpperCase() },
+        { ...CAMILLE_STATUS, userId: '019a5f3c-0000-7000-8000-000000000099' },
+      ]);
+
+      const response = await runRouteCase(application, identity, {
+        name: 'case',
+        method: 'get',
+        path: '/v1/members',
+        url: '/v1/members',
+        status: 200,
+      });
+
+      expect(response.body).toEqual({
+        ...PAGE,
+        items: [withStatus(CAMILLE_MEMBER, CAMILLE_STATUS), INES],
+      });
+    });
+
+    it.each([
+      ['GET', 'get', {}],
+      ['QUERY', 'query', { body: {} }],
+    ] as const)(
+      'answers an empty %s page without calling identity-service',
+      async (_label, method, extra) => {
+        const empty = { ...PAGE, items: [], total: 0 };
+        application.organization.listMembers.mockResolvedValue(empty);
+        application.organization.queryListMembers.mockResolvedValue(empty);
+
+        const response = await runRouteCase(application, identity, {
+          name: 'empty',
+          method,
+          path: '/v1/members',
+          url: '/v1/members?search=nobody',
+          ...extra,
+          status: 200,
+        });
+
+        expect(response.body).toEqual(empty);
+        expect(identity.lookupStatusMessages).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['400 request.invalid', identityProblem(400, 'request.invalid'), 'upstream.failed'],
+      [
+        '403 auth.organization-required',
+        identityProblem(403, 'auth.organization-required'),
+        'upstream.unauthorized',
+      ],
+      ['404 http.not-found', identityProblem(404, 'http.not-found'), 'upstream.failed'],
+      ['503 upstream.unavailable', identityUnavailable('unavailable'), 'upstream.unavailable'],
+    ])(
+      'answers %s of the lookup as 503 %s naming identity-service, never relayed',
+      async (_label, failure, code) => {
+        application.organization.queryListMembers.mockResolvedValue({ ...PAGE });
+        identity.lookupStatusMessages.mockRejectedValue(failure);
+
+        const response = await runRouteCase(application, identity, {
+          name: 'failure',
+          method: 'query',
+          path: '/v1/members',
+          url: '/v1/members',
+          body: {},
+          status: 503,
+          code,
+        });
+
+        expect(response.body).toMatchObject({ details: { service: 'identity-service' } });
+        expect(response.body).not.toHaveProperty('items');
+      },
+    );
+
+    it('answers 403 organization.role-forbidden to a guest without reading any status message', async () => {
+      application.organization.listMembers.mockRejectedValue(
+        organizationProblem(403, 'organization.role-forbidden'),
+      );
+
+      await runRouteCase(application, identity, {
+        name: 'guest',
+        method: 'get',
+        path: '/v1/members',
+        url: '/v1/members',
+        status: 403,
+        code: 'organization.role-forbidden',
+      });
+
+      expect(identity.lookupStatusMessages).not.toHaveBeenCalled();
+    });
+
+    it('reads the status message of a member for a members:read token, in the context of the token', async () => {
+      let lookupContext: OrganizationContext | undefined;
+      application.organization.getMember.mockResolvedValue({ ...CAMILLE_MEMBER });
+      identity.lookupStatusMessages.mockImplementation((userIds: readonly string[]) => {
+        lookupContext = getOrganizationContext();
+        return lookUpKnownAccounts(userIds);
+      });
+
+      const response = await runRouteCase(application, identity, {
+        name: 'token member',
+        method: 'get',
+        path: '/v1/members/{memberId}',
+        url: `/v1/members/${CAMILLE_MEMBER.id}`,
+        credential: 'members-token',
+        status: 200,
+      });
+
+      expect(response.body).toEqual(withStatus(CAMILLE_MEMBER, CAMILLE_STATUS));
+      expect(identity.lookupStatusMessages.mock.calls).toEqual([[[CAMILLE.id]]]);
+      expect(lookupContext).toEqual({
+        organizationId: ATELIER_NORD_ID,
+        actor: { type: 'user', id: CAMILLE.id },
+        role: 'owner',
+        scopes: ['members:read'],
+      });
+    });
+
+    it('keeps the membership ETag when the status message changes, and answers every read in full', async () => {
+      application.organization.getMember.mockResolvedValue({ ...INES });
+      const changed: LookedUpStatusMessage = {
+        userId: INES.userId,
+        statusMessage: {
+          icon: 'headphones',
+          text: 'Concentration',
+          clearAfter: 'never',
+          clearsAt: null,
+        },
+        version: 1,
+      };
+      identity.lookupStatusMessages
+        .mockResolvedValueOnce([INES_STATUS])
+        .mockResolvedValueOnce([changed]);
+      const read = {
+        name: 'member',
+        method: 'get',
+        path: '/v1/members/{memberId}',
+        url: MEMBER_URL,
+        status: 200,
+      } as const;
+
+      const before = await runRouteCase(application, identity, read);
+      const after = await runRouteCase(application, identity, {
+        ...read,
+        headers: { 'If-None-Match': String(before.headers.etag) },
+      });
+
+      expect(before.headers.etag).toBe('"2"');
+      expect(after.headers.etag).toBe('"2"');
+      expect(after.headers['cache-control']).toBe('private, no-store');
+      expect(after.body).toEqual(withStatus(INES, changed));
+    });
+
+    it.each([
+      ['GET /v1/members', '/v1/members', '/v1/members'],
+      ['GET /v1/members/{memberId}', '/v1/members/{memberId}', MEMBER_URL],
+    ])('answers %s in full to a conditional read', async (_label, path, url) => {
+      application.organization.listMembers.mockResolvedValue({ ...PAGE });
+      application.organization.getMember.mockResolvedValue({ ...INES });
+
+      const first = await expectFullConditionalReads((headers) =>
+        runRouteCase(application, identity, {
+          name: 'conditional',
+          method: 'get',
+          path,
+          url,
+          headers,
+          status: 200,
+        }),
+      );
+
+      expect(first.headers['cache-control']).toBe('private, no-store');
+    });
+
+    it('answers a role change without the status message and without reading it', async () => {
+      application.organization.changeMemberRole.mockResolvedValue({
+        ...INES,
+        role: 'member',
+        version: 3,
+      });
+
+      const response = await runRouteCase(application, identity, {
+        name: 'patch',
+        method: 'patch',
+        path: '/v1/members/{memberId}',
+        url: MEMBER_URL,
+        body: { role: 'member' },
+        status: 200,
+      });
+
+      expect(response.body).not.toHaveProperty('statusMessage');
+      expect(response.body).not.toHaveProperty('statusMessageVersion');
+      expect(identity.lookupStatusMessages).not.toHaveBeenCalled();
+    });
+  });
+
   it.each(CASES.map((routeCase: RouteCase) => [routeCase.name, routeCase] as const))(
     '%s',
     async (_name, routeCase) => {
@@ -686,11 +1080,16 @@ describe('routes of /v1/members', () => {
   );
 
   describe('credentials', () => {
-    it('reads the members in the organization of the token, as its user, with its scopes', async () => {
+    it('reads the members and their status messages in the organization of the token, as its user, with its scopes', async () => {
       let context: OrganizationContext | undefined;
+      let lookupContext: OrganizationContext | undefined;
       application.organization.listMembers.mockImplementation(() => {
         context = getOrganizationContext();
         return Promise.resolve({ ...PAGE });
+      });
+      identity.lookupStatusMessages.mockImplementation((userIds: readonly string[]) => {
+        lookupContext = getOrganizationContext();
+        return lookUpKnownAccounts(userIds);
       });
 
       const response: request.Response = await runRouteCase(application, identity, {
@@ -702,13 +1101,14 @@ describe('routes of /v1/members', () => {
         status: 200,
       });
 
-      expect(response.body).toEqual(PAGE);
+      expect(response.body).toEqual(PUBLIC_PAGE);
       expect(context).toEqual({
         organizationId: ATELIER_NORD_ID,
         actor: { type: 'user', id: CAMILLE.id },
         role: 'owner',
         scopes: ['members:read'],
       });
+      expect(lookupContext).toEqual(context);
       expect(identity.introspectApiToken).toHaveBeenCalledWith(MEMBERS_TOKEN);
       expect(identity.introspect).not.toHaveBeenCalled();
       expect(application.counter.consume).toHaveBeenCalledWith(

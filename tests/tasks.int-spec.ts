@@ -327,12 +327,47 @@ describe('the task core routes against task-service over HTTP', () => {
     });
   });
 
-  it('forwards the member QUERY to organization-service', async () => {
+  it('forwards the member QUERY to organization-service, then looks up the status messages of its accounts at identity-service', async () => {
     const received: unknown[] = [];
+    const lookups: unknown[] = [];
     const organizationVerifier = await InternalTokenVerifier.create({
       audience: 'organization-service',
       trustedIssuers: { [GATEWAY_ISSUER]: [keys.publicJwk] },
     });
+    const identityVerifier = await InternalTokenVerifier.create({
+      audience: 'identity-service',
+      trustedIssuers: { [GATEWAY_ISSUER]: [keys.publicJwk] },
+    });
+    const page = responseExample('get', '/v1/members', 200) as {
+      readonly items: readonly { readonly userId: string }[];
+    };
+    network.use(
+      http.post(`${IDENTITY_URL}/internal/v1/status-messages/lookup`, async ({ request: call }) => {
+        lookups.push({
+          body: (await call.json()) as unknown,
+          principal: await identityVerifier.verify(
+            (call.headers.get('Authorization') ?? '').replace(/^Bearer /u, ''),
+          ),
+        });
+        return HttpResponse.json(
+          {
+            items: [
+              {
+                userId: page.items[0]?.userId,
+                statusMessage: {
+                  icon: 'users',
+                  text: 'En réunion',
+                  clearAfter: '1-hour',
+                  clearsAt: '2026-11-24T10:00:00Z',
+                },
+                version: 4,
+              },
+            ],
+          },
+          { headers: { 'Cache-Control': 'no-store' } },
+        );
+      }),
+    );
     network.use(
       new HttpHandler(
         'QUERY',
@@ -357,6 +392,23 @@ describe('the task core routes against task-service over HTTP', () => {
       body: { limit: 50 },
       principal: { organizationId: ATELIER_NORD_ID },
     });
+    expect(lookups).toEqual([
+      {
+        body: { userIds: page.items.map((member) => member.userId) },
+        principal: expect.objectContaining({
+          issuer: GATEWAY_ISSUER,
+          actor: { type: 'user', id: CAMILLE.id },
+          organizationId: ATELIER_NORD_ID,
+        }) as unknown,
+      },
+    ]);
+    expect(response.headers['cache-control']).toBe('private, no-store');
+    const items = (response.body as { items: Record<string, unknown>[] }).items;
+    expect(items[0]).toMatchObject({
+      statusMessageVersion: 4,
+      statusMessage: { text: 'En réunion' },
+    });
+    expect(items[1]).not.toHaveProperty('statusMessage');
   });
 
   it('downloads CSV from a QUERY NDJSON stream', async () => {
