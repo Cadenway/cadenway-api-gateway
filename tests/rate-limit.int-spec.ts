@@ -100,6 +100,7 @@ describe('rate limit on Redis', () => {
       total: 1,
       counts: { owner: 1, admin: 0, member: 0, guest: 0 },
     });
+    identity.lookupStatusMessages.mockResolvedValue([]);
     Object.assign(app.get(IdentityServiceClient), identity);
     Object.assign(app.get(OrganizationServiceClient), organization);
     await app.listen(0, '127.0.0.1');

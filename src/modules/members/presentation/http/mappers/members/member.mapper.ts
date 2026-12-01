@@ -5,6 +5,7 @@ import type {
 
 import type { Member } from '../../../../application/models/members/member.model.js';
 import type { MemberPage } from '../../../../application/models/members/member-page.model.js';
+import type { StatusMessage } from '../../../../application/models/status-messages/status-message.model.js';
 
 /**
  * Function toMember
@@ -13,7 +14,9 @@ import type { MemberPage } from '../../../../application/models/members/member-p
  * Maps a member to `Member` of `openapi/public/members.yaml`, member by member, so that a member
  * organization-service adds later never reaches the applications before the public contract
  * declares it. `twoStepVerificationEnabled` is passed on as organization-service sends it: present
- * for the owner and the admins, absent for anyone else.
+ * for the owner and the admins, absent for anyone else. `statusMessage` and `statusMessageVersion`
+ * are passed on together, rebuilt member by member, when the read found the account at
+ * identity-service; both are absent otherwise, and from a role change.
  *
  * @param {Member} member - The member.
  * @returns {PublicMember} The public member.
@@ -30,6 +33,38 @@ export function toMember(member: Member): PublicMember {
     ...(member.twoStepVerificationEnabled === undefined
       ? {}
       : { twoStepVerificationEnabled: member.twoStepVerificationEnabled }),
+    ...toStatusMessageMembers(member),
+  };
+}
+
+/**
+ * Function toStatusMessageMembers
+ *
+ * @description
+ * The `statusMessage` and `statusMessageVersion` of a public member: both when the member carries
+ * both, none otherwise, as the contract requires them present together.
+ *
+ * @param {Member} member - The member.
+ * @returns {Pick<PublicMember, 'statusMessage' | 'statusMessageVersion'>} The two members, or none.
+ */
+function toStatusMessageMembers(
+  member: Member,
+): Pick<PublicMember, 'statusMessage' | 'statusMessageVersion'> {
+  const message: StatusMessage | null | undefined = member.statusMessage;
+  if (message === undefined || member.statusMessageVersion === undefined) {
+    return {};
+  }
+  return {
+    statusMessage:
+      message === null
+        ? null
+        : {
+            icon: message.icon,
+            text: message.text,
+            clearAfter: message.clearAfter,
+            clearsAt: message.clearsAt,
+          },
+    statusMessageVersion: member.statusMessageVersion,
   };
 }
 

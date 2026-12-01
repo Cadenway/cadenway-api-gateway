@@ -60,6 +60,8 @@ import type {
   SignUpVerification,
   StartAvatarUpload,
   StatusMessageInput,
+  StatusMessageLookup,
+  StatusMessageLookupResultItemsItem,
   TwoStepChange,
   TwoStepVerification,
   User,
@@ -92,6 +94,7 @@ import {
   IssueRealtimeTicketInternalResponse,
   ListApiTokensInternalResponse,
   ListUserSessionsInternalResponse,
+  LookupStatusMessagesInternalResponse,
   ReauthenticateInternalResponse,
   RegenerateBackupCodesInternalResponse,
   RequestEmailChangeInternalResponse,
@@ -385,12 +388,13 @@ function signInOf(
  *   actor `anonymous` for the sign-up, sign-in (its two-step challenge included) and password
  *   reset flows, `system` for the two
  *   introspections, and the user of the current organization context for every other call (with
- *   the organization of that context, which the personal API token routes and the authentication
- *   policy require).
+ *   the organization of that context, which the personal API token routes, the authentication
+ *   policy and the status message lookup require).
  * - The internal HTTP client gives each call the time left to the request (2 seconds at most), one
- *   retry after a connection error or a `503` for an idempotent call (both introspections are
- *   declared idempotent by their contract, as `GET`, `PUT` and `DELETE` are, but the password
- *   change and avatar mutations; the flows and the other `POST` and `PATCH` calls are not retried),
+ *   retry after a connection error or a `503` for an idempotent call (both introspections and the
+ *   status message lookup, which only read, are declared idempotent, as `GET`, `PUT` and `DELETE`
+ *   are, but the password change and avatar mutations; the flows and the other `POST` and `PATCH`
+ *   calls are not retried),
  *   and the circuit breaker of identity-service. It throws its problems: a relayed client error, or
  *   `503 upstream.*`.
  * - Passwords, reset tokens, codes, backup codes, challenge and trusted device tokens and WebAuthn
@@ -1026,6 +1030,39 @@ export class IdentityServiceClient {
       throw outsideContract(IDENTITY_SERVICE, operation, 'no strong status message ETag');
     }
     return { etag };
+  }
+
+  /**
+   * Method lookupStatusMessages
+   *
+   * @description
+   * `POST /internal/v1/status-messages/lookup` as the user of the current organization context,
+   * with its organization, which the route requires. The call only reads, so the internal HTTP
+   * client retries it once on a connection error or a `503`, as any read.
+   *
+   * identity-service does not check the accounts against the memberships: the caller passes only
+   * the `userId` of the members organization-service has just answered for the same context
+   * (trust boundary of the internal contract). The accounts are sent as given; an unknown or
+   * deleted account is omitted from the answer, whose order is unspecified.
+   *
+   * @param {readonly string[]} userIds - Accounts of the members of one organization-service
+   * answer, 100 at most.
+   * @returns {Promise<readonly StatusMessageLookupResultItemsItem[]>} The current message, `null`
+   * when there is none or it expired, and its version, for each account identity-service knows.
+   * @throws {ProblemException} The client error of identity-service with `details.service`, or
+   * `503 upstream.*` when identity-service cannot answer or answers outside its contract.
+   */
+  public async lookupStatusMessages(
+    userIds: readonly string[],
+  ): Promise<readonly StatusMessageLookupResultItemsItem[]> {
+    const operation = 'lookupStatusMessagesInternal';
+    const body: StatusMessageLookup = { userIds: [...userIds] };
+    const options: InternalRequestInit = { idempotent: true };
+    const response = await answered(
+      operation,
+      this.routes.lookupStatusMessagesInternal(body, options),
+    );
+    return expectBody(operation, response, 200, LookupStatusMessagesInternalResponse).items;
   }
 
   /**
