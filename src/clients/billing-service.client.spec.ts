@@ -13,6 +13,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ATELIER_NORD_ID, CAMILLE } from '../../tests/support/fake-identity.js';
 import { GATEWAY_ISSUER, generateSigningKeys } from '../../tests/support/test-environment.js';
+import { RetryableProblemException } from '../problems/upstream-answer.js';
 import { BILLING_SERVICE, BillingServiceClient } from './billing-service.client.js';
 
 const context: OrganizationContext = {
@@ -191,6 +192,203 @@ describe('BillingServiceClient', () => {
       runWithOrganizationContext(context, () => client.getSubscription()),
     ).rejects.toMatchObject({
       problem: { status: 503, code: 'billing.unavailable' },
+    });
+  });
+
+  describe('subscription details and changes', () => {
+    const seatChange = {
+      version: 8,
+      seats: { used: 18, limit: 27, quantity: 27 },
+      scheduledSeatChange: null,
+    };
+    const unavailable = (): Response =>
+      Response.json(
+        { type: 'about:blank', title: 'Unavailable', status: 503, code: 'billing.unavailable' },
+        { status: 503, headers: { ...headers, 'Content-Type': 'application/problem+json' } },
+      );
+
+    it('sends a seat change once with If-Match and the key and returns the version ETag', async () => {
+      answer = Response.json(seatChange, { headers: { ...headers, ETag: '"8"' } });
+      await expect(
+        runWithOrganizationContext(context, () =>
+          client.updateSeats({ quantity: 27 }, { ifMatch: '"7"', idempotencyKey: 'seats-1' }),
+        ),
+      ).resolves.toEqual({ body: seatChange, etag: '"8"' });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.url).toBe(
+        'http://billing-service.test/internal/v1/billing/subscription/seats',
+      );
+      expect(calls[0]?.init?.method).toBe('PUT');
+      expect(calls[0]?.init?.body).toBe('{"quantity":27}');
+      const sent = new Headers(calls[0]?.init?.headers);
+      expect(sent.get('If-Match')).toBe('"7"');
+      expect(sent.get('Idempotency-Key')).toBe('seats-1');
+      const principal = await verifier.verify(
+        (sent.get('Authorization') ?? '').replace(/^Bearer /u, ''),
+      );
+      expect(principal).toMatchObject({ actor: context.actor, organizationId: ATELIER_NORD_ID });
+    });
+
+    it.each([
+      ['without an ETag', {}],
+      ['with an ETag that is not the body version', { ETag: '"9"' }],
+      ['with a weak ETag', { ETag: 'W/"8"' }],
+    ])('rejects a seat change answered %s', async (_case, extra) => {
+      answer = Response.json(seatChange, { headers: { ...headers, ...extra } });
+      await expect(
+        runWithOrganizationContext(context, () =>
+          client.updateSeats({ quantity: 27 }, { ifMatch: '"7"', idempotencyKey: 'seats-1' }),
+        ),
+      ).rejects.toMatchObject({ problem: { status: 503, code: 'upstream.failed' } });
+    });
+
+    it('never retries a subscription write, even a DELETE', async () => {
+      const write = { ifMatch: '"7"', idempotencyKey: 'cancel-1' };
+      const writes: readonly (() => Promise<unknown>)[] = [
+        () => client.cancelSeatChange(write),
+        () => client.cancelPlanChange(write),
+        () => client.schedulePlanChange({ plan: 'free' }, write),
+        () => client.openPortal({}),
+        () => client.submitSalesRequest({}, 'sales-1'),
+      ];
+      for (const send of writes) {
+        calls = [];
+        answer = unavailable();
+        await expect(runWithOrganizationContext(context, send)).rejects.toMatchObject({
+          problem: { status: 503, code: 'billing.unavailable' },
+        });
+        expect(calls).toHaveLength(1);
+      }
+    });
+
+    it('retries a failed details read once', async () => {
+      answer = unavailable();
+      await expect(
+        runWithOrganizationContext(context, () => client.getSubscriptionDetails()),
+      ).rejects.toMatchObject({ problem: { status: 503, code: 'billing.unavailable' } });
+      expect(calls).toHaveLength(2);
+    });
+
+    it('reads the 204 cancellation ETag', async () => {
+      answer = new Response(null, { status: 204, headers: { ...headers, ETag: '"10"' } });
+      await expect(
+        runWithOrganizationContext(context, () =>
+          client.cancelPlanChange({ ifMatch: '"9"', idempotencyKey: 'keep-team' }),
+        ),
+      ).resolves.toEqual({ etag: '"10"' });
+      expect(calls[0]?.init?.method).toBe('DELETE');
+      expect(calls[0]?.url).toBe(
+        'http://billing-service.test/internal/v1/billing/subscription/scheduled-plan-change',
+      );
+    });
+
+    it('relays a version mismatch with its details', async () => {
+      answer = Response.json(
+        {
+          type: 'about:blank',
+          title: 'Mismatch',
+          status: 412,
+          code: 'request.version-mismatch',
+          details: { version: 9 },
+        },
+        { status: 412, headers: { ...headers, 'Content-Type': 'application/problem+json' } },
+      );
+      await expect(
+        runWithOrganizationContext(context, () =>
+          client.cancelSeatChange({ ifMatch: '"7"', idempotencyKey: 'k' }),
+        ),
+      ).rejects.toMatchObject({
+        problem: { status: 412, code: 'request.version-mismatch', details: { version: 9 } },
+      });
+    });
+
+    it('turns a route the serving release lacks into a retryable 503', async () => {
+      answer = Response.json(
+        { type: 'about:blank', title: 'Not Found', status: 404, code: 'http.not-found' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+      const failure = await runWithOrganizationContext(context, () =>
+        client.openPortal({ flow: 'overview' }),
+      ).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(RetryableProblemException);
+      expect(failure).toMatchObject({
+        retryAfterSeconds: 10,
+        problem: {
+          status: 503,
+          code: 'upstream.unavailable',
+          details: { service: BILLING_SERVICE },
+        },
+      });
+    });
+  });
+
+  describe('plans and sales requests', () => {
+    const catalog = {
+      plans: [
+        {
+          plan: 'team',
+          availability: 'self-service',
+          limits: {
+            seatLimit: null,
+            storageByteLimit: 100_000_000_000,
+            apiCallsPerMonth: 100_000,
+            automationRunsPerMonth: 10_000,
+            auditLogRetentionDays: 365,
+          },
+          features: ['on-demand-seats'],
+          prices: [
+            {
+              interval: 'year',
+              unitAmountMinorUnits: 6000,
+              monthlyUnitAmountMinorUnits: 500,
+              currency: 'EUR',
+              taxBehavior: 'exclusive',
+            },
+          ],
+          defaultCheckoutInterval: 'year',
+        },
+      ],
+    };
+
+    it('reads the catalog under its browser-only cache policy', async () => {
+      answer = Response.json(catalog, { headers: { 'Cache-Control': 'private, max-age=300' } });
+      await expect(runWithOrganizationContext(context, () => client.listPlans())).resolves.toEqual(
+        catalog,
+      );
+      expect(calls[0]?.url).toBe('http://billing-service.test/internal/v1/billing/plans');
+    });
+
+    it('rejects a catalog answered with another cache policy', async () => {
+      answer = Response.json(catalog, { headers });
+      await expect(
+        runWithOrganizationContext(context, () => client.listPlans()),
+      ).rejects.toMatchObject({ problem: { status: 503, code: 'upstream.failed' } });
+    });
+
+    it('records a sales request with its key and expects 202', async () => {
+      const receipt = {
+        id: '019a7005-6f7a-7b8c-9d0e-1f2a3b4c5d60',
+        submittedAt: '2026-11-24T10:15:00Z',
+      };
+      answer = Response.json(receipt, { status: 202, headers });
+      await expect(
+        runWithOrganizationContext(context, () =>
+          client.submitSalesRequest({ plan: 'enterprise' }, 'sales-1'),
+        ),
+      ).resolves.toEqual(receipt);
+      expect(new Headers(calls[0]?.init?.headers).get('Idempotency-Key')).toBe('sales-1');
+      answer = Response.json(receipt, { headers });
+      await expect(
+        runWithOrganizationContext(context, () => client.submitSalesRequest({}, 'sales-2')),
+      ).rejects.toMatchObject({ problem: { status: 503, code: 'upstream.failed' } });
+    });
+
+    it('forwards the chosen Checkout interval', async () => {
+      answer = Response.json({ url: 'https://checkout.stripe.com/session/test' }, { headers });
+      await runWithOrganizationContext(context, () =>
+        client.startCheckout({ plan: 'team', interval: 'month' }, 'checkout-key'),
+      );
+      expect(calls[0]?.init?.body).toBe('{"plan":"team","interval":"month"}');
     });
   });
 

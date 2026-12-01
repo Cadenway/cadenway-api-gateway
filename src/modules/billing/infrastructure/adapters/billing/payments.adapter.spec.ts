@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ATELIER_NORD_ID, CAMILLE } from '../../../../../../tests/support/fake-identity.js';
 import type { OrganizationServiceClient } from '../../../../../clients/organization-service.client.js';
+import { routeNotServed } from '../../../../../problems/upstream-answer.js';
 import { createPaymentsAdapter } from './payments.adapter.js';
 
 const context: OrganizationContext = {
@@ -29,11 +30,21 @@ function fixture(role: 'owner' | 'member' = 'owner', id = ATELIER_NORD_ID) {
   });
   const startCheckout = vi.fn().mockResolvedValue({ url: 'https://checkout.example.test/session' });
   const listInvoices = vi.fn().mockResolvedValue({ items: [], nextCursor: null });
+  const openPortal = vi.fn().mockResolvedValue({ url: 'https://billing.stripe.com/p/session/x' });
+  const submitSalesRequest = vi.fn().mockResolvedValue({
+    id: '019a7005-6f7a-7b8c-9d0e-1f2a3b4c5d60',
+    submittedAt: '2026-11-24T10:15:00Z',
+  });
   return {
     getOrganization,
     startCheckout,
     listInvoices,
-    adapter: createPaymentsAdapter({ getOrganization }, { startCheckout, listInvoices }),
+    openPortal,
+    submitSalesRequest,
+    adapter: createPaymentsAdapter(
+      { getOrganization },
+      { startCheckout, listInvoices, openPortal, submitSalesRequest },
+    ),
   };
 }
 
@@ -64,6 +75,50 @@ describe('payment authority adapter', () => {
       expect(f.startCheckout).not.toHaveBeenCalled();
     },
   );
+
+  it('rechecks ownership before each portal session and sales request', async () => {
+    const f = fixture();
+    await runWithOrganizationContext(context, async () => {
+      await f.adapter.openPortal({ flow: 'payment-method-update' });
+      await f.adapter.submitSalesRequest({ plan: 'enterprise' }, 'sales-key');
+      await f.adapter.submitSalesRequest({ plan: 'enterprise' }, 'sales-key');
+    });
+    expect(f.getOrganization).toHaveBeenCalledTimes(3);
+    expect(f.openPortal).toHaveBeenCalledWith({ flow: 'payment-method-update' });
+    expect(f.submitSalesRequest).toHaveBeenNthCalledWith(2, { plan: 'enterprise' }, 'sales-key');
+  });
+
+  it('refuses a member before opening a portal session', async () => {
+    const f = fixture('member');
+    await expect(
+      runWithOrganizationContext(context, () => f.adapter.openPortal({})),
+    ).rejects.toMatchObject({ problem: { status: 403, code: 'organization.role-forbidden' } });
+    expect(f.openPortal).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [409, 'billing.price-unavailable'],
+    [409, 'billing.customer-missing'],
+    [409, 'billing.contact-email-required'],
+    [422, 'idempotency.key-reused'],
+  ] as const)('relays the declared Billing problem %s %s', async (status, code) => {
+    const f = fixture();
+    f.startCheckout.mockRejectedValue(new ProblemException({ status, code }));
+    await expect(
+      runWithOrganizationContext(context, () =>
+        f.adapter.startCheckout({ plan: 'team', interval: 'year' }, 'key'),
+      ),
+    ).rejects.toMatchObject({ problem: { status, code } });
+  });
+
+  it('keeps the retry delay of a Billing route not served yet', async () => {
+    const f = fixture();
+    const notServed = routeNotServed('billing-service', 'openBillingPortalInternal', 10, null);
+    f.openPortal.mockRejectedValue(notServed);
+    await expect(runWithOrganizationContext(context, () => f.adapter.openPortal({}))).rejects.toBe(
+      notServed,
+    );
+  });
 
   it('translates Billing conflicts without disclosing upstream details', async () => {
     const f = fixture();

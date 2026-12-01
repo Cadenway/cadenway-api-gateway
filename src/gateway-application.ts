@@ -126,7 +126,10 @@ const RECEIVED_OWNERSHIP_TRANSFERS_PATH =
   /^\/v1\/me\/ownership-transfers(?:\/[^/]+\/(?:accept|decline))?\/?$/iu;
 const ONBOARDING_PATH = /^\/v1\/me\/onboarding(?:\/(?:checklist|finish))?\/?$/iu;
 const SEARCH_PATH = /^\/v1\/search\/?$/iu;
-const BILLING_PRIVATE_PATH = /^\/v1\/billing\/(?:subscription|checkout|invoices)\/?$/iu;
+// Every billing route but the Stripe webhook: errors stay private even where a success is cacheable
+// (the plan catalog sets its own `private, max-age=300`).
+const BILLING_PRIVATE_PATH =
+  /^\/v1\/billing\/(?:subscription(?:\/(?:details|seats|scheduled-seat-change|scheduled-plan-change))?|checkout|invoices|portal|plans|sales-requests)\/?$/iu;
 const FEDERATED_AUTH_PATH =
   /^\/v1\/auth\/sign-in\/federated\/(?:start|finish|saml\/callback|providers\/[^/]+\/callback)\/?$/iu;
 const SAML_CALLBACK_PATH = /^\/v1\/auth\/sign-in\/federated\/saml\/callback\/?$/iu;

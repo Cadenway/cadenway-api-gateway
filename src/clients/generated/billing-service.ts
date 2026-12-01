@@ -50,7 +50,7 @@ export interface BillingSeats {
      */
   used: number;
   /**
-     * Number of seats included in the current plan. The Free plan includes five.
+     * Number of seats included in the current plan. The Free plan includes ten.
      * @minimum 1
      * @maximum 9007199254740991
      */
@@ -65,7 +65,7 @@ export interface BillingStorage {
      */
   attachmentBytesUsed: number;
   /**
-     * Current storage quota in bytes. The Free plan includes 2,000,000,000 bytes.
+     * Current storage quota in bytes. The Free plan includes 5,000,000,000 bytes.
      * @minimum 1
      * @maximum 9007199254740991
      */
@@ -110,6 +110,553 @@ export interface Problem {
 }
 
 /**
+ * Stripe status of the paid subscription: `active`, `trialing`, `past-due` (a payment
+ * failed and Stripe retries it), `unpaid`, `paused` or `incomplete` (the first payment is
+ * pending). `none` when the organization has no paid subscription, on the Free plan.
+ * Consumers must handle later values.
+ */
+export type BillingSubscriptionStatus = string;
+
+export interface BillingSeatAllocation {
+  /**
+     * Active owners, administrators and members occupying a seat, from Billing's usage measurement.
+     * @minimum 0
+     * @maximum 9007199254740991
+     */
+  used: number;
+  /**
+     * Seat limit of the committed entitlement. On Free it is the plan's fixed allowance. On
+     * Team it equals the billed `quantity` of the current period: there is no Free floor
+     * under a paid quantity, and a scheduled decrease lowers it only at the renewal. On
+     * Enterprise it is set by contract. Seats available are `limit` minus `used`, at least
+     * zero.
+     * @minimum 1
+     * @maximum 9007199254740991
+     */
+  limit: number;
+  /**
+     * Seats billed for the current period, the Stripe subscription quantity. `null` without
+     * a paid self-service subscription. On Team the billed quantity is never below one nor
+     * below the seats in use when Billing accepted it: Checkout buys the active seats (at
+     * least one), `updateBillingSeats` refuses a lower quantity, a decrease applies at the
+     * renewal as the greater of the requested quantity and the active seats then, and
+     * Billing raises the quantity, prorated from the start of the period, whenever
+     * Organization admitted more members before applying the current limit. A
+     * quantity set outside self-service can exceed the 10,000 seats `updateBillingSeats`
+     * accepts.
+     * @minimum 1
+     * @maximum 9007199254740991
+     * @nullable
+     */
+  quantity: number | null;
+}
+
+/**
+ * Recurrence of a price: `month` or `year`. Consumers must handle later intervals.
+ */
+export type BillingInterval = string;
+
+/**
+ * A recurring price per seat, read from the active Stripe Price Billing configured.
+ */
+export interface BillingPrice {
+  interval: BillingInterval;
+  /**
+     * Amount charged per seat for one interval, in the currency's smallest unit.
+     * @minimum 0
+     * @maximum 9007199254740991
+     */
+  unitAmountMinorUnits: number;
+  /**
+     * Amount per seat and per month, in the currency's smallest unit, for display ("par
+     * siège et par mois"). Equal to `unitAmountMinorUnits` for a monthly price; for a yearly
+     * price, `unitAmountMinorUnits` divided by twelve and rounded half up to a whole unit.
+     * @minimum 0
+     * @maximum 9007199254740991
+     */
+  monthlyUnitAmountMinorUnits: number;
+  /**
+     * ISO 4217 currency code.
+     * @pattern ^[A-Z]{3}$
+     */
+  currency: string;
+  /**
+     * Whether the amounts include taxes: `exclusive` (taxes are added on the invoice),
+     * `inclusive`, or `unspecified` when the Stripe Price does not say. Consumers must handle
+     * later values.
+     */
+  taxBehavior: string;
+}
+
+/**
+ * The current billing period of the paid subscription; `end` is the renewal.
+ */
+export interface BillingPeriod {
+  start: string;
+  end: string;
+}
+
+/**
+ * A seat decrease Billing has scheduled for the renewal ("retirés au prochain
+ * renouvellement"). Until `effectiveAt` the organization keeps its billed quantity and seat
+ * limit; nothing is refunded or credited.
+ */
+export interface BillingScheduledSeatChange {
+  /**
+     * The quantity the owner asked for.
+     * @minimum 1
+     * @maximum 10000
+     */
+  requestedQuantity: number;
+  /**
+     * The quantity that will apply at the renewal as Billing knows it now: the greater of
+     * `requestedQuantity` and the current seats in use. It follows the seats in use up and
+     * down, never below `requestedQuantity`, and the renewal uses the active seats at that
+     * moment, not an earlier value. The web application shows it when it differs from
+     * `requestedQuantity`.
+     * @minimum 1
+     * @maximum 9007199254740991
+     */
+  quantity: number;
+  /** The renewal, the end of the current billing period. */
+  effectiveAt: string;
+}
+
+/**
+ * A plan change Billing has scheduled for the end of the current billing period.
+ */
+export interface BillingScheduledPlanChange {
+  plan: BillingPlan;
+  /** When the change takes effect, the end of the current billing period. */
+  effectiveAt: string;
+}
+
+/**
+ * The next invoice Stripe will issue for the subscription ("Prochaine facture").
+ */
+export interface BillingUpcomingInvoice {
+  /**
+     * Expected total in the currency's smallest unit, including taxes, discounts and prorations.
+     * @minimum -9007199254740991
+     * @maximum 9007199254740991
+     */
+  totalMinorUnits: number;
+  /**
+     * ISO 4217 currency code.
+     * @pattern ^[A-Z]{3}$
+     */
+  currency: string;
+  /** When Stripe will issue the invoice. */
+  issuesAt: string;
+  /**
+     * `renewal` for the invoice of the next billing period, `seat-adjustment` for the
+     * prorated seats added during the period ("sièges ajoutés en cours d'année").
+     * Consumers must handle later values.
+     */
+  reason: string;
+}
+
+/**
+ * The default payment method of the Stripe customer, as a summary. Cadenway never sees nor
+ * stores card numbers: the owner changes the method in the Stripe Billing Portal.
+ */
+export interface BillingPaymentMethod {
+  /** `card`, `sepa-debit` or `other`. Consumers must handle later values. */
+  type: string;
+  /**
+     * Card network as Stripe names it (`visa`, `mastercard`, `amex`…); `null` for other methods.
+     * @maxLength 40
+     * @nullable
+     */
+  brand: string | null;
+  /**
+     * Last four digits of the card or account; `null` when Stripe gives none.
+     * @nullable
+     * @pattern ^[0-9]{4}$
+     */
+  last4: string | null;
+  /**
+     * @minimum 1
+     * @maximum 12
+     * @nullable
+     */
+  expiryMonth: number | null;
+  /**
+     * @minimum 2000
+     * @maximum 2200
+     * @nullable
+     */
+  expiryYear: number | null;
+}
+
+export interface BillingAddress {
+  /**
+     * @maxLength 200
+     * @nullable
+     */
+  line1: string | null;
+  /**
+     * @maxLength 200
+     * @nullable
+     */
+  line2: string | null;
+  /**
+     * @maxLength 20
+     * @nullable
+     */
+  postalCode: string | null;
+  /**
+     * @maxLength 200
+     * @nullable
+     */
+  city: string | null;
+  /**
+     * @maxLength 200
+     * @nullable
+     */
+  state: string | null;
+  /**
+     * ISO 3166-1 alpha-2 country code.
+     * @nullable
+     * @pattern ^[A-Z]{2}$
+     */
+  country: string | null;
+}
+
+export interface BillingTaxId {
+  /**
+     * Stripe tax ID type, for example `eu_vat`.
+     * @maxLength 40
+     */
+  type: string;
+  /**
+     * The tax ID as the owner entered it ("N° de TVA").
+     * @maxLength 100
+     */
+  value: string;
+}
+
+/**
+ * Billing details of the Stripe customer, edited in the Stripe Billing Portal.
+ */
+export interface BillingContact {
+  /**
+     * @maxLength 256
+     * @nullable
+     */
+  name: string | null;
+  /**
+     * Address invoices are sent to ("Envoi des factures").
+     * @maxLength 512
+     * @nullable
+     */
+  email: string | null;
+  /** Billing address ("Adresse de facturation"). */
+  address: BillingAddress | null;
+  /** @maxItems 10 */
+  taxIds: BillingTaxId[];
+}
+
+/**
+ * A part of the subscription details read from Stripe that Billing could not read in
+ * time; its member is `null`. Consumers must handle later values.
+ */
+export type BillingSubscriptionPart = string;
+
+export interface BillingSubscriptionDetails {
+  plan: BillingPlan;
+  status: BillingSubscriptionStatus;
+  /**
+     * Version of the subscription record, also returned as `ETag`. Zero for an organization
+     * that never had a paid subscription.
+     * @minimum 0
+     * @maximum 9007199254740991
+     */
+  version: number;
+  seats: BillingSeatAllocation;
+  /**
+     * Price per seat of the paid subscription ("Annuel" when `interval` is `year`);
+     * `null` without a paid subscription or when listed in `partial`.
+     */
+  price: BillingPrice | null;
+  /** Current billing period; `null` without a paid subscription or when listed in `partial`. */
+  billingPeriod: BillingPeriod | null;
+  /** The seat decrease scheduled for the renewal, `null` when none is. */
+  scheduledSeatChange: BillingScheduledSeatChange | null;
+  /** The plan change scheduled for the renewal, `null` when none is. */
+  scheduledPlanChange: BillingScheduledPlanChange | null;
+  /** Next invoice; `null` when Stripe has none to issue or when listed in `partial`. */
+  upcomingInvoice: BillingUpcomingInvoice | null;
+  /**
+     * Default payment method of the Stripe customer; `null` without a customer, without a
+     * default method or when listed in `partial`.
+     */
+  paymentMethod: BillingPaymentMethod | null;
+  /** Billing details; `null` without a Stripe customer or when listed in `partial`. */
+  billingContact: BillingContact | null;
+  /**
+     * Parts Billing could not read from Stripe in time; empty when the details are complete.
+     * @maxItems 10
+     */
+  partial: BillingSubscriptionPart[];
+}
+
+export interface BillingSeatQuantityRequest {
+  /**
+     * Seats to bill. Above the current billed quantity: an increase now. Below it: a
+     * decrease scheduled for the renewal, replacing any scheduled one. Equal to it: cancels
+     * a scheduled decrease. Never below the seats in use when Billing handles the request;
+     * at most 10,000 for self-service.
+     * @minimum 1
+     * @maximum 10000
+     */
+  quantity: number;
+}
+
+/**
+ * The seats after the change, committed by Billing.
+ */
+export interface BillingSeatChange {
+  /**
+     * Version of the subscription record after the change, also returned as `ETag`.
+     * @minimum 0
+     * @maximum 9007199254740991
+     */
+  version: number;
+  seats: BillingSeatAllocation;
+  /** The seat decrease now scheduled for the renewal, `null` when none is. */
+  scheduledSeatChange: BillingScheduledSeatChange | null;
+}
+
+/**
+ * Plan to move to at the end of the current billing period. The return to Free
+ * ("Rétrograder") is the self-service downgrade; an upgrade from Free goes through
+ * `startBillingCheckout` and the Enterprise plan through the sales team.
+ */
+export type BillingPlanChangeRequestPlan = typeof BillingPlanChangeRequestPlan[keyof typeof BillingPlanChangeRequestPlan];
+
+
+export const BillingPlanChangeRequestPlan = {
+  free: 'free',
+} as const;
+
+export interface BillingPlanChangeRequest {
+  /**
+     * Plan to move to at the end of the current billing period. The return to Free
+     * ("Rétrograder") is the self-service downgrade; an upgrade from Free goes through
+     * `startBillingCheckout` and the Enterprise plan through the sales team.
+     */
+  plan: BillingPlanChangeRequestPlan;
+}
+
+export interface BillingPlanChangeResult {
+  /**
+     * Version of the subscription record after the change, also returned as `ETag`.
+     * @minimum 0
+     * @maximum 9007199254740991
+     */
+  version: number;
+  /** The plan change now scheduled. */
+  scheduledPlanChange: BillingScheduledPlanChange | null;
+}
+
+/**
+ * `payment-method-update` opens the portal on the change of payment method ("Modifier
+ * le moyen de paiement"); `overview` opens its home page.
+ */
+export type BillingPortalRequestFlow = typeof BillingPortalRequestFlow[keyof typeof BillingPortalRequestFlow];
+
+
+export const BillingPortalRequestFlow = {
+  overview: 'overview',
+  'payment-method-update': 'payment-method-update',
+} as const;
+
+export interface BillingPortalRequest {
+  /**
+     * `payment-method-update` opens the portal on the change of payment method ("Modifier
+     * le moyen de paiement"); `overview` opens its home page.
+     */
+  flow?: BillingPortalRequestFlow;
+  /**
+     * Path of the web application the portal returns to, with an optional query, for
+     * example the localized Facturation page. Billing appends it to the web application
+     * origin of its configuration, so the portal never returns elsewhere. When absent,
+     * Billing uses the Facturation page of its configuration.
+     * @minLength 1
+     * @maxLength 512
+     * @pattern ^/(?!/)[A-Za-z0-9._~%/?=&-]*$
+     */
+  returnPath?: string;
+}
+
+export interface BillingPortalSession {
+  /**
+     * Short-lived URL of the Stripe Billing Portal session. Open it at once; request a new
+     * one rather than storing it.
+     * @maxLength 2048
+     * @pattern ^https:[/][/]
+     */
+  url: string;
+}
+
+/**
+ * How an organization gets the plan: `included` (the Free plan, without payment),
+ * `self-service` (hosted Checkout from Organisation › Facturation) or `contact-sales`
+ * ("Contacter l’équipe commerciale", the Enterprise plan, through
+ * `submitBillingSalesRequest`). Consumers must handle later values.
+ */
+export type BillingPlanAvailability = string;
+
+/**
+ * Published allowances of the plan. Where Organisation › Facturation and the Tarifs
+ * section of the public site differ, the catalog keeps the value more favorable to the
+ * organization. `null` means the plan publishes no number: Team seats are bought on demand
+ * (`unlimited-members`), Enterprise allowances are set by contract, and an unlimited
+ * allowance is named by a feature key (`unlimited-audit-log`). Billing enforces seats and
+ * storage through the entitlement it publishes; the other values are the published
+ * allowances of the plan card.
+ */
+export interface BillingPlanLimits {
+  /**
+     * Seats for active owners, administrators and members: ten on Free ("Jusqu’à 10
+     * membres").
+     * @minimum 1
+     * @maximum 9007199254740991
+     * @nullable
+     */
+  seatLimit: number | null;
+  /**
+     * Storage allowance in decimal bytes for verified ready attachments: 5,000,000,000 on
+     * Free ("5 Go de stockage").
+     * @minimum 1
+     * @maximum 9007199254740991
+     * @nullable
+     */
+  storageByteLimit: number | null;
+  /**
+     * Public API calls included per calendar month.
+     * @minimum 1
+     * @maximum 9007199254740991
+     * @nullable
+     */
+  apiCallsPerMonth: number | null;
+  /**
+     * Automation runs included per calendar month.
+     * @minimum 1
+     * @maximum 9007199254740991
+     * @nullable
+     */
+  automationRunsPerMonth: number | null;
+  /**
+     * Days the organization's audit log keeps an entry.
+     * @minimum 1
+     * @maximum 36500
+     * @nullable
+     */
+  auditLogRetentionDays: number | null;
+}
+
+/**
+ * A capability the plan card lists, the union of Organisation › Facturation and the
+ * Tarifs section of the public site. The web application turns each key into its copy:
+ *
+ * - Free: `social-sign-in` ("Connexion Google, GitHub, GitLab, e-mail"),
+ *   `all-views-and-documents` ("Les huit vues et les documents").
+ * - Team: `on-demand-seats` ("Sièges à la demande"), `unlimited-members` ("Membres
+ *   illimités, invités gratuits"), `enforceable-two-step-verification` ("Vérification en
+ *   deux étapes imposable"), `oidc-sso` ("SSO OpenID Connect et Entra ID"), `space-roles`
+ *   ("Rôles par espace, invités"), `email-support` ("Support par e-mail sous 48 h").
+ * - Enterprise: `saml-sso` and `scim-provisioning` ("SSO SAML et provisionnement SCIM"),
+ *   `unlimited-audit-log` and `siem-export` ("Audit illimité et export SIEM"),
+ *   `uptime-sla` ("Engagement de service 99,9 %"), `migration-assistance`
+ *   ("Accompagnement à la migration"), `priority-support` ("Assistance prioritaire").
+ *
+ * A plan includes the features of the smaller plans; each plan lists only its own.
+ * Consumers must ignore keys they do not know.
+ */
+export type BillingPlanFeature = string;
+
+export interface BillingPlanOffer {
+  plan: BillingPlan;
+  availability: BillingPlanAvailability;
+  limits: BillingPlanLimits;
+  /**
+     * Capabilities of the plan, in the order the plan card lists them.
+     * @maxItems 50
+     */
+  features: BillingPlanFeature[];
+  /**
+     * Recurring prices per seat Billing accepts for the plan, one per interval. Empty for
+     * the Free plan, for a plan sold on quotation ("sur devis"), and while Billing has no
+     * active Stripe Price configured for the plan.
+     * @maxItems 10
+     */
+  prices: BillingPrice[];
+  /**
+     * Interval `startBillingCheckout` uses when the request names none, the interval of
+     * Billing's configured Checkout price and one of `prices`; `null` when the plan is not
+     * available through Checkout. Checkout accepts the `interval` of any listed price.
+     */
+  defaultCheckoutInterval: BillingInterval | null;
+}
+
+export interface BillingPlanCatalog {
+  /**
+     * Every plan, from the smallest to the largest, as Organisation › Facturation lists them.
+     * @maxItems 20
+     */
+  plans: BillingPlanOffer[];
+}
+
+/**
+ * The plan the organization asks about.
+ */
+export type BillingSalesRequestSubmissionPlan = typeof BillingSalesRequestSubmissionPlan[keyof typeof BillingSalesRequestSubmissionPlan];
+
+
+export const BillingSalesRequestSubmissionPlan = {
+  enterprise: 'enterprise',
+} as const;
+
+/**
+ * Organisation › Facturation sends the request in one click, with an empty body; the
+ * members let a later form add what the sales team needs. Every member is optional.
+ */
+export interface BillingSalesRequestSubmission {
+  /** The plan the organization asks about. */
+  plan?: BillingSalesRequestSubmissionPlan;
+  /**
+     * Expected number of members, when the requester gives it.
+     * @minimum 1
+     * @maximum 1000000
+     */
+  teamSize?: number;
+  /**
+     * Free text for the sales team, when the requester writes one. It goes into the e-mail
+     * only. Billing keeps it until its event is published and 30 days more;
+     * notification-service keeps it until the e-mail is delivered or definitively fails and
+     * 30 days more.
+     * @minLength 1
+     * @maxLength 2000
+     */
+  message?: string;
+  /**
+     * Address the sales team answers. When absent, the sales team answers the current
+     * verified address of the requester's account, which Billing reads from identity-service.
+     * @maxLength 254
+     */
+  contactEmail?: string;
+}
+
+export interface BillingSalesRequestReceipt {
+  /** Id of the sales request, a UUID v7. */
+  id: string;
+  /** When Billing recorded the request. */
+  submittedAt: string;
+}
+
+/**
  * The Team plan is available through self-service checkout.
  */
 export type BillingCheckoutRequestPlan = typeof BillingCheckoutRequestPlan[keyof typeof BillingCheckoutRequestPlan];
@@ -119,9 +666,28 @@ export const BillingCheckoutRequestPlan = {
   team: 'team',
 } as const;
 
+/**
+ * Billing interval the owner picks, monthly ("Mensuel") or annual ("Annuel"), one of the
+ * `prices` of the plan in `listBillingPlans`. When absent, Billing uses the plan's
+ * `defaultCheckoutInterval`, the interval of its configured Checkout price.
+ */
+export type BillingCheckoutRequestInterval = typeof BillingCheckoutRequestInterval[keyof typeof BillingCheckoutRequestInterval];
+
+
+export const BillingCheckoutRequestInterval = {
+  month: 'month',
+  year: 'year',
+} as const;
+
 export interface BillingCheckoutRequest {
   /** The Team plan is available through self-service checkout. */
   plan: BillingCheckoutRequestPlan;
+  /**
+     * Billing interval the owner picks, monthly ("Mensuel") or annual ("Annuel"), one of the
+     * `prices` of the plan in `listBillingPlans`. When absent, Billing uses the plan's
+     * `defaultCheckoutInterval`, the interval of its configured Checkout price.
+     */
+  interval?: BillingCheckoutRequestInterval;
 }
 
 export interface BillingCheckoutSession {
@@ -206,6 +772,16 @@ export type BadRequestResponse = Problem;
 export type UnauthenticatedResponse = Problem;
 
 /**
+ * `request.version-mismatch` when `If-Match` is not the current version of the subscription record; `details.version` is.
+ */
+export type VersionMismatchResponse = Problem;
+
+/**
+ * `auth.issuer-not-allowed` or `auth.actor-not-allowed`.
+ */
+export type UserTokenForbiddenResponse = Problem;
+
+/**
  * `auth.issuer-not-allowed`, `auth.actor-not-allowed` or `auth.organization-required`.
  */
 export type ForbiddenResponse = Problem;
@@ -216,8 +792,68 @@ export type ForbiddenResponse = Problem;
 export type UnavailableResponse = Problem;
 
 /**
+ * - `billing.seats-not-adjustable`: the organization has no paid self-service subscription
+ *   (the Free plan has no seats to buy; the Enterprise plan is managed by contract), its
+ *   subscription is not `active` or `trialing`, a Checkout is still pending, or the
+ *   request lowers the seats while the return to Free is scheduled (every paid seat ends
+ *   at the renewal then).
+ * - `billing.seats-below-usage`: the quantity is below the seats in use; `details.seatsInUse`
+ *   gives the count Billing read from Organization.
+ * - `billing.subscription-change-in-progress`: another change of the subscription is still
+ *   being applied; read the details again, then retry with a new key.
+ * - `idempotency.request-in-progress`: an equivalent request with this key is still running.
+ */
+export type BillingSeatConflictResponse = Problem;
+
+/**
+ * `idempotency.key-reused` when the key was already used with a different request.
+ */
+export type BillingIdempotencyKeyReusedResponse = Problem;
+
+/**
+ * - `billing.subscription-change-in-progress`: another change of the subscription is still
+ *   being applied; read the details again, then retry with a new key.
+ * - `idempotency.request-in-progress`: an equivalent request with this key is still running.
+ */
+export type BillingScheduledChangeCancelConflictResponse = Problem;
+
+/**
+ * - `billing.plan-change-unavailable`: the organization has no paid self-service
+ *   subscription that is `active` or `trialing` (the Free plan has nothing to leave; the
+ *   Enterprise plan is changed by contract), or Billing does not offer the return to Free
+ *   yet.
+ * - `billing.usage-exceeds-plan`: the organization uses more than the target plan allows.
+ *   `details` gives `seatsInUse`, `seatLimit`, `storageBytesUsed` and `storageByteLimit`
+ *   so that the web application can say what to remove first ("D'abord, retirez 8
+ *   membres et libérez 5,4 Go").
+ * - `billing.subscription-change-in-progress`: another change of the subscription is still
+ *   being applied; read the details again, then retry with a new key.
+ * - `idempotency.request-in-progress`: an equivalent request with this key is still running.
+ */
+export type BillingPlanChangeConflictResponse = Problem;
+
+/**
+ * `billing.customer-missing` when the organization has no Stripe customer yet: it never
+ * started a paid subscription.
+ */
+export type BillingPortalConflictResponse = Problem;
+
+/**
+ * - `billing.contact-email-required`: the body has no `contactEmail` and the requester's
+ *   account has no verified address to answer.
+ * - `idempotency.request-in-progress`: an equivalent request with this key is still running.
+ */
+export type BillingSalesRequestConflictResponse = Problem;
+
+/**
+ * `idempotency.key-reused` when the key was already used with a different request.
+ */
+export type BillingSalesRequestKeyReusedResponse = Problem;
+
+/**
  * `billing.subscription-active` when a paid subscription already exists,
- * `billing.checkout-in-progress` when a different Checkout is pending, or
+ * `billing.checkout-in-progress` when a different Checkout is pending,
+ * `billing.price-unavailable` when Billing has no active price for the requested interval, or
  * `idempotency.request-in-progress` when the same request is still running.
  */
 export type BillingCheckoutConflictResponse = Problem;
@@ -245,6 +881,29 @@ export type StripeWebhookBadRequestResponse = Problem;
  * those bytes through the relay. Only Billing interprets the event after verifying the signature.
  */
 export type StripeWebhookBody = Blob;
+
+/**
+ * `"<version>"` of the subscription record the change was made from, as the `ETag` of
+ * `getBillingSubscriptionDetails` or of a previous change gave it. A missing or malformed
+ * value answers `400 request.invalid`; another version answers
+ * `412 request.version-mismatch` with `details.version`.
+ */
+export type BillingIfMatchParameter = string;
+
+/**
+ * Client-chosen key for this change. Send the same key with an equivalent request to retry
+ * it: Billing replays the original response for 24 hours while the caller remains
+ * authorized, without checking `If-Match` again. After a `503` whose Stripe outcome was
+ * uncertain, the same key resumes that change instead of starting another one, so a retry
+ * never applies it twice.
+ */
+export type BillingIdempotencyKeyParameter = string;
+
+/**
+ * Client-chosen key for this request. The same key with an equivalent body replays the
+ * original response for 24 hours while the caller remains authorized.
+ */
+export type BillingSalesRequestIdempotencyKeyParameter = string;
 
 /**
  * Reuse this key when retrying the same checkout request.
@@ -322,7 +981,7 @@ const getGetBillingSubscriptionInternalUrl = () => {
  * Return the current subscription and the initialized usage counters. The seat count
  * consists of active owners, admins and members. Count active guests separately. The
  * attachment usage counter sums verified sizes for ready attachments. The Free plan
- * includes five seats and 2,000,000,000 bytes of storage. Return 503 if the subscription or
+ * includes ten seats and 5,000,000,000 bytes of storage. Return 503 if the subscription or
  * a required source usage baseline is unavailable. A committed source change can still
  * be in delivery when the initialized usage is read.
  * @summary Read the subscription for the signed organization
@@ -367,6 +1026,16 @@ const getGetBillingEntitlementInternalUrl = () => {
  * entitlement. If Billing cannot establish the current state, it returns
  * `503 billing.unavailable`.
  *
+ * The version-zero snapshot keeps the former Free allowance of five seats and
+ * 2,000,000,000 bytes. The Free plan now includes ten seats and 5,000,000,000 bytes. Once
+ * Organization and Storage accept a Free snapshot with those limits, Billing migrates every
+ * organization whose current entitlement is Free with the former limits, whether the
+ * version-zero baseline or a committed Free snapshot from an earlier return to Free: it
+ * commits a Free snapshot with the current limits at the next entitlement version (one
+ * more than the current version, so 1 from the baseline) and publishes
+ * `subscription.changed.v1`. Every return to Free likewise commits the next version, never
+ * a version already used, so consumers never discard it as older or repeated.
+ *
  * Organization and Storage use this snapshot to recover from missing
  * `subscription.changed.v1` deliveries. Each consumer applies a newer version under its
  * own quota admission lock and keeps the current projection for an older or repeated
@@ -393,6 +1062,387 @@ const getBillingEntitlementInternal = async ( options?: RequestInit): Promise<ge
 
 
 
+const getGetBillingSubscriptionDetailsInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/billing/subscription/details`
+}
+
+/**
+ * Requires an `api-gateway` token with a `user` actor, an organization and the
+ * `billing-service` audience. The gateway verifies an active owner membership with
+ * Organization before calling this operation. Billing reads only the organization in the
+ * verified token.
+ *
+ * Billing returns its committed plan, seat limit, seat quantity, scheduled seat decrease,
+ * scheduled plan change and subscription record version, with the seats in use from its usage measurement. It reads
+ * the price, billing period, upcoming invoice preview, default payment method and customer
+ * billing details from Stripe outside any database transaction, within the route budget. A
+ * part it cannot read in time is `null` and named in `partial`. It returns `503
+ * billing.unavailable` when the committed state or the seat usage baseline is unavailable.
+ * Stripe identifiers are never returned.
+ * @summary Read the subscription details for the signed organization
+ */
+const getBillingSubscriptionDetailsInternal = async ( options?: RequestInit): Promise<getBillingSubscriptionDetailsInternalResponse> => {
+
+  const res = await fetchFn(getGetBillingSubscriptionDetailsInternalUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getBillingSubscriptionDetailsInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getBillingSubscriptionDetailsInternalResponse
+}
+
+
+
+const getUpdateBillingSeatsInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/billing/subscription/seats`
+}
+
+/**
+ * Requires an `api-gateway` token with a `user` actor, an organization and the
+ * `billing-service` audience. The gateway confirms the current owner role before relaying
+ * every call, including retries.
+ *
+ * Billing takes the subscription mutation reservation described above (`409`
+ * `billing.subscription-change-in-progress` while another change holds it) and compares
+ * `If-Match` with the version of the subscription record, then reads the
+ * active seat count from Organization through the signed `getBillingActiveSeatCountInternal`
+ * operation and refuses a quantity below it or below one. It compares the quantity with the
+ * billed quantity of the current period:
+ *
+ * - An increase updates the quantity of the bound Stripe subscription with prorations from
+ *   the change to the end of the period and removes any scheduled decrease. Billing reads
+ *   the subscription back and, in one tenant transaction, commits the subscription record
+ *   with a new version, the entitlement snapshot whose seat limit is the new quantity and
+ *   the `subscription.changed.v1` outbox event.
+ * - A decrease leaves the current quantity and entitlement unchanged. Billing records the
+ *   requested quantity and adds or replaces a Stripe subscription schedule phase that
+ *   starts at the renewal with that quantity and no proration, then commits the record
+ *   with a new version. While the decrease is pending, the scheduled quantity is
+ *   max(requested quantity, seats in use) and follows the seats in use Billing measures in
+ *   both directions: when they rise above the scheduled quantity or fall back towards the
+ *   requested one, Billing sets the Stripe phase quantity to the new value, never below
+ *   the requested quantity, and commits the record with a new version, so
+ *   `scheduledSeatChange.quantity` of the details is always the current value. When the
+ *   new period starts, Billing reads the active seats from Organization and sets the
+ *   quantity of the period to max(requested quantity, active seats at that read), whatever
+ *   the phase held: it raises a lower renewed quantity, prorated from the start of the
+ *   period, and lowers a higher one with a credit for the difference over the whole
+ *   period, so the period is never billed from a stale value. Billing then commits the
+ *   entitlement snapshot whose seat limit is that quantity and publishes
+ *   `subscription.changed.v1`. Members Organization admits under the previous limit before
+ *   applying it are covered by the seat coverage rule above.
+ * - The current quantity removes a scheduled decrease and otherwise changes nothing.
+ *
+ * Billing replays the original response for 24 hours for the same actor, organization,
+ * key and equivalent body.
+ * @summary Change the seat quantity of the signed organization's subscription
+ */
+const updateBillingSeatsInternal = async (billingSeatQuantityRequest: BillingSeatQuantityRequest, options?: RequestInit): Promise<updateBillingSeatsInternalResponse> => {
+
+  const res = await fetchFn(getUpdateBillingSeatsInternalUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(billingSeatQuantityRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: updateBillingSeatsInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as updateBillingSeatsInternalResponse
+}
+
+
+
+const getCancelBillingSeatChangeInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/billing/subscription/scheduled-seat-change`
+}
+
+/**
+ * Requires an `api-gateway` token with a `user` actor, an organization and the
+ * `billing-service` audience. The gateway confirms the current owner role before relaying
+ * every call, including retries.
+ *
+ * Billing takes the subscription mutation reservation described above (`409`
+ * `billing.subscription-change-in-progress` while another change holds it) and compares
+ * `If-Match` with the version of the subscription record, removes the
+ * Stripe subscription schedule phase of the decrease, reads the subscription back and
+ * commits the record with a new version. Without a scheduled decrease it answers `204` with
+ * the current version and changes nothing. The entitlement is unchanged. Billing replays
+ * the original response for 24 hours for the same actor, organization and key.
+ * @summary Cancel the scheduled seat decrease of the signed organization
+ */
+const cancelBillingSeatChangeInternal = async ( options?: RequestInit): Promise<cancelBillingSeatChangeInternalResponse> => {
+
+  const res = await fetchFn(getCancelBillingSeatChangeInternalUrl(),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: cancelBillingSeatChangeInternalResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as cancelBillingSeatChangeInternalResponse
+}
+
+
+
+const getScheduleBillingPlanChangeInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/billing/subscription/scheduled-plan-change`
+}
+
+/**
+ * Requires an `api-gateway` token with a `user` actor, an organization and the
+ * `billing-service` audience. The gateway confirms the current owner role before relaying
+ * every call, including retries.
+ *
+ * Billing takes the subscription mutation reservation described above (`409`
+ * `billing.subscription-change-in-progress` while another change holds it) and compares
+ * `If-Match` with the version of the subscription record. It refuses the
+ * change unless the organization has an `active` or `trialing` Team subscription and the
+ * return to Free is enabled (`409 billing.plan-change-unavailable`). It reads the active
+ * seat count from Organization through `getBillingActiveSeatCountInternal` and the
+ * attachment bytes from its usage measurement, and refuses usage above the Free limits
+ * (`409 billing.usage-exceeds-plan`). It then makes the bound Stripe subscription end at
+ * the end of the period, dropping any scheduled seat decrease, reads the subscription back
+ * and commits the scheduled change with a new record version. The entitlement and
+ * `subscription.changed.v1` do not change until Stripe confirms the cancellation at the
+ * end of the period, when the existing return to Free applies.
+ *
+ * Billing replays the original response for 24 hours for the same actor, organization,
+ * key and equivalent body.
+ * @summary Schedule the return to Free for the signed organization
+ */
+const scheduleBillingPlanChangeInternal = async (billingPlanChangeRequest: BillingPlanChangeRequest, options?: RequestInit): Promise<scheduleBillingPlanChangeInternalResponse> => {
+
+  const res = await fetchFn(getScheduleBillingPlanChangeInternalUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(billingPlanChangeRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: scheduleBillingPlanChangeInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as scheduleBillingPlanChangeInternalResponse
+}
+
+
+
+const getCancelBillingPlanChangeInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/billing/subscription/scheduled-plan-change`
+}
+
+/**
+ * Requires an `api-gateway` token with a `user` actor, an organization and the
+ * `billing-service` audience. The gateway confirms the current owner role before relaying
+ * every call.
+ *
+ * Billing takes the subscription mutation reservation described above (`409`
+ * `billing.subscription-change-in-progress` while another change holds it) and compares
+ * `If-Match` with the version of the subscription record, removes the
+ * scheduled end of the bound Stripe subscription, reads it back and commits the record with
+ * a new version. Without a scheduled change it answers `204` with the current version and
+ * changes nothing. The entitlement is unchanged. Billing replays the original response for
+ * 24 hours for the same actor, organization and key.
+ * @summary Cancel the scheduled plan change of the signed organization
+ */
+const cancelBillingPlanChangeInternal = async ( options?: RequestInit): Promise<cancelBillingPlanChangeInternalResponse> => {
+
+  const res = await fetchFn(getCancelBillingPlanChangeInternalUrl(),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: cancelBillingPlanChangeInternalResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as cancelBillingPlanChangeInternalResponse
+}
+
+
+
+const getOpenBillingPortalInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/billing/portal`
+}
+
+/**
+ * Requires an `api-gateway` token with a `user` actor, an organization and the
+ * `billing-service` audience. The gateway confirms the current owner role before relaying
+ * every call.
+ *
+ * Billing reads the Stripe customer bound to the organization in the token and creates a
+ * Billing Portal session for it with its configured portal configuration, which allows the
+ * payment method, billing details and invoice history and disables cancellation, plan
+ * switching and quantity changes. The return URL is the configured web application origin
+ * followed by `returnPath`, or the configured Facturation page when it is absent; Billing
+ * never accepts an origin from the request. `payment-method-update` starts the portal on
+ * that flow. Without a bound customer it returns `409 billing.customer-missing`. The
+ * response is never stored or replayed.
+ * @summary Create a Stripe Billing Portal session for the signed organization
+ */
+const openBillingPortalInternal = async (billingPortalRequest: BillingPortalRequest, options?: RequestInit): Promise<openBillingPortalInternalResponse> => {
+
+  const res = await fetchFn(getOpenBillingPortalInternalUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(billingPortalRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: openBillingPortalInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as openBillingPortalInternalResponse
+}
+
+
+
+const getListBillingPlansInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/billing/plans`
+}
+
+/**
+ * Requires an `api-gateway` token with a `user` actor and the `billing-service` audience.
+ * An organization claim is accepted and ignored: the catalog holds no organization data.
+ * The operation accepts no query parameters.
+ *
+ * Billing returns its plans from the smallest to the largest with their published limits
+ * and feature keys. It reads the amount, currency, interval and tax behavior of each active
+ * Stripe Price configured for a plan and never returns the Stripe Price identifier.
+ * `defaultCheckoutInterval` is the interval of the configured Checkout price. Billing may serve recently
+ * read prices and returns `503 billing.unavailable` when it cannot establish them.
+ * @summary List the plans with their limits, features and prices
+ */
+const listBillingPlansInternal = async ( options?: RequestInit): Promise<listBillingPlansInternalResponse> => {
+
+  const res = await fetchFn(getListBillingPlansInternalUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listBillingPlansInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listBillingPlansInternalResponse
+}
+
+
+
+const getSubmitBillingSalesRequestInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/billing/sales-requests`
+}
+
+/**
+ * Requires an `api-gateway` token with a `user` actor, an organization and the
+ * `billing-service` audience. The gateway confirms the current owner role before relaying
+ * every call.
+ *
+ * Billing first checks the idempotency record of the `Idempotency-Key` for this actor and
+ * organization: the same key with an equivalent body replays the original response, with
+ * another body it answers `422 idempotency.key-reused`, and while the first request runs
+ * `409 idempotency.request-in-progress`. Only a new key goes on: Billing looks for a
+ * request of the organization submitted in the last 7 days and returns it when there is
+ * one, recording that answer for the key. Otherwise it reads the current verified address of the
+ * token's actor from identity-service (`getVerifiedEmailInternal`, issuer
+ * `billing-service`), outside any transaction: without one and without `contactEmail` it
+ * answers `409 billing.contact-email-required`, and it answers `503 billing.unavailable`
+ * when Identity cannot answer. Then, in one tenant transaction that checks the 7-day rule
+ * again, it records the request (requester, plan, team size, message, contact address,
+ * current plan and billed seats) and the `sales-request.submitted.v1` outbox event with
+ * the requester's address, and answers `202`. Billing never erases an unpublished request:
+ * it keeps the message and both addresses, in the request and in the outbox, until the
+ * relay has published the event, then erases them 30 days after the publication; the
+ * request itself stays for the 7-day rule and the history of the organization.
+ * notification-service owns the delivery from then on (see `sales-request.submitted.v1`). Billing replays the original
+ * response for 24 hours for the same actor, organization, key and equivalent body.
+ * @summary Record a sales request for the signed organization
+ */
+const submitBillingSalesRequestInternal = async (billingSalesRequestSubmission: BillingSalesRequestSubmission, options?: RequestInit): Promise<submitBillingSalesRequestInternalResponse> => {
+
+  const res = await fetchFn(getSubmitBillingSalesRequestInternalUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(billingSalesRequestSubmission)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: submitBillingSalesRequestInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as submitBillingSalesRequestInternalResponse
+}
+
+
+
 const getStartBillingCheckoutInternalUrl = () => {
 
 
@@ -404,8 +1454,16 @@ const getStartBillingCheckoutInternalUrl = () => {
 /**
  * Requires an api-gateway token with a user actor, an organization and the billing-service
  * audience. The gateway confirms the current owner role before relaying every call.
- * Billing looks up the Team price and return destinations from its own configuration and
- * determines the seat quantity from current organization state.
+ * Billing looks up the Team price of the requested `interval` (the configured Checkout
+ * price when absent) among its allowed Team prices, and the return destinations, from its
+ * own configuration; without an active price for that interval it returns
+ * `409 billing.price-unavailable`. It determines the seat quantity from current
+ * organization state: the active seats, at least one. The interval is part of the
+ * immutable Checkout request, so a replay with another interval is another request.
+ * Members can join while the owner pays: when the Checkout settles, Billing applies the
+ * seat coverage rule of this document before it commits the Team entitlement, raising the
+ * Stripe quantity to the active seats it reads then, prorated from the start of the
+ * subscription, and keeps covering admissions until Organization applies the new limit.
  *
  * The action returns a Stripe Checkout URL. Billing reconciles with the current Checkout
  * Session and subscription through authenticated reads from Stripe, either after a
@@ -498,7 +1556,9 @@ const getReceiveStripeBillingWebhookInternalUrl = () => {
  *
  * Resolve the organization through Billing's provider records. Record the supported
  * verified event durably before acknowledging it and deduplicate by Stripe event ID.
- * Reconcile with current provider state on retries and reordered events. A verified event
+ * Reconcile with current provider state on retries and reordered events. A subscription
+ * event for an organization whose subscription mutation reservation is unexpired is
+ * reconciled after the reservation is released. A verified event
  * of an unsupported type is acknowledged without changing state.
  * @summary Verify and accept a Stripe billing delivery
  */
@@ -522,7 +1582,7 @@ const receiveStripeBillingWebhookInternal = async (stripeWebhookBody: StripeWebh
 
 
 
-return { getBillingSubscriptionInternal, getGetBillingSubscriptionInternalUrl, getBillingEntitlementInternal, getGetBillingEntitlementInternalUrl, startBillingCheckoutInternal, getStartBillingCheckoutInternalUrl, listBillingInvoicesInternal, getListBillingInvoicesInternalUrl, receiveStripeBillingWebhookInternal, getReceiveStripeBillingWebhookInternalUrl };
+return { getBillingSubscriptionInternal, getGetBillingSubscriptionInternalUrl, getBillingEntitlementInternal, getGetBillingEntitlementInternalUrl, getBillingSubscriptionDetailsInternal, getGetBillingSubscriptionDetailsInternalUrl, updateBillingSeatsInternal, getUpdateBillingSeatsInternalUrl, cancelBillingSeatChangeInternal, getCancelBillingSeatChangeInternalUrl, scheduleBillingPlanChangeInternal, getScheduleBillingPlanChangeInternalUrl, cancelBillingPlanChangeInternal, getCancelBillingPlanChangeInternalUrl, openBillingPortalInternal, getOpenBillingPortalInternalUrl, listBillingPlansInternal, getListBillingPlansInternalUrl, submitBillingSalesRequestInternal, getSubmitBillingSalesRequestInternalUrl, startBillingCheckoutInternal, getStartBillingCheckoutInternalUrl, listBillingInvoicesInternal, getListBillingInvoicesInternalUrl, receiveStripeBillingWebhookInternal, getReceiveStripeBillingWebhookInternalUrl };
 };
 
 export type getBillingSubscriptionInternalResponse200 = {
@@ -593,6 +1653,361 @@ export type getBillingEntitlementInternalResponseError = (getBillingEntitlementI
 };
 
 export type getBillingEntitlementInternalResponse = (getBillingEntitlementInternalResponseSuccess | getBillingEntitlementInternalResponseError)
+
+
+export type getBillingSubscriptionDetailsInternalResponse200 = {
+  data: BillingSubscriptionDetails
+  status: 200
+}
+
+export type getBillingSubscriptionDetailsInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type getBillingSubscriptionDetailsInternalResponse401 = {
+  data: UnauthenticatedResponse
+  status: 401
+}
+
+export type getBillingSubscriptionDetailsInternalResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getBillingSubscriptionDetailsInternalResponse503 = {
+  data: UnavailableResponse
+  status: 503
+}
+
+export type getBillingSubscriptionDetailsInternalResponseSuccess = (getBillingSubscriptionDetailsInternalResponse200) & {
+  headers: Headers;
+};
+export type getBillingSubscriptionDetailsInternalResponseError = (getBillingSubscriptionDetailsInternalResponse400 | getBillingSubscriptionDetailsInternalResponse401 | getBillingSubscriptionDetailsInternalResponse403 | getBillingSubscriptionDetailsInternalResponse503) & {
+  headers: Headers;
+};
+
+export type getBillingSubscriptionDetailsInternalResponse = (getBillingSubscriptionDetailsInternalResponseSuccess | getBillingSubscriptionDetailsInternalResponseError)
+
+
+export type updateBillingSeatsInternalResponse200 = {
+  data: BillingSeatChange
+  status: 200
+}
+
+export type updateBillingSeatsInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type updateBillingSeatsInternalResponse401 = {
+  data: UnauthenticatedResponse
+  status: 401
+}
+
+export type updateBillingSeatsInternalResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type updateBillingSeatsInternalResponse409 = {
+  data: BillingSeatConflictResponse
+  status: 409
+}
+
+export type updateBillingSeatsInternalResponse412 = {
+  data: VersionMismatchResponse
+  status: 412
+}
+
+export type updateBillingSeatsInternalResponse422 = {
+  data: BillingIdempotencyKeyReusedResponse
+  status: 422
+}
+
+export type updateBillingSeatsInternalResponse503 = {
+  data: PaymentUnavailableResponse
+  status: 503
+}
+
+export type updateBillingSeatsInternalResponseSuccess = (updateBillingSeatsInternalResponse200) & {
+  headers: Headers;
+};
+export type updateBillingSeatsInternalResponseError = (updateBillingSeatsInternalResponse400 | updateBillingSeatsInternalResponse401 | updateBillingSeatsInternalResponse403 | updateBillingSeatsInternalResponse409 | updateBillingSeatsInternalResponse412 | updateBillingSeatsInternalResponse422 | updateBillingSeatsInternalResponse503) & {
+  headers: Headers;
+};
+
+export type updateBillingSeatsInternalResponse = (updateBillingSeatsInternalResponseSuccess | updateBillingSeatsInternalResponseError)
+
+
+export type cancelBillingSeatChangeInternalResponse204 = {
+  data: void
+  status: 204
+}
+
+export type cancelBillingSeatChangeInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type cancelBillingSeatChangeInternalResponse401 = {
+  data: UnauthenticatedResponse
+  status: 401
+}
+
+export type cancelBillingSeatChangeInternalResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type cancelBillingSeatChangeInternalResponse409 = {
+  data: BillingScheduledChangeCancelConflictResponse
+  status: 409
+}
+
+export type cancelBillingSeatChangeInternalResponse412 = {
+  data: VersionMismatchResponse
+  status: 412
+}
+
+export type cancelBillingSeatChangeInternalResponse422 = {
+  data: BillingIdempotencyKeyReusedResponse
+  status: 422
+}
+
+export type cancelBillingSeatChangeInternalResponse503 = {
+  data: PaymentUnavailableResponse
+  status: 503
+}
+
+export type cancelBillingSeatChangeInternalResponseSuccess = (cancelBillingSeatChangeInternalResponse204) & {
+  headers: Headers;
+};
+export type cancelBillingSeatChangeInternalResponseError = (cancelBillingSeatChangeInternalResponse400 | cancelBillingSeatChangeInternalResponse401 | cancelBillingSeatChangeInternalResponse403 | cancelBillingSeatChangeInternalResponse409 | cancelBillingSeatChangeInternalResponse412 | cancelBillingSeatChangeInternalResponse422 | cancelBillingSeatChangeInternalResponse503) & {
+  headers: Headers;
+};
+
+export type cancelBillingSeatChangeInternalResponse = (cancelBillingSeatChangeInternalResponseSuccess | cancelBillingSeatChangeInternalResponseError)
+
+
+export type scheduleBillingPlanChangeInternalResponse200 = {
+  data: BillingPlanChangeResult
+  status: 200
+}
+
+export type scheduleBillingPlanChangeInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type scheduleBillingPlanChangeInternalResponse401 = {
+  data: UnauthenticatedResponse
+  status: 401
+}
+
+export type scheduleBillingPlanChangeInternalResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type scheduleBillingPlanChangeInternalResponse409 = {
+  data: BillingPlanChangeConflictResponse
+  status: 409
+}
+
+export type scheduleBillingPlanChangeInternalResponse412 = {
+  data: VersionMismatchResponse
+  status: 412
+}
+
+export type scheduleBillingPlanChangeInternalResponse422 = {
+  data: BillingIdempotencyKeyReusedResponse
+  status: 422
+}
+
+export type scheduleBillingPlanChangeInternalResponse503 = {
+  data: PaymentUnavailableResponse
+  status: 503
+}
+
+export type scheduleBillingPlanChangeInternalResponseSuccess = (scheduleBillingPlanChangeInternalResponse200) & {
+  headers: Headers;
+};
+export type scheduleBillingPlanChangeInternalResponseError = (scheduleBillingPlanChangeInternalResponse400 | scheduleBillingPlanChangeInternalResponse401 | scheduleBillingPlanChangeInternalResponse403 | scheduleBillingPlanChangeInternalResponse409 | scheduleBillingPlanChangeInternalResponse412 | scheduleBillingPlanChangeInternalResponse422 | scheduleBillingPlanChangeInternalResponse503) & {
+  headers: Headers;
+};
+
+export type scheduleBillingPlanChangeInternalResponse = (scheduleBillingPlanChangeInternalResponseSuccess | scheduleBillingPlanChangeInternalResponseError)
+
+
+export type cancelBillingPlanChangeInternalResponse204 = {
+  data: void
+  status: 204
+}
+
+export type cancelBillingPlanChangeInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type cancelBillingPlanChangeInternalResponse401 = {
+  data: UnauthenticatedResponse
+  status: 401
+}
+
+export type cancelBillingPlanChangeInternalResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type cancelBillingPlanChangeInternalResponse409 = {
+  data: BillingScheduledChangeCancelConflictResponse
+  status: 409
+}
+
+export type cancelBillingPlanChangeInternalResponse412 = {
+  data: VersionMismatchResponse
+  status: 412
+}
+
+export type cancelBillingPlanChangeInternalResponse422 = {
+  data: BillingIdempotencyKeyReusedResponse
+  status: 422
+}
+
+export type cancelBillingPlanChangeInternalResponse503 = {
+  data: PaymentUnavailableResponse
+  status: 503
+}
+
+export type cancelBillingPlanChangeInternalResponseSuccess = (cancelBillingPlanChangeInternalResponse204) & {
+  headers: Headers;
+};
+export type cancelBillingPlanChangeInternalResponseError = (cancelBillingPlanChangeInternalResponse400 | cancelBillingPlanChangeInternalResponse401 | cancelBillingPlanChangeInternalResponse403 | cancelBillingPlanChangeInternalResponse409 | cancelBillingPlanChangeInternalResponse412 | cancelBillingPlanChangeInternalResponse422 | cancelBillingPlanChangeInternalResponse503) & {
+  headers: Headers;
+};
+
+export type cancelBillingPlanChangeInternalResponse = (cancelBillingPlanChangeInternalResponseSuccess | cancelBillingPlanChangeInternalResponseError)
+
+
+export type openBillingPortalInternalResponse200 = {
+  data: BillingPortalSession
+  status: 200
+}
+
+export type openBillingPortalInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type openBillingPortalInternalResponse401 = {
+  data: UnauthenticatedResponse
+  status: 401
+}
+
+export type openBillingPortalInternalResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type openBillingPortalInternalResponse409 = {
+  data: BillingPortalConflictResponse
+  status: 409
+}
+
+export type openBillingPortalInternalResponse503 = {
+  data: PaymentUnavailableResponse
+  status: 503
+}
+
+export type openBillingPortalInternalResponseSuccess = (openBillingPortalInternalResponse200) & {
+  headers: Headers;
+};
+export type openBillingPortalInternalResponseError = (openBillingPortalInternalResponse400 | openBillingPortalInternalResponse401 | openBillingPortalInternalResponse403 | openBillingPortalInternalResponse409 | openBillingPortalInternalResponse503) & {
+  headers: Headers;
+};
+
+export type openBillingPortalInternalResponse = (openBillingPortalInternalResponseSuccess | openBillingPortalInternalResponseError)
+
+
+export type listBillingPlansInternalResponse200 = {
+  data: BillingPlanCatalog
+  status: 200
+}
+
+export type listBillingPlansInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listBillingPlansInternalResponse401 = {
+  data: UnauthenticatedResponse
+  status: 401
+}
+
+export type listBillingPlansInternalResponse403 = {
+  data: UserTokenForbiddenResponse
+  status: 403
+}
+
+export type listBillingPlansInternalResponse503 = {
+  data: PaymentUnavailableResponse
+  status: 503
+}
+
+export type listBillingPlansInternalResponseSuccess = (listBillingPlansInternalResponse200) & {
+  headers: Headers;
+};
+export type listBillingPlansInternalResponseError = (listBillingPlansInternalResponse400 | listBillingPlansInternalResponse401 | listBillingPlansInternalResponse403 | listBillingPlansInternalResponse503) & {
+  headers: Headers;
+};
+
+export type listBillingPlansInternalResponse = (listBillingPlansInternalResponseSuccess | listBillingPlansInternalResponseError)
+
+
+export type submitBillingSalesRequestInternalResponse202 = {
+  data: BillingSalesRequestReceipt
+  status: 202
+}
+
+export type submitBillingSalesRequestInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type submitBillingSalesRequestInternalResponse401 = {
+  data: UnauthenticatedResponse
+  status: 401
+}
+
+export type submitBillingSalesRequestInternalResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type submitBillingSalesRequestInternalResponse409 = {
+  data: BillingSalesRequestConflictResponse
+  status: 409
+}
+
+export type submitBillingSalesRequestInternalResponse422 = {
+  data: BillingSalesRequestKeyReusedResponse
+  status: 422
+}
+
+export type submitBillingSalesRequestInternalResponse503 = {
+  data: PaymentUnavailableResponse
+  status: 503
+}
+
+export type submitBillingSalesRequestInternalResponseSuccess = (submitBillingSalesRequestInternalResponse202) & {
+  headers: Headers;
+};
+export type submitBillingSalesRequestInternalResponseError = (submitBillingSalesRequestInternalResponse400 | submitBillingSalesRequestInternalResponse401 | submitBillingSalesRequestInternalResponse403 | submitBillingSalesRequestInternalResponse409 | submitBillingSalesRequestInternalResponse422 | submitBillingSalesRequestInternalResponse503) & {
+  headers: Headers;
+};
+
+export type submitBillingSalesRequestInternalResponse = (submitBillingSalesRequestInternalResponseSuccess | submitBillingSalesRequestInternalResponseError)
 
 
 export type startBillingCheckoutInternalResponse200 = {

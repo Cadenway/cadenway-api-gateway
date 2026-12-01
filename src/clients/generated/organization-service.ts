@@ -553,7 +553,13 @@ export type AuditCategory = string;
  *   `details.allowedEmailDomain`), `invitation-link.regenerated`, `invitation-link.disabled`,
  *   each with the link as target and never its token;
  * - `subscription.changed` (`details.plan`, no target), `quota.threshold-reached`
- *   (`details.metric`, `details.thresholdPercent`).
+ *   (`details.metric`, `details.thresholdPercent`);
+ * - from `subscription.changed.v2` of billing-service, with the owner as actor when the
+ *   change was made in the application: `subscription.seats-changed`
+ *   (`details.seatQuantity`), `subscription.seat-change-scheduled`
+ *   (`details.seatQuantity`, `details.effectiveAt`), `subscription.seat-change-cancelled`,
+ *   `subscription.plan-change-scheduled` (`details.plan`, `details.effectiveAt`) and
+ *   `subscription.plan-change-cancelled`, without target.
  *
  * Later versions add actions as their producers publish the facts (`x-extensible-enum`); a
  * client shows an unknown action with a generic label rather than hiding the entry.
@@ -644,6 +650,15 @@ export interface AuditDetails {
      * @maximum 100
      */
   thresholdPercent?: number;
+  /**
+     * Seats billed after a seat change, or the quantity the owner asked for when a
+     * decrease is scheduled.
+     * @minimum 1
+     * @maximum 9007199254740991
+     */
+  seatQuantity?: number;
+  /** When a scheduled seat or plan change takes effect, the renewal. */
+  effectiveAt?: string;
   /**
      * How many days an invitation link works.
      * @minimum 1
@@ -1297,6 +1312,17 @@ export type OrganizationNotFoundResponse = Problem;
  * - `organization.not-found`: the actor does not belong to it.
  */
 export type MemberNotFoundResponse = Problem;
+
+/**
+ * `rate-limit.exceeded`: organization-service refuses a fresh keyed write of this operation
+ * (a key without a live replay record) once the organization of the token made 60 writes
+ * of that operation in the last hour, a rolling hour counting the writes it committed for
+ * any actor. `details.nextAvailableAt` is when the oldest counted write leaves the hour,
+ * and `Retry-After` the seconds until then, rounded up, at least `1`. Nothing was changed.
+ * A retry with the key of an earlier write still replays its answer: a replay is never
+ * counted nor refused by this limit.
+ */
+export type OrganizationWriteLimitedResponse = Problem;
 
 /**
  * - `invitation.not-found`: no invitation with this id in the organization of the token;
@@ -2080,7 +2106,9 @@ const getGetOwnershipTransferInternalUrl = () => {
 /**
  * Returns the latest transfer of the organization of the token while it is pending or
  * expired; `404 ownership-transfer.not-found` otherwise. Owner only
- * (`403 organization.role-forbidden`). Internal token: actor `user`, organization required.
+ * (`403 organization.role-forbidden`); an actor who is not a member of the organization of
+ * the token answers `404 organization.not-found`. Internal token: actor `user`, organization
+ * required.
  * @summary Read the pending transfer of ownership of the organization of the token
  */
 const getOwnershipTransferInternal = async ( options?: RequestInit): Promise<getOwnershipTransferInternalResponse> => {
@@ -2122,9 +2150,13 @@ const getRequestOwnershipTransferInternalUrl = () => {
  * `404 member.not-found`; `422 ownership-transfer.recipient-ineligible` with `details.role`
  * for a guest or the owner. A pending transfer is cancelled in the same
  * transaction (`organization.ownership-transfer-cancelled.v1`, `reason: replaced`). Emits
- * `organization.ownership-transfer-requested.v1`. The gateway has checked the recent
- * authentication of the session with identity-service before the call; this route does not
- * check it again. Internal token: actor `user`, organization required.
+ * `organization.ownership-transfer-requested.v1`. A fresh keyed request is refused with
+ * `429 rate-limit.exceeded` once the organization made 60 transfer requests in the last
+ * hour (`details.nextAvailableAt`, `Retry-After`); a replay is never counted nor refused. An actor
+ * who is not a member of the organization of the token answers
+ * `404 organization.not-found`. The gateway has checked the recent authentication of the
+ * session with identity-service before the call; this route does not check it again.
+ * Internal token: actor `user`, organization required.
  * @summary Ask a member to become the owner of the organization of the token
  */
 const requestOwnershipTransferInternal = async (ownershipTransferRequest: OwnershipTransferRequest, options?: RequestInit): Promise<requestOwnershipTransferInternalResponse> => {
@@ -2158,8 +2190,9 @@ const getCancelOwnershipTransferInternalUrl = () => {
 /**
  * Cancels the pending transfer of the organization of the token; again answers `204`. Emits
  * `organization.ownership-transfer-cancelled.v1` with `reason: cancelled` when one was
- * pending. Owner only (`403 organization.role-forbidden`). Internal token: actor `user`,
- * organization required.
+ * pending. Owner only (`403 organization.role-forbidden`); an actor who is not a member of
+ * the organization of the token answers `404 organization.not-found`. Internal token: actor
+ * `user`, organization required.
  * @summary Cancel the pending transfer of ownership of the organization of the token
  */
 const cancelOwnershipTransferInternal = async ( options?: RequestInit): Promise<cancelOwnershipTransferInternalResponse> => {
@@ -3147,8 +3180,9 @@ const getCreateInvitationLinkInternalUrl = () => {
  * a new id, replacing any previous link, whose token stops working in the same transaction,
  * as `POST /v1/organization/invitation-link` says. Takes the lock of the invitation link
  * slot first (see "Invitation link" above). Requires `Idempotency-Key` and replays as
- * "Invitation link retries" above says. Records `invitation-link.created` in the
- * audit log; emits nothing. Owner and admins only. Internal token: actor `user`,
+ * "Invitation link retries" above says. A fresh keyed write is refused with
+ * `429 rate-limit.exceeded` once the organization made 60 of them in the last hour (`details.nextAvailableAt`, `Retry-After`); a replay is never counted nor refused. Records
+ * `invitation-link.created` in the audit log; emits nothing. Owner and admins only. Internal token: actor `user`,
  * organization required.
  * @summary Create the invitation link of the organization of the token
  */
@@ -3220,7 +3254,8 @@ const getRegenerateInvitationLinkInternalUrl = () => {
  * Gives the link a new token and a new id, keeps its role, domain and number of days, which
  * start again now, and stops the previous token in the same transaction, under the lock of
  * the invitation link slot (see "Invitation link" above); requires `Idempotency-Key` and
- * replays as "Invitation link retries" above says;
+ * replays as "Invitation link retries" above says; a fresh keyed write is refused with
+ * `429 rate-limit.exceeded` once the organization made 60 of them in the last hour (`details.nextAvailableAt`, `Retry-After`), a replay never;
  * `404 invitation-link.not-found` without a link. Records `invitation-link.regenerated` in
  * the audit log; emits nothing. Owner and admins only. Internal token: actor `user`,
  * organization required.
@@ -3527,8 +3562,9 @@ const getGetBillingActiveSeatCountInternalUrl = () => {
  * and members in one read snapshot. Guests, pending invitations and removed memberships
  * contribute zero seats. The response contains only the total for that snapshot.
  *
- * Billing uses this read to determine the quantity for a new Checkout attempt. The
- * API gateway verifies the current owner role before forwarding the Checkout request.
+ * Billing uses this read to determine the quantity for a new Checkout attempt and the
+ * minimum quantity of a seat change (`updateBillingSeatsInternal`). The API gateway
+ * verifies the current owner role before forwarding either request.
  * @summary Read the current active seat count for Checkout
  */
 const getBillingActiveSeatCountInternal = async ( options?: RequestInit): Promise<getBillingActiveSeatCountInternalResponse> => {
@@ -4265,10 +4301,15 @@ export type requestOwnershipTransferInternalResponse422 = {
   status: 422
 }
 
+export type requestOwnershipTransferInternalResponse429 = {
+  data: OrganizationWriteLimitedResponse
+  status: 429
+}
+
 export type requestOwnershipTransferInternalResponseSuccess = (requestOwnershipTransferInternalResponse201) & {
   headers: Headers;
 };
-export type requestOwnershipTransferInternalResponseError = (requestOwnershipTransferInternalResponse400 | requestOwnershipTransferInternalResponse401 | requestOwnershipTransferInternalResponse403 | requestOwnershipTransferInternalResponse404 | requestOwnershipTransferInternalResponse409 | requestOwnershipTransferInternalResponse412 | requestOwnershipTransferInternalResponse422) & {
+export type requestOwnershipTransferInternalResponseError = (requestOwnershipTransferInternalResponse400 | requestOwnershipTransferInternalResponse401 | requestOwnershipTransferInternalResponse403 | requestOwnershipTransferInternalResponse404 | requestOwnershipTransferInternalResponse409 | requestOwnershipTransferInternalResponse412 | requestOwnershipTransferInternalResponse422 | requestOwnershipTransferInternalResponse429) & {
   headers: Headers;
 };
 
@@ -5225,10 +5266,15 @@ export type createInvitationLinkInternalResponse422 = {
   status: 422
 }
 
+export type createInvitationLinkInternalResponse429 = {
+  data: OrganizationWriteLimitedResponse
+  status: 429
+}
+
 export type createInvitationLinkInternalResponseSuccess = (createInvitationLinkInternalResponse201) & {
   headers: Headers;
 };
-export type createInvitationLinkInternalResponseError = (createInvitationLinkInternalResponse400 | createInvitationLinkInternalResponse401 | createInvitationLinkInternalResponse403 | createInvitationLinkInternalResponse404 | createInvitationLinkInternalResponse409 | createInvitationLinkInternalResponse422) & {
+export type createInvitationLinkInternalResponseError = (createInvitationLinkInternalResponse400 | createInvitationLinkInternalResponse401 | createInvitationLinkInternalResponse403 | createInvitationLinkInternalResponse404 | createInvitationLinkInternalResponse409 | createInvitationLinkInternalResponse422 | createInvitationLinkInternalResponse429) & {
   headers: Headers;
 };
 
@@ -5305,10 +5351,15 @@ export type regenerateInvitationLinkInternalResponse422 = {
   status: 422
 }
 
+export type regenerateInvitationLinkInternalResponse429 = {
+  data: OrganizationWriteLimitedResponse
+  status: 429
+}
+
 export type regenerateInvitationLinkInternalResponseSuccess = (regenerateInvitationLinkInternalResponse200) & {
   headers: Headers;
 };
-export type regenerateInvitationLinkInternalResponseError = (regenerateInvitationLinkInternalResponse400 | regenerateInvitationLinkInternalResponse401 | regenerateInvitationLinkInternalResponse403 | regenerateInvitationLinkInternalResponse404 | regenerateInvitationLinkInternalResponse409 | regenerateInvitationLinkInternalResponse422) & {
+export type regenerateInvitationLinkInternalResponseError = (regenerateInvitationLinkInternalResponse400 | regenerateInvitationLinkInternalResponse401 | regenerateInvitationLinkInternalResponse403 | regenerateInvitationLinkInternalResponse404 | regenerateInvitationLinkInternalResponse409 | regenerateInvitationLinkInternalResponse422 | regenerateInvitationLinkInternalResponse429) & {
   headers: Headers;
 };
 
