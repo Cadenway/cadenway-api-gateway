@@ -5,8 +5,6 @@ import { AesGcmLargestAttachmentCursor } from '../../../../../infrastructure/ada
 import { InvalidLargestAttachmentsCursor } from '../../../../models/attachment/invalid-largest-attachments-cursor.model.js';
 import type { StoredAttachmentPage } from '../../../../models/attachment/stored-attachment-page.model.js';
 import type { StoredAttachment } from '../../../../models/attachment/stored-attachment.model.js';
-import { UnsealableLargestAttachmentsCursor } from '../../../../models/attachment/unsealable-largest-attachments-cursor.model.js';
-import type { LargestAttachmentCursor } from '../../../../ports/outbound/crypto/attachment/largest-attachment-cursor.port.js';
 import { ListLargestAttachments } from './list-largest-attachments.use-case.js';
 
 const ORGANIZATION = '019a5f3c-8d2e-7c4a-9b1f-3e5d7a9c1b2f';
@@ -114,7 +112,7 @@ describe('ListLargestAttachments', () => {
 
   it('opens a cursor it sealed and relays the storage cursor', async () => {
     const { registry, cursors, listing } = setUp({ items: [], nextCursor: null });
-    const sealed = cursors.seal('storage-cursor-2', ORGANIZATION) ?? '';
+    const sealed = cursors.seal('storage-cursor-2', ORGANIZATION);
 
     await listing.execute({ cursor: sealed, limit: 10 }, ORGANIZATION);
 
@@ -123,7 +121,7 @@ describe('ListLargestAttachments', () => {
 
   it('refuses a cursor sealed for another organization before any call', async () => {
     const { registry, cursors, listing } = setUp({ items: [], nextCursor: null });
-    const foreign = cursors.seal('storage-cursor-3', OTHER_ORGANIZATION) ?? '';
+    const foreign = cursors.seal('storage-cursor-3', OTHER_ORGANIZATION);
 
     await expect(listing.execute({ cursor: foreign, limit: 10 }, ORGANIZATION)).rejects.toThrow(
       InvalidLargestAttachmentsCursor,
@@ -158,16 +156,15 @@ describe('ListLargestAttachments', () => {
     });
   });
 
-  it('fails a storage cursor it cannot seal', async () => {
-    const cursors: LargestAttachmentCursor = { seal: () => null, open: () => null };
-    const registry = {
-      authorize: vi.fn(() => Promise.resolve()),
-      list: vi.fn(() => Promise.resolve({ items: [], nextCursor: 'x'.repeat(2000) })),
-      visibleTaskKeys: vi.fn(() => Promise.resolve(new Set<string>())),
-    };
+  it('seals and opens again a long storage cursor, which the internal contract does not bound', async () => {
+    const long = `cursor-${'x'.repeat(4096)}`;
+    const { registry, cursors, listing } = setUp({ items: [], nextCursor: long });
 
-    await expect(
-      new ListLargestAttachments(registry, cursors).execute({ limit: 10 }, ORGANIZATION),
-    ).rejects.toThrow(UnsealableLargestAttachmentsCursor);
+    const page = await listing.execute({ limit: 10 }, ORGANIZATION);
+    const sealed = page.nextCursor ?? '';
+    await listing.execute({ cursor: sealed, limit: 10 }, ORGANIZATION);
+
+    expect(cursors.open(sealed, ORGANIZATION)).toBe(long);
+    expect(registry.list).toHaveBeenLastCalledWith(long, 10);
   });
 });

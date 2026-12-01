@@ -2,7 +2,6 @@ import { InvalidLargestAttachmentsCursor } from '../../../../models/attachment/i
 import type { LargestAttachmentPage } from '../../../../models/attachment/largest-attachment-page.model.js';
 import type { RedactedLargestAttachment } from '../../../../models/attachment/redacted-largest-attachment.model.js';
 import type { StoredAttachment } from '../../../../models/attachment/stored-attachment.model.js';
-import { UnsealableLargestAttachmentsCursor } from '../../../../models/attachment/unsealable-largest-attachments-cursor.model.js';
 import type { VisibleLargestAttachment } from '../../../../models/attachment/visible-largest-attachment.model.js';
 import type { LargestAttachmentCursor } from '../../../../ports/outbound/crypto/attachment/largest-attachment-cursor.port.js';
 import type { LargestAttachmentRegistry } from '../../../../ports/outbound/storage-service/attachment/largest-attachment-registry.port.js';
@@ -52,7 +51,6 @@ export class ListLargestAttachments {
    * decision for its distinct task keys. An empty page makes no visibility call.
    *
    * @throws {InvalidLargestAttachmentsCursor} A cursor not sealed for this organization.
-   * @throws {UnsealableLargestAttachmentsCursor} A storage cursor outside the supported size.
    */
   public async execute(
     query: ListLargestAttachmentsInput,
@@ -72,17 +70,12 @@ export class ListLargestAttachments {
     const readable: ReadonlySet<string> =
       taskKeys.length === 0 ? new Set() : await this.registry.visibleTaskKeys(taskKeys);
 
-    let nextCursor: string | null = null;
-    if (page.nextCursor !== null) {
-      nextCursor = this.cursors.seal(page.nextCursor, organizationId);
-      if (nextCursor === null) throw new UnsealableLargestAttachmentsCursor();
-    }
-
     return {
       items: page.items.map((record) =>
         readable.has(record.taskKey) ? visible(record) : redacted(record),
       ),
-      nextCursor,
+      nextCursor:
+        page.nextCursor === null ? null : this.cursors.seal(page.nextCursor, organizationId),
     };
   }
   // #endregion

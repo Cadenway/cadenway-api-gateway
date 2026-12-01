@@ -1167,6 +1167,56 @@ describe('the task core routes against task-service over HTTP', () => {
       );
     });
 
+    it('seals a 4 KB storage cursor and relays it unchanged on the next request', async () => {
+      const long = `storage-${'0123456789abcdef'.repeat(256)}`;
+      await upstreams('owner', { items: [], nextCursor: long }, () =>
+        HttpResponse.json({ visibleTaskKeys: [] }),
+      );
+
+      const first = await send('get', '/v1/attachments/largest', '/v1/attachments/largest');
+      const { nextCursor: sealed } = first.body as { nextCursor: string };
+      expect(first.status).toBe(200);
+      expect(sealed).toMatch(/^[A-Za-z0-9_-]+$/u);
+      expect(sealed).not.toContain('0123456789abcdef');
+
+      await upstreams('owner', { items: [], nextCursor: null }, () =>
+        HttpResponse.json({ visibleTaskKeys: [] }),
+      );
+      const second = await send(
+        'get',
+        '/v1/attachments/largest',
+        `/v1/attachments/largest?cursor=${sealed}`,
+      );
+
+      expect(second.status).toBe(200);
+      expect(received[1]?.route).toBe(
+        `GET /internal/v1/attachments/largest?cursor=${long}&limit=50`,
+      );
+    });
+
+    it('lets Node.js refuse a sealed cursor that no longer fits in its 16 KiB of request headers', async () => {
+      const huge = 'x'.repeat(12_500);
+      await upstreams('owner', { items: [], nextCursor: huge }, () =>
+        HttpResponse.json({ visibleTaskKeys: [] }),
+      );
+
+      // Any storage cursor is sealed and answered: the response body has no such bound.
+      const first = await send('get', '/v1/attachments/largest', '/v1/attachments/largest');
+      const { nextCursor: sealed } = first.body as { nextCursor: string };
+      expect(first.status).toBe(200);
+      expect(sealed.length).toBeGreaterThan(16_384);
+
+      // Sending it back exceeds the HTTP parser limit: Node.js answers 431 before any route, so
+      // nothing reaches organization-service, storage-service or task-service.
+      received = [];
+      const second = await request(server)
+        .get(`/v1/attachments/largest?cursor=${sealed}`)
+        .set('Cookie', `__Host-cw_session=${SESSION}`);
+
+      expect(second.status).toBe(431);
+      expect(received).toEqual([]);
+    });
+
     it('answers 503 task.visibility-unavailable when task-service cannot decide', async () => {
       await upstreams('owner', { items: [readable, unreadable], nextCursor: null }, () =>
         HttpResponse.json(

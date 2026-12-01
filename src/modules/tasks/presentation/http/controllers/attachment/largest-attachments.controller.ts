@@ -7,7 +7,7 @@ import { Controller, Get, Inject, Query, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import type { z } from 'zod';
 
-import { conformBody, outsideContract } from '../../../../../../problems/upstream-answer.js';
+import { conformBody } from '../../../../../../problems/upstream-answer.js';
 import {
   relayProblems,
   type AcceptedProblems,
@@ -16,7 +16,6 @@ import { CredentialGuard } from '../../../../../auth/public/credential/credentia
 import { RateLimitGuard } from '../../../../../rate-limit/public/requests/rate-limit-guard.js';
 import { InvalidLargestAttachmentsCursor } from '../../../../application/models/attachment/invalid-largest-attachments-cursor.model.js';
 import type { LargestAttachmentPage } from '../../../../application/models/attachment/largest-attachment-page.model.js';
-import { UnsealableLargestAttachmentsCursor } from '../../../../application/models/attachment/unsealable-largest-attachments-cursor.model.js';
 import { ListLargestAttachments } from '../../../../application/use-cases/queries/attachment/list-largest-attachments/list-largest-attachments.use-case.js';
 
 /** Called service named by the problems of an answer outside its contract. */
@@ -81,9 +80,6 @@ export class LargestAttachmentsController {
           detail: 'The request does not match its contract.',
           details: { issues: [{ in: 'query', path: 'cursor', code: 'invalid_cursor' }] },
         });
-      }
-      if (error instanceof UnsealableLargestAttachmentsCursor) {
-        throw outsideContract(STORAGE_SERVICE, 'listLargestAttachmentsInternal', error.message);
       }
       throw error;
     }

@@ -16,12 +16,6 @@ const KEY_BYTES = 32;
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
 const OVERHEAD_BYTES = 1 + NONCE_BYTES + TAG_BYTES;
-/**
- * Largest storage cursor the gateway seals, in UTF-8 bytes. The internal contract sets no bound;
- * a longer cursor is refused by `seal` and the route answers `503 upstream.failed`.
- */
-const MAX_CURSOR_BYTES = 1024;
-const MAX_ENVELOPE_LENGTH = Math.ceil(((OVERHEAD_BYTES + MAX_CURSOR_BYTES) * 4) / 3);
 
 /** Binds the envelope version, the operation and the verified organization without exposing them. */
 function associatedData(organizationId: string): Buffer {
@@ -33,6 +27,11 @@ function associatedData(organizationId: string): Buffer {
  * id of the last record of a page, a redacted one included. AES-256-GCM with a random nonce, the
  * key derived once by HKDF from the replica-shared signer secret with its own label, so that no
  * other cursor of the gateway opens here.
+ *
+ * Every storage cursor is sealed, whatever its length: the internal contract sets no bound. The
+ * sealed cursor is base64url, `ceil((29 + n) * 4 / 3)` characters for an `n`-byte storage cursor,
+ * so it travels unescaped in the query; its length on the way back is bounded only by the HTTP
+ * header limit of the Node.js server (16 KiB for the request line and headers together).
  */
 export class AesGcmLargestAttachmentCursor implements LargestAttachmentCursor {
   // #region Properties
@@ -59,10 +58,7 @@ export class AesGcmLargestAttachmentCursor implements LargestAttachmentCursor {
 
   // #region Methods
   /** Emits canonical base64url of version, random nonce, authentication tag and ciphertext. */
-  public seal(cursor: string, organizationId: string): string | null {
-    const length = Buffer.byteLength(cursor);
-    if (length === 0 || length > MAX_CURSOR_BYTES) return null;
-
+  public seal(cursor: string, organizationId: string): string {
     const nonce = randomBytes(NONCE_BYTES);
     const cipher = createCipheriv(ALGORITHM, this.key, nonce, { authTagLength: TAG_BYTES });
     cipher.setAAD(associatedData(organizationId));
@@ -72,13 +68,11 @@ export class AesGcmLargestAttachmentCursor implements LargestAttachmentCursor {
     );
   }
 
-  /** Refuses noncanonical, oversized, unauthenticated and other-organization envelopes alike. */
+  /** Refuses noncanonical, truncated, unauthenticated and other-organization envelopes alike. */
   public open(cursor: string, organizationId: string): string | null {
-    if (cursor.length > MAX_ENVELOPE_LENGTH) return null;
     const envelope = Buffer.from(cursor, 'base64url');
     if (
-      envelope.length <= OVERHEAD_BYTES ||
-      envelope.length > OVERHEAD_BYTES + MAX_CURSOR_BYTES ||
+      envelope.length < OVERHEAD_BYTES ||
       envelope[0] !== VERSION ||
       envelope.toString('base64url') !== cursor
     ) {

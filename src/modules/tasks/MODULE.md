@@ -138,8 +138,17 @@ Comments and participants, watchers and dependencies are served by their respect
      The storage cursor may carry the id of a redacted record, so `nextCursor` is sealed with
      AES-256-GCM (`AesGcmLargestAttachmentCursor`): a random nonce, the organization and the
      operation as associated data, and a key derived by HKDF from the replica-shared signer secret
-     under its own label, as the inbox cursor does. A storage cursor over 1,024 bytes cannot be
-     sealed and answers `503 upstream.failed`. The owners and admins see sizes and dates of tasks
+     under its own label, as the inbox cursor does. Every storage cursor is sealed, whatever its
+     length, since the internal contract sets no bound: the sealed cursor is base64url,
+     `ceil((29 + n) * 4 / 3)` characters for an `n`-byte storage cursor, and travels unescaped in
+     the query. The gateway sets no query or URL length limit of its own; the only bound on the
+     way back is the HTTP parser of Node.js, 16 KiB (`http.maxHeaderSize`, not overridden by the
+     start command) for the request line and every header together. A storage cursor of about
+     12 KB or more gives a sealed cursor that no longer fits: Node.js answers that next request
+     `431 Request Header Fields Too Large` and closes the connection before any route, guard or
+     internal call, so the caller cannot read further pages. A 4 KB storage cursor round-trips. The
+     public contract declares no `431`, so storage-service should keep its cursors well below that
+     size. The owners and admins see sizes and dates of tasks
      they cannot read by the product decision the contract records; the gateway decides only what to
      withhold, task-service decides visibility. Deploy order: storage-service and task-service
      already serve both internal routes; this route needs no other release.
