@@ -113,6 +113,36 @@ Comments and participants, watchers and dependencies are served by their respect
   Storage operation. Reads require `tasks:read`, writes require `tasks:write`. Storage owns
   upload, verification, download and deletion. Signed capability responses carry `no-store`.
 
+- `GET /v1/attachments/largest` (`listLargestAttachments`, `openapi/public/attachments.yaml`,
+  `LargestAttachmentsController`) serves the "Fichiers les plus volumineux" dialog of
+  Organization > Quotas. Session only (`403 auth.api-token-not-accepted`), current organization,
+  `If-Organization-Match` accepted. Every answer, errors included, carries
+  `Cache-Control: private, no-store` (`ORGANIZATION_BOUND_PATH` of the gateway application).
+  The use case `ListLargestAttachments`:
+  1. opens the public cursor first: a cursor this gateway did not seal for this organization and
+     operation answers `400 request.invalid` (issue `invalid_cursor` on `query.cursor`) before any
+     call;
+  2. reads the current role with `getOrganizationInternal`; neither owner nor admin answers
+     `403 organization.role-forbidden`, an answer about another organization `503 upstream.failed`;
+  3. reads one page of `listLargestAttachmentsInternal` with the opened cursor and `limit`; a `400`
+     on a relayed cursor is the same `400 request.invalid`, a page larger than `limit` is
+     `503 upstream.failed`, `503 storage.unavailable` is relayed;
+  4. decides the distinct task keys of the page (at most 100) with one `getTaskVisibilityInternal`
+     call; an empty page makes none. Any failure of that call answers
+     `503 task.visibility-unavailable` (`details.service: task-service`) without any item;
+  5. keeps every record, in storage order: a readable task gives a `VisibleLargestAttachment`
+     (`redacted: false`, built member by member), any other a `RedactedLargestAttachment` with
+     `redacted`, `sizeBytes` and `uploadedAt` only. No id, file name, media type, task key or
+     author of a redacted record leaves the gateway; the closed public validator fails the answer
+     (`503 upstream.failed`) rather than send a redacted item with another member.
+     The storage cursor may carry the id of a redacted record, so `nextCursor` is sealed with
+     AES-256-GCM (`AesGcmLargestAttachmentCursor`): a random nonce, the organization and the
+     operation as associated data, and a key derived by HKDF from the replica-shared signer secret
+     under its own label, as the inbox cursor does. A storage cursor over 1,024 bytes cannot be
+     sealed and answers `503 upstream.failed`. The owners and admins see sizes and dates of tasks
+     they cannot read by the product decision the contract records; the gateway decides only what to
+     withhold, task-service decides visibility. Deploy order: storage-service and task-service
+     already serve both internal routes; this route needs no other release.
 - The nine operations in `openapi/public/goals.yaml` relay goals and key results to task-service.
   They preserve declared scopes, conditional requests and idempotency and rewrite creation locations
   to public paths after validating them.

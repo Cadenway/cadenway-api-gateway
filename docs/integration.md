@@ -408,6 +408,17 @@ request → auth guard (token) → scope guard → organization context → rate
   of the task. Deploy order: task-service may ship its internal route before or after this
   gateway release; until it serves it, the route answers `503 upstream.failed` and changes nothing.
 
+### Largest attachments
+
+`GET /v1/attachments/largest` (`@cadenway/contracts` 0.50.0) calls organization-service
+(`getOrganizationInternal`, owner or admin), storage-service (`listLargestAttachmentsInternal`)
+and task-service (`getTaskVisibilityInternal`, one call per non-empty page) in sequence, each as
+the user and organization of the session. Records of tasks the caller cannot read are redacted
+to `sizeBytes` and `uploadedAt`; `nextCursor` seals the storage cursor with authenticated
+encryption bound to the organization and the operation; `503 task.visibility-unavailable` when
+task-service cannot decide. See the [tasks module](../src/modules/tasks/MODULE.md). Deploy order:
+none; both internal routes already ship.
+
 ### Access, archive and trash routes
 
 - The 23 routes of phase P3b-1 follow the task core rules above: the 10 of

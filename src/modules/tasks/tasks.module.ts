@@ -59,6 +59,8 @@ import { TaskApprovalController } from './presentation/http/controllers/approval
 import { OnboardingController } from './presentation/http/controllers/onboarding/onboarding.controller.js';
 import { TaskAttachmentController } from './presentation/http/controllers/attachment/task-attachment.controller.js';
 import { attachmentProviders } from './composition/providers/use-cases/attachment/attachment.provider.js';
+import { largestAttachmentsProviders } from './composition/providers/use-cases/attachment/largest-attachments.provider.js';
+import { LargestAttachmentsController } from './presentation/http/controllers/attachment/largest-attachments.controller.js';
 import { taskGitLinksProviders } from './composition/providers/use-cases/git-links/task-git-links.provider.js';
 import { TaskGitLinksController } from './presentation/http/controllers/git-links/task-git-links.controller.js';
 
@@ -222,6 +224,7 @@ const DETAIL_PROVIDERS: readonly Provider[] = [
     ...taskReportingProviders,
     ...taskCollaborationProviders,
     ...attachmentProviders,
+    ...largestAttachmentsProviders,
     ...taskGitLinksProviders,
   ],
   controllers: [
@@ -238,6 +241,7 @@ const DETAIL_PROVIDERS: readonly Provider[] = [
     TaskApprovalController,
     OnboardingController,
     TaskAttachmentController,
+    LargestAttachmentsController,
     TaskGitLinksController,
   ],
 })
