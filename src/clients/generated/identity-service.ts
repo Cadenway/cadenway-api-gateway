@@ -3465,6 +3465,46 @@ const reauthenticateInternal = async (sessionId: string,
 
 
 
+const getGetRecentAuthenticationInternalUrl = (sessionId: string,) => {
+
+
+
+
+  return `/internal/v1/sessions/${sessionId}/recent-authentication`
+}
+
+/**
+ * Tells the gateway, before it calls another service for a route that needs a recent
+ * authentication (the request of a transfer of ownership of
+ * `openapi/public/organizations.yaml`, served by organization-service), whether the person
+ * of the session proved who they are in the last 10 minutes, by the rules of "Recent
+ * authentication" above. Answers `200` with the window when they did, else
+ * `403 auth.reauthentication-required` with `details.methods`, which the gateway forwards
+ * with its French title and without calling the other service. Reading the window neither
+ * opens nor extends it. A session of another user, an unknown or an ended one, answers
+ * `404 session.not-found`. Internal token: actor `user`, no organization.
+ * @summary Check the recent authentication of a session
+ */
+const getRecentAuthenticationInternal = async (sessionId: string, options?: RequestInit): Promise<getRecentAuthenticationInternalResponse> => {
+
+  const res = await fetchFn(getGetRecentAuthenticationInternalUrl(sessionId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getRecentAuthenticationInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getRecentAuthenticationInternalResponse
+}
+
+
+
 const getRevokeOtherSessionsInternalUrl = (sessionId: string,) => {
 
 
@@ -4498,7 +4538,7 @@ const introspectApiToken = async (apiTokenIntrospectionRequest: ApiTokenIntrospe
 
 
 
-return { discoverSignInMethodsInternal, getDiscoverSignInMethodsInternalUrl, startFederatedSignInInternal, getStartFederatedSignInInternalUrl, completeOAuthSignInInternal, getCompleteOAuthSignInInternalUrl, completeSamlSignInInternal, getCompleteSamlSignInInternalUrl, finishFederatedSignInInternal, getFinishFederatedSignInInternalUrl, signUpInternal, getSignUpInternalUrl, resendSignUpCodeInternal, getResendSignUpCodeInternalUrl, verifySignUpInternal, getVerifySignUpInternalUrl, signInWithPasswordInternal, getSignInWithPasswordInternalUrl, requestSignInCodeInternal, getRequestSignInCodeInternalUrl, signInWithCodeInternal, getSignInWithCodeInternalUrl, inspectSignInChallengeInternal, getInspectSignInChallengeInternalUrl, answerSignInChallengeWithAuthenticatorAppInternal, getAnswerSignInChallengeWithAuthenticatorAppInternalUrl, answerSignInChallengeWithBackupCodeInternal, getAnswerSignInChallengeWithBackupCodeInternalUrl, getSignInChallengeSecurityKeyOptionsInternal, getGetSignInChallengeSecurityKeyOptionsInternalUrl, answerSignInChallengeWithSecurityKeyInternal, getAnswerSignInChallengeWithSecurityKeyInternalUrl, introspectToken, getIntrospectTokenUrl, revokeSession, getRevokeSessionUrl, reserveAvatarUploadInternal, getReserveAvatarUploadInternalUrl, getAvatarUploadStateInternal, getGetAvatarUploadStateInternalUrl, setAvatarInternal, getSetAvatarInternalUrl, deleteAvatarInternal, getDeleteAvatarInternalUrl, getAvatarReferenceInternal, getGetAvatarReferenceInternalUrl, getStatusMessageInternal, getGetStatusMessageInternalUrl, setStatusMessageInternal, getSetStatusMessageInternalUrl, clearStatusMessageInternal, getClearStatusMessageInternalUrl, lookupStatusMessagesInternal, getLookupStatusMessagesInternalUrl, getUser, getGetUserUrl, updateUser, getUpdateUserUrl, switchSessionOrganization, getSwitchSessionOrganizationUrl, requestPasswordResetInternal, getRequestPasswordResetInternalUrl, inspectPasswordResetLinkInternal, getInspectPasswordResetLinkInternalUrl, confirmPasswordResetInternal, getConfirmPasswordResetInternalUrl, reauthenticateInternal, getReauthenticateInternalUrl, revokeOtherSessionsInternal, getRevokeOtherSessionsInternalUrl, getNotificationRecipientInternal, getGetNotificationRecipientInternalUrl, getVerifiedEmailInternal, getGetVerifiedEmailInternalUrl, listUserSessionsInternal, getListUserSessionsInternalUrl, changePasswordInternal, getChangePasswordInternalUrl, requestEmailChangeInternal, getRequestEmailChangeInternalUrl, confirmEmailChangeInternal, getConfirmEmailChangeInternalUrl, scheduleAccountDeletionInternal, getScheduleAccountDeletionInternalUrl, getTwoStepVerificationInternal, getGetTwoStepVerificationInternalUrl, disableTwoStepVerificationInternal, getDisableTwoStepVerificationInternalUrl, startAuthenticatorAppSetupInternal, getStartAuthenticatorAppSetupInternalUrl, confirmAuthenticatorAppSetupInternal, getConfirmAuthenticatorAppSetupInternalUrl, regenerateBackupCodesInternal, getRegenerateBackupCodesInternalUrl, startSecurityKeyRegistrationInternal, getStartSecurityKeyRegistrationInternalUrl, addSecurityKeyInternal, getAddSecurityKeyInternalUrl, removeSecurityKeyInternal, getRemoveSecurityKeyInternalUrl, getAuthenticationPolicyInternal, getGetAuthenticationPolicyInternalUrl, updateAuthenticationPolicyInternal, getUpdateAuthenticationPolicyInternalUrl, issueRealtimeTicketInternal, getIssueRealtimeTicketInternalUrl, redeemRealtimeTicketInternal, getRedeemRealtimeTicketInternalUrl, createApiTokenInternal, getCreateApiTokenInternalUrl, listApiTokensInternal, getListApiTokensInternalUrl, revokeApiTokenInternal, getRevokeApiTokenInternalUrl, introspectApiToken, getIntrospectApiTokenUrl };
+return { discoverSignInMethodsInternal, getDiscoverSignInMethodsInternalUrl, startFederatedSignInInternal, getStartFederatedSignInInternalUrl, completeOAuthSignInInternal, getCompleteOAuthSignInInternalUrl, completeSamlSignInInternal, getCompleteSamlSignInInternalUrl, finishFederatedSignInInternal, getFinishFederatedSignInInternalUrl, signUpInternal, getSignUpInternalUrl, resendSignUpCodeInternal, getResendSignUpCodeInternalUrl, verifySignUpInternal, getVerifySignUpInternalUrl, signInWithPasswordInternal, getSignInWithPasswordInternalUrl, requestSignInCodeInternal, getRequestSignInCodeInternalUrl, signInWithCodeInternal, getSignInWithCodeInternalUrl, inspectSignInChallengeInternal, getInspectSignInChallengeInternalUrl, answerSignInChallengeWithAuthenticatorAppInternal, getAnswerSignInChallengeWithAuthenticatorAppInternalUrl, answerSignInChallengeWithBackupCodeInternal, getAnswerSignInChallengeWithBackupCodeInternalUrl, getSignInChallengeSecurityKeyOptionsInternal, getGetSignInChallengeSecurityKeyOptionsInternalUrl, answerSignInChallengeWithSecurityKeyInternal, getAnswerSignInChallengeWithSecurityKeyInternalUrl, introspectToken, getIntrospectTokenUrl, revokeSession, getRevokeSessionUrl, reserveAvatarUploadInternal, getReserveAvatarUploadInternalUrl, getAvatarUploadStateInternal, getGetAvatarUploadStateInternalUrl, setAvatarInternal, getSetAvatarInternalUrl, deleteAvatarInternal, getDeleteAvatarInternalUrl, getAvatarReferenceInternal, getGetAvatarReferenceInternalUrl, getStatusMessageInternal, getGetStatusMessageInternalUrl, setStatusMessageInternal, getSetStatusMessageInternalUrl, clearStatusMessageInternal, getClearStatusMessageInternalUrl, lookupStatusMessagesInternal, getLookupStatusMessagesInternalUrl, getUser, getGetUserUrl, updateUser, getUpdateUserUrl, switchSessionOrganization, getSwitchSessionOrganizationUrl, requestPasswordResetInternal, getRequestPasswordResetInternalUrl, inspectPasswordResetLinkInternal, getInspectPasswordResetLinkInternalUrl, confirmPasswordResetInternal, getConfirmPasswordResetInternalUrl, reauthenticateInternal, getReauthenticateInternalUrl, getRecentAuthenticationInternal, getGetRecentAuthenticationInternalUrl, revokeOtherSessionsInternal, getRevokeOtherSessionsInternalUrl, getNotificationRecipientInternal, getGetNotificationRecipientInternalUrl, getVerifiedEmailInternal, getGetVerifiedEmailInternalUrl, listUserSessionsInternal, getListUserSessionsInternalUrl, changePasswordInternal, getChangePasswordInternalUrl, requestEmailChangeInternal, getRequestEmailChangeInternalUrl, confirmEmailChangeInternal, getConfirmEmailChangeInternalUrl, scheduleAccountDeletionInternal, getScheduleAccountDeletionInternalUrl, getTwoStepVerificationInternal, getGetTwoStepVerificationInternalUrl, disableTwoStepVerificationInternal, getDisableTwoStepVerificationInternalUrl, startAuthenticatorAppSetupInternal, getStartAuthenticatorAppSetupInternalUrl, confirmAuthenticatorAppSetupInternal, getConfirmAuthenticatorAppSetupInternalUrl, regenerateBackupCodesInternal, getRegenerateBackupCodesInternalUrl, startSecurityKeyRegistrationInternal, getStartSecurityKeyRegistrationInternalUrl, addSecurityKeyInternal, getAddSecurityKeyInternalUrl, removeSecurityKeyInternal, getRemoveSecurityKeyInternalUrl, getAuthenticationPolicyInternal, getGetAuthenticationPolicyInternalUrl, updateAuthenticationPolicyInternal, getUpdateAuthenticationPolicyInternalUrl, issueRealtimeTicketInternal, getIssueRealtimeTicketInternalUrl, redeemRealtimeTicketInternal, getRedeemRealtimeTicketInternalUrl, createApiTokenInternal, getCreateApiTokenInternalUrl, listApiTokensInternal, getListApiTokensInternalUrl, revokeApiTokenInternal, getRevokeApiTokenInternalUrl, introspectApiToken, getIntrospectApiTokenUrl };
 };
 
 export type discoverSignInMethodsInternalResponse200 = {
@@ -5829,6 +5869,41 @@ export type reauthenticateInternalResponseError = (reauthenticateInternalRespons
 };
 
 export type reauthenticateInternalResponse = (reauthenticateInternalResponseSuccess | reauthenticateInternalResponseError)
+
+
+export type getRecentAuthenticationInternalResponse200 = {
+  data: RecentAuthentication
+  status: 200
+}
+
+export type getRecentAuthenticationInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type getRecentAuthenticationInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type getRecentAuthenticationInternalResponse403 = {
+  data: RecentAuthenticationRequiredResponse
+  status: 403
+}
+
+export type getRecentAuthenticationInternalResponse404 = {
+  data: SessionNotFoundResponse
+  status: 404
+}
+
+export type getRecentAuthenticationInternalResponseSuccess = (getRecentAuthenticationInternalResponse200) & {
+  headers: Headers;
+};
+export type getRecentAuthenticationInternalResponseError = (getRecentAuthenticationInternalResponse400 | getRecentAuthenticationInternalResponse401 | getRecentAuthenticationInternalResponse403 | getRecentAuthenticationInternalResponse404) & {
+  headers: Headers;
+};
+
+export type getRecentAuthenticationInternalResponse = (getRecentAuthenticationInternalResponseSuccess | getRecentAuthenticationInternalResponseError)
 
 
 export type revokeOtherSessionsInternalResponse200 = {
