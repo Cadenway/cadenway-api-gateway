@@ -223,6 +223,13 @@ function toProfileChanges(
     ...(body.jobTitle === undefined ? {} : { jobTitle: body.jobTitle }),
     ...(body.timeZone === undefined ? {} : { timeZone: body.timeZone }),
     ...(body.language === undefined ? {} : { language: body.language }),
+    ...(body.dateFormat === undefined ? {} : { dateFormat: body.dateFormat }),
+    ...(body.weekStart === undefined ? {} : { weekStart: body.weekStart }),
+    ...(body.listDensity === undefined ? {} : { listDensity: body.listDensity }),
+    ...(body.reducedMotion === undefined ? {} : { reducedMotion: body.reducedMotion }),
+    ...(body.singleKeyShortcuts === undefined
+      ? {}
+      : { singleKeyShortcuts: body.singleKeyShortcuts }),
   };
 }
 

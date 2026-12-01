@@ -61,5 +61,60 @@ export interface ProfileChanges {
    * @readonly
    */
   readonly language?: 'fr' | 'en' | 'de' | 'es';
+
+  /**
+   * Property dateFormat
+   *
+   * @description
+   * Preference "Format de date"; never `null`.
+   *
+   * @type {'numeric' | 'abbreviated' | 'iso' | undefined}
+   * @readonly
+   */
+  readonly dateFormat?: 'numeric' | 'abbreviated' | 'iso';
+
+  /**
+   * Property weekStart
+   *
+   * @description
+   * Preference "Début de semaine"; never `null`.
+   *
+   * @type {'monday' | 'sunday' | 'saturday' | undefined}
+   * @readonly
+   */
+  readonly weekStart?: 'monday' | 'sunday' | 'saturday';
+
+  /**
+   * Property listDensity
+   *
+   * @description
+   * Preference "Densité des listes"; never `null`.
+   *
+   * @type {'compact' | 'standard' | 'comfortable' | undefined}
+   * @readonly
+   */
+  readonly listDensity?: 'compact' | 'standard' | 'comfortable';
+
+  /**
+   * Property reducedMotion
+   *
+   * @description
+   * Preference "Réduire les animations"; never `null`.
+   *
+   * @type {boolean | undefined}
+   * @readonly
+   */
+  readonly reducedMotion?: boolean;
+
+  /**
+   * Property singleKeyShortcuts
+   *
+   * @description
+   * Preference "Raccourcis à une touche"; never `null`.
+   *
+   * @type {boolean | undefined}
+   * @readonly
+   */
+  readonly singleKeyShortcuts?: boolean;
   // #endregion
 }

@@ -32,6 +32,25 @@ describe('toCurrentUser', () => {
     expect(toCurrentUser(account)).not.toHaveProperty('passwordChangedAt');
   });
 
+  it('passes the five preferences on as identity sends them and invents none', () => {
+    const preferences = {
+      dateFormat: 'abbreviated',
+      weekStart: 'sunday',
+      listDensity: 'compact',
+      reducedMotion: false,
+      singleKeyShortcuts: true,
+    };
+
+    expect(toCurrentUser({ ...account, ...preferences })).toMatchObject(preferences);
+    expect(toCurrentUser({ ...account, reducedMotion: false })).toEqual({
+      ...account,
+      displayName: null,
+      jobTitle: null,
+      timeZone: 'Europe/Paris',
+      reducedMotion: false,
+    });
+  });
+
   it('never passes on a member the public contract does not declare', () => {
     const user = toCurrentUser({ ...account, mfaEnabled: true } as typeof account);
 

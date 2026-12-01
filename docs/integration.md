@@ -40,6 +40,13 @@ mapped to its internal route of `openapi/internal/identity-service.yaml`:
 | `GET /v1/me`                              | Session                        | `GET /internal/v1/users/{userId}`, `user`                       |
 | `PATCH /v1/me`                            | Cross-site, session            | `PATCH /internal/v1/users/{userId}`, `user`                     |
 
+`GET /v1/me` and `PATCH /v1/me` carry the account preferences of `@cadenway/contracts` 0.50.0
+(`dateFormat`, `weekStart`, `listDensity`, `reducedMotion`, `singleKeyShortcuts`) to and from
+identity-service unchanged: the gateway invents no default, so an answer without them tells the
+client the server cannot save them yet. Deploy order: this gateway release, then identity-service
+with the preferences, before the web application offers them; see the
+[me module](../src/modules/me/MODULE.md).
+
 The status message routes (`@cadenway/contracts` 0.48.0) follow the same pattern; see the
 [me module](../src/modules/me/MODULE.md#status-message) for `If-Match`, `ETag`, retries and errors:
 
