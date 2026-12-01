@@ -39,6 +39,7 @@ import {
   RemoveTaskLabelParams,
   RemoveTaskLabelResponse,
   UnassignTaskParams,
+  DeleteChecklistItemParams,
   UpdateChecklistItemBody,
   UpdateChecklistItemParams,
   UpdateChecklistItemResponse,
@@ -91,6 +92,7 @@ import { ListSubtasks } from '../../../../application/use-cases/queries/subtasks
 import { CreateSubtask } from '../../../../application/use-cases/commands/subtasks/create-subtask/create-subtask.use-case.js';
 import { AddChecklistItem } from '../../../../application/use-cases/commands/checklist/add-checklist-item/add-checklist-item.use-case.js';
 import { UpdateChecklistItem } from '../../../../application/use-cases/commands/checklist/update-checklist-item/update-checklist-item.use-case.js';
+import { DeleteChecklistItem } from '../../../../application/use-cases/commands/checklist/delete-checklist-item/delete-checklist-item.use-case.js';
 import { AssignTask } from '../../../../application/use-cases/commands/assignees/assign-task/assign-task.use-case.js';
 import { UnassignTask } from '../../../../application/use-cases/commands/assignees/unassign-task/unassign-task.use-case.js';
 import { AddTaskLabel } from '../../../../application/use-cases/commands/labels/add-task-label/add-task-label.use-case.js';
@@ -322,6 +324,23 @@ const ADD_CHECKLIST_ITEM_PROBLEMS: AcceptedProblems = {
  * @type {AcceptedProblems}
  */
 const UPDATE_CHECKLIST_ITEM_PROBLEMS: AcceptedProblems = {
+  400: ['request.invalid'],
+  403: ['access.role-insufficient'],
+  404: ['checklist-item.not-found', 'task.not-found', 'task.trashed', 'organization.not-found'],
+  409: ['task.archived'],
+  412: ['request.version-mismatch'],
+};
+
+/**
+ * Constant DELETE_CHECKLIST_ITEM_PROBLEMS
+ *
+ * @description
+ * Client errors of task-service that `DELETE /v1/tasks/{taskKey}/checklist-items/{checklistItemId}` answers as they
+ * are: the codes its public operation declares. Any other is `503 upstream.failed`.
+ *
+ * @type {AcceptedProblems}
+ */
+const DELETE_CHECKLIST_ITEM_PROBLEMS: AcceptedProblems = {
   400: ['request.invalid'],
   403: ['access.role-insufficient'],
   404: ['checklist-item.not-found', 'task.not-found', 'task.trashed', 'organization.not-found'],
@@ -569,6 +588,17 @@ export class TasksController {
   private readonly checklistChange: UpdateChecklistItem;
 
   /**
+   * Property checklistRemoval
+   *
+   * @description
+   * Use case `DeleteChecklistItem`.
+   *
+   * @type {DeleteChecklistItem}
+   * @readonly
+   */
+  private readonly checklistRemoval: DeleteChecklistItem;
+
+  /**
    * Property assignment
    *
    * @description
@@ -641,6 +671,7 @@ export class TasksController {
    * @param {CreateSubtask} subtaskCreation - Use case `CreateSubtask`.
    * @param {AddChecklistItem} checklistAddition - Use case `AddChecklistItem`.
    * @param {UpdateChecklistItem} checklistChange - Use case `UpdateChecklistItem`.
+   * @param {DeleteChecklistItem} checklistRemoval - Use case `DeleteChecklistItem`.
    * @param {AssignTask} assignment - Use case `AssignTask`.
    * @param {UnassignTask} unassignment - Use case `UnassignTask`.
    * @param {AddTaskLabel} labelAddition - Use case `AddTaskLabel`.
@@ -659,6 +690,7 @@ export class TasksController {
     @Inject(CreateSubtask) subtaskCreation: CreateSubtask,
     @Inject(AddChecklistItem) checklistAddition: AddChecklistItem,
     @Inject(UpdateChecklistItem) checklistChange: UpdateChecklistItem,
+    @Inject(DeleteChecklistItem) checklistRemoval: DeleteChecklistItem,
     @Inject(AssignTask) assignment: AssignTask,
     @Inject(UnassignTask) unassignment: UnassignTask,
     @Inject(AddTaskLabel) labelAddition: AddTaskLabel,
@@ -675,6 +707,7 @@ export class TasksController {
     this.subtaskCreation = subtaskCreation;
     this.checklistAddition = checklistAddition;
     this.checklistChange = checklistChange;
+    this.checklistRemoval = checklistRemoval;
     this.assignment = assignment;
     this.unassignment = unassignment;
     this.labelAddition = labelAddition;
@@ -1090,6 +1123,37 @@ export class TasksController {
         this.checklistChange.execute(params.taskKey, params.checklistItemId, body, ifMatch),
       ),
     );
+  }
+
+  /**
+   * Method deleteChecklistItem
+   *
+   * @description
+   * `DELETE /v1/tasks/{taskKey}/checklist-items/{checklistItemId}`: removes a checklist item, with `If-Match` relayed unchanged. `204` with the `ETag` task-service answered.
+   *
+   * @param {z.output<typeof DeleteChecklistItemParams>} params - The path parameters.
+   * @param {string | undefined} ifMatch - `If-Match` of the request, relayed unchanged.
+   * @param {Response} response - Response, for its headers.
+   * @returns {Promise<void>} Resolves once the item is removed.
+   */
+  @Delete('tasks/:taskKey/checklist-items/:checklistItemId')
+  @HttpCode(204)
+  @CredentialGuard.requires({
+    operationId: 'deleteChecklistItem',
+    security: [{ sessionCookie: [] }, { apiToken: ['tasks:write'] }],
+    organization: true,
+    organizationPrecondition: true,
+  })
+  public async deleteChecklistItem(
+    @Param(new ZodValidationPipe(DeleteChecklistItemParams))
+    params: z.output<typeof DeleteChecklistItemParams>,
+    @IfMatchHeader() ifMatch: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<void> {
+    const version: number = await relayProblems(DELETE_CHECKLIST_ITEM_PROBLEMS, () =>
+      this.checklistRemoval.execute(params.taskKey, params.checklistItemId, ifMatch),
+    );
+    response.setHeader('ETag', formatEtag(version));
   }
 
   /**

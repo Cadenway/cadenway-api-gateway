@@ -22,6 +22,7 @@ import { AssignTask } from './application/use-cases/commands/assignees/assign-ta
 import { UnassignTask } from './application/use-cases/commands/assignees/unassign-task/unassign-task.use-case.js';
 import { AddChecklistItem } from './application/use-cases/commands/checklist/add-checklist-item/add-checklist-item.use-case.js';
 import { UpdateChecklistItem } from './application/use-cases/commands/checklist/update-checklist-item/update-checklist-item.use-case.js';
+import { DeleteChecklistItem } from './application/use-cases/commands/checklist/delete-checklist-item/delete-checklist-item.use-case.js';
 import { AddTaskLabel } from './application/use-cases/commands/labels/add-task-label/add-task-label.use-case.js';
 import { RemoveTaskLabel } from './application/use-cases/commands/labels/remove-task-label/remove-task-label.use-case.js';
 import { CreateSubtask } from './application/use-cases/commands/subtasks/create-subtask/create-subtask.use-case.js';
@@ -115,6 +116,11 @@ const PROVIDERS: readonly FactoryProvider[] = [
     provide: UpdateChecklistItem,
     inject: [TASK_REGISTRY],
     useFactory: (registry: TaskRegistry): UpdateChecklistItem => new UpdateChecklistItem(registry),
+  },
+  {
+    provide: DeleteChecklistItem,
+    inject: [TASK_REGISTRY],
+    useFactory: (registry: TaskRegistry): DeleteChecklistItem => new DeleteChecklistItem(registry),
   },
   {
     provide: AddTaskLabel,

@@ -403,6 +403,10 @@ request → auth guard (token) → scope guard → organization context → rate
   future secondary part.
 - `GET /v1/tasks/{taskKey}/git-links` reads the task through task-service, then relays the page
   read to integration-service (`INTEGRATION_SERVICE_URL`) for the same user and organization.
+- `DELETE /v1/tasks/{taskKey}/checklist-items/{checklistItemId}` (`@cadenway/contracts` 0.50.0)
+  relays `deleteChecklistItemInternal` once, with `If-Match`, and answers `204` with the `ETag`
+  of the task. Deploy order: task-service may ship its internal route before or after this
+  gateway release; until it serves it, the route answers `503 upstream.failed` and changes nothing.
 
 ### Access, archive and trash routes
 

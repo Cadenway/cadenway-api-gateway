@@ -144,6 +144,11 @@ export function taskDetailCore(): z.output<typeof GetTaskDetailInternalResponse>
 export const UNASSIGNED_VERSION = 13;
 
 /**
+ * Version of the task the fake answers on the removal of a checklist item.
+ */
+export const CHECKLIST_ITEM_REMOVED_VERSION = 14;
+
+/**
  * Version of the space the fake answers on giving or changing a grant of the space.
  */
 export const SPACE_GRANT_VERSION = 8;
@@ -453,6 +458,7 @@ export function createFakeTask(): FakeTask {
       task(AssignTaskInternalResponse, 'put', '/v1/tasks/{taskKey}/assignees/{userId}'),
     ),
     unassignTask: vi.fn(() => Promise.resolve(UNASSIGNED_VERSION)),
+    deleteChecklistItem: vi.fn(() => Promise.resolve(CHECKLIST_ITEM_REMOVED_VERSION)),
     addTaskLabel: vi.fn(
       task(AddTaskLabelInternalResponse, 'post', '/v1/tasks/{taskKey}/labels/add'),
     ),

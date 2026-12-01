@@ -422,6 +422,7 @@ describe('the security of every route against the public contracts', () => {
         'createSubtask',
         'addChecklistItem',
         'updateChecklistItem',
+        'deleteChecklistItem',
         'assignTask',
         'unassignTask',
         'addTaskLabel',

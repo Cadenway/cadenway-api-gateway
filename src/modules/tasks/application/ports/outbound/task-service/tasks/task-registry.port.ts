@@ -172,6 +172,23 @@ export interface TaskRegistry {
   ): Promise<TaskServiceDocument>;
 
   /**
+   * Method deleteChecklistItem
+   *
+   * @description
+   * `DELETE /internal/v1/tasks/{taskKey}/checklist-items/{checklistItemId}`. Removes an item of the checklist of a task.
+   *
+   * @param {string} taskKey - Key of the task.
+   * @param {string} checklistItemId - Id of the checklist item.
+   * @param {string | undefined} ifMatch - `If-Match` of the public request.
+   * @returns {Promise<number>} The version of the task after the change.
+   */
+  deleteChecklistItem(
+    taskKey: string,
+    checklistItemId: string,
+    ifMatch: string | undefined,
+  ): Promise<number>;
+
+  /**
    * Method assignTask
    *
    * @description

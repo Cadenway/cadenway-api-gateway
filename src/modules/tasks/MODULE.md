@@ -19,33 +19,34 @@ returning its public path. The producer owns all work log authorization and dura
 
 ## API
 
-| Public route                                                  | Internal call                                                                                                              | Token scope   |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `POST /v1/tasks/bulk-actions`                                 | `POST /internal/v1/tasks/bulk-actions`                                                                                     | `tasks:write` |
-| `POST /v1/tasks/{taskKey}/duplicate`                          | `POST /internal/v1/tasks/{taskKey}/duplicate`                                                                              | `tasks:write` |
-| `GET /v1/lists/{listId}/tasks`                                | `GET /internal/v1/lists/{listId}/tasks`                                                                                    | `tasks:read`  |
-| `QUERY /v1/lists/{listId}/tasks`                              | `QUERY /internal/v1/lists/{listId}/tasks`                                                                                  | `tasks:read`  |
-| `POST /v1/lists/{listId}/tasks`                               | `POST /internal/v1/lists/{listId}/tasks`                                                                                   | `tasks:write` |
-| `GET /v1/lists/{listId}/task-groups`                          | `GET /internal/v1/lists/{listId}/task-groups`                                                                              | `tasks:read`  |
-| `QUERY /v1/lists/{listId}/task-groups`                        | `QUERY /internal/v1/lists/{listId}/task-groups`                                                                            | `tasks:read`  |
-| `QUERY /v1/lists/{listId}/workload`                           | `QUERY /internal/v1/lists/{listId}/workload`                                                                               | `tasks:read`  |
-| `QUERY /v1/lists/{listId}/tasks/export`                       | `QUERY /internal/v1/lists/{listId}/tasks/export`                                                                           | `tasks:read`  |
-| `GET /v1/tasks/{taskKey}`                                     | `GET /internal/v1/tasks/{taskKey}`                                                                                         | `tasks:read`  |
-| `PATCH /v1/tasks/{taskKey}`                                   | `PATCH /internal/v1/tasks/{taskKey}`                                                                                       | `tasks:write` |
-| `GET /v1/tasks/{taskKey}/detail`                              | `GET /internal/v1/tasks/{taskKey}/detail` (aggregate)                                                                      | `tasks:read`  |
-| `GET /v1/tasks/{taskKey}/subtasks`                            | `GET /internal/v1/tasks/{taskKey}/subtasks`                                                                                | `tasks:read`  |
-| `POST /v1/tasks/{taskKey}/subtasks`                           | `POST /internal/v1/tasks/{taskKey}/subtasks`                                                                               | `tasks:write` |
-| `POST /v1/tasks/{taskKey}/checklist-items`                    | `POST /internal/v1/tasks/{taskKey}/checklist-items`                                                                        | `tasks:write` |
-| `PATCH /v1/tasks/{taskKey}/checklist-items/{checklistItemId}` | `PATCH /internal/v1/tasks/{taskKey}/checklist-items/{checklistItemId}`                                                     | `tasks:write` |
-| `PUT /v1/tasks/{taskKey}/assignees/{userId}`                  | `PUT /internal/v1/tasks/{taskKey}/assignees/{userId}`                                                                      | `tasks:write` |
-| `DELETE /v1/tasks/{taskKey}/assignees/{userId}`               | `DELETE /internal/v1/tasks/{taskKey}/assignees/{userId}`                                                                   | `tasks:write` |
-| `POST /v1/tasks/{taskKey}/labels/add`                         | `POST /internal/v1/tasks/{taskKey}/labels/add`                                                                             | `tasks:write` |
-| `POST /v1/tasks/{taskKey}/labels/remove`                      | `POST /internal/v1/tasks/{taskKey}/labels/remove`                                                                          | `tasks:write` |
-| `GET /v1/tasks/{taskKey}/git-links`                           | `GET /internal/v1/tasks/{taskKey}` (task-service), then `GET /internal/v1/tasks/{taskKey}/git-links` (integration-service) | `tasks:read`  |
-| `GET /v1/tasks/{taskKey}/activity`                            | `GET /internal/v1/tasks/{taskKey}/activity`                                                                                | `tasks:read`  |
-| `GET /v1/labels`                                              | `GET /internal/v1/labels`                                                                                                  | `tasks:read`  |
-| `GET /v1/me/tasks`                                            | `GET /internal/v1/users/{userId}/tasks`                                                                                    | `tasks:read`  |
-| `GET /v1/me/home`                                             | `GET /internal/v1/users/{userId}/home`                                                                                     | `tasks:read`  |
+| Public route                                                   | Internal call                                                                                                              | Token scope   |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `POST /v1/tasks/bulk-actions`                                  | `POST /internal/v1/tasks/bulk-actions`                                                                                     | `tasks:write` |
+| `POST /v1/tasks/{taskKey}/duplicate`                           | `POST /internal/v1/tasks/{taskKey}/duplicate`                                                                              | `tasks:write` |
+| `GET /v1/lists/{listId}/tasks`                                 | `GET /internal/v1/lists/{listId}/tasks`                                                                                    | `tasks:read`  |
+| `QUERY /v1/lists/{listId}/tasks`                               | `QUERY /internal/v1/lists/{listId}/tasks`                                                                                  | `tasks:read`  |
+| `POST /v1/lists/{listId}/tasks`                                | `POST /internal/v1/lists/{listId}/tasks`                                                                                   | `tasks:write` |
+| `GET /v1/lists/{listId}/task-groups`                           | `GET /internal/v1/lists/{listId}/task-groups`                                                                              | `tasks:read`  |
+| `QUERY /v1/lists/{listId}/task-groups`                         | `QUERY /internal/v1/lists/{listId}/task-groups`                                                                            | `tasks:read`  |
+| `QUERY /v1/lists/{listId}/workload`                            | `QUERY /internal/v1/lists/{listId}/workload`                                                                               | `tasks:read`  |
+| `QUERY /v1/lists/{listId}/tasks/export`                        | `QUERY /internal/v1/lists/{listId}/tasks/export`                                                                           | `tasks:read`  |
+| `GET /v1/tasks/{taskKey}`                                      | `GET /internal/v1/tasks/{taskKey}`                                                                                         | `tasks:read`  |
+| `PATCH /v1/tasks/{taskKey}`                                    | `PATCH /internal/v1/tasks/{taskKey}`                                                                                       | `tasks:write` |
+| `GET /v1/tasks/{taskKey}/detail`                               | `GET /internal/v1/tasks/{taskKey}/detail` (aggregate)                                                                      | `tasks:read`  |
+| `GET /v1/tasks/{taskKey}/subtasks`                             | `GET /internal/v1/tasks/{taskKey}/subtasks`                                                                                | `tasks:read`  |
+| `POST /v1/tasks/{taskKey}/subtasks`                            | `POST /internal/v1/tasks/{taskKey}/subtasks`                                                                               | `tasks:write` |
+| `POST /v1/tasks/{taskKey}/checklist-items`                     | `POST /internal/v1/tasks/{taskKey}/checklist-items`                                                                        | `tasks:write` |
+| `PATCH /v1/tasks/{taskKey}/checklist-items/{checklistItemId}`  | `PATCH /internal/v1/tasks/{taskKey}/checklist-items/{checklistItemId}`                                                     | `tasks:write` |
+| `DELETE /v1/tasks/{taskKey}/checklist-items/{checklistItemId}` | `DELETE /internal/v1/tasks/{taskKey}/checklist-items/{checklistItemId}`                                                    | `tasks:write` |
+| `PUT /v1/tasks/{taskKey}/assignees/{userId}`                   | `PUT /internal/v1/tasks/{taskKey}/assignees/{userId}`                                                                      | `tasks:write` |
+| `DELETE /v1/tasks/{taskKey}/assignees/{userId}`                | `DELETE /internal/v1/tasks/{taskKey}/assignees/{userId}`                                                                   | `tasks:write` |
+| `POST /v1/tasks/{taskKey}/labels/add`                          | `POST /internal/v1/tasks/{taskKey}/labels/add`                                                                             | `tasks:write` |
+| `POST /v1/tasks/{taskKey}/labels/remove`                       | `POST /internal/v1/tasks/{taskKey}/labels/remove`                                                                          | `tasks:write` |
+| `GET /v1/tasks/{taskKey}/git-links`                            | `GET /internal/v1/tasks/{taskKey}` (task-service), then `GET /internal/v1/tasks/{taskKey}/git-links` (integration-service) | `tasks:read`  |
+| `GET /v1/tasks/{taskKey}/activity`                             | `GET /internal/v1/tasks/{taskKey}/activity`                                                                                | `tasks:read`  |
+| `GET /v1/labels`                                               | `GET /internal/v1/labels`                                                                                                  | `tasks:read`  |
+| `GET /v1/me/tasks`                                             | `GET /internal/v1/users/{userId}/tasks`                                                                                    | `tasks:read`  |
+| `GET /v1/me/home`                                              | `GET /internal/v1/users/{userId}/home`                                                                                     | `tasks:read`  |
 
 `POST /v1/tasks/bulk-actions` relays an atomic action to `POST /internal/v1/tasks/bulk-actions` with `tasks:write` and an optional `Idempotency-Key`. The gateway validates and forwards the request once; task-service owns the action and its atomicity. Bulk `404` responses omit all upstream details to avoid disclosing hidden targets.
 
@@ -73,8 +74,13 @@ returning its public path. The producer owns all work log authorization and dura
   credential, never one the request names; `home` relays the `today` of the caller.
 - Creations answer `201` with `Location: /v1/tasks/<key>` and the `ETag` of the task; a checklist
   item with `Location: /v1/tasks/<key>/checklist-items/<checklistItemId>`, its id read from the
-  `Location` task-service answers. The unassignment answers `204` with the `ETag` task-service
-  sent. The label routes answer `200`. A call with `If-Match` is never retried by the internal
+  `Location` task-service answers. The unassignment and the removal of a checklist item answer `204` with the `ETag`
+  task-service sent. The removal relays `404 checklist-item.not-found` for an id the task does not
+  have, a removal already made included, and is never retried: a repeat after a lost answer would
+  answer that `404` for a removal that succeeded. Deploy order: task-service with
+  `deleteChecklistItemInternal` can ship before or after this gateway release; until it ships, its
+  `404 http.not-found` is a client error the public operation does not declare, so the route
+  answers `503 upstream.failed` (`details.service: task-service`) and nothing changes. The label routes answer `200`. A call with `If-Match` is never retried by the internal
   HTTP client: a repeat after a change that succeeded would answer `412`. A blank `If-Match`,
   or a body that is zero-byte or not JSON in UTF-8 on a route whose contract requires one,
   answers `400 request.invalid` before any call.

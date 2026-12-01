@@ -877,6 +877,76 @@ describe('the task core routes against task-service over HTTP', () => {
     expect(taskCalls[0]?.headers.get('If-Match')).toBe('"12"');
   });
 
+  it('removes a checklist item as the session user, relaying If-Match and answering 204 with the ETag', async () => {
+    const itemId = '019a7c00-1a2b-7c3d-8e4f-5a6b7c8d9e10';
+    taskService(
+      'delete',
+      `/internal/v1/tasks/CAD-482/checklist-items/${itemId}`,
+      () => new Response(null, { status: 204, headers: { ETag: '"15"' } }),
+    );
+
+    const response: request.Response = await send(
+      'delete',
+      '/v1/tasks/{taskKey}/checklist-items/{checklistItemId}',
+      `/v1/tasks/CAD-482/checklist-items/${itemId}`,
+      { headers: { 'If-Match': '"14"' } },
+    );
+
+    expect(response.status, JSON.stringify(response.body)).toBe(204);
+    expect(response.headers.etag).toBe('"15"');
+    expect(response.text).toBe('');
+    expect(taskCalls).toHaveLength(1);
+    expect(taskCalls[0]?.route).toBe(`DELETE /internal/v1/tasks/CAD-482/checklist-items/${itemId}`);
+    expect(taskCalls[0]?.headers.get('If-Match')).toBe('"14"');
+    expect(taskCalls[0]?.principal).toMatchObject({
+      actor: { type: 'user', id: CAMILLE.id },
+      organizationId: ATELIER_NORD_ID,
+    });
+  });
+
+  it('answers the removal of an item the task no longer has 404 checklist-item.not-found', async () => {
+    const itemId = '019a7c00-1a2b-7c3d-8e4f-5a6b7c8d9e11';
+    taskService('delete', `/internal/v1/tasks/CAD-482/checklist-items/${itemId}`, () =>
+      HttpResponse.json(
+        { type: 'about:blank', title: 'Not Found', status: 404, code: 'checklist-item.not-found' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      ),
+    );
+
+    const response: request.Response = await send(
+      'delete',
+      '/v1/tasks/{taskKey}/checklist-items/{checklistItemId}',
+      `/v1/tasks/CAD-482/checklist-items/${itemId}`,
+    );
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({ code: 'checklist-item.not-found' });
+    expect(taskCalls).toHaveLength(1);
+    expect(taskCalls[0]?.headers.get('If-Match')).toBeNull();
+  });
+
+  it('answers a checklist item removal task-service does not serve yet as an unavailable upstream', async () => {
+    const itemId = '019a7c00-1a2b-7c3d-8e4f-5a6b7c8d9e12';
+    taskService('delete', `/internal/v1/tasks/CAD-482/checklist-items/${itemId}`, () =>
+      HttpResponse.json(
+        { type: 'about:blank', title: 'Not Found', status: 404, code: 'http.not-found' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      ),
+    );
+
+    const response: request.Response = await send(
+      'delete',
+      '/v1/tasks/{taskKey}/checklist-items/{checklistItemId}',
+      `/v1/tasks/CAD-482/checklist-items/${itemId}`,
+    );
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'upstream.failed',
+      details: { service: 'task-service' },
+    });
+  });
+
   it('answers a task the caller does not see 404 task.not-found, as task-service does', async () => {
     taskService('get', '/internal/v1/tasks/CAD-999', () =>
       HttpResponse.json(
