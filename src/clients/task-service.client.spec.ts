@@ -581,6 +581,13 @@ const CHANGES: readonly Change[] = [
       client.updateChecklistItem('CAD-482', ITEM_ID, { done: true }, ifMatch),
   },
   {
+    name: 'deleteChecklistItem',
+    method: 'delete',
+    path: `/internal/v1/tasks/CAD-482/checklist-items/${ITEM_ID}`,
+    conditional: true,
+    send: (client, ifMatch) => client.deleteChecklistItem('CAD-482', ITEM_ID, ifMatch),
+  },
+  {
     name: 'assignTask',
     method: 'put',
     path: `/internal/v1/tasks/CAD-482/assignees/${CAMILLE.id}`,
@@ -1778,6 +1785,54 @@ describe('TaskServiceClient against task-service over HTTP', () => {
     ).rejects.toMatchObject({ problem: { status: 503, code: 'upstream.unavailable' } });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.ifMatch).toBe('"12"');
+  });
+
+  it('removes a checklist item as the user of the context and reads the version of its 204', async () => {
+    answer(
+      'delete',
+      `/internal/v1/tasks/CAD-482/checklist-items/${ITEM_ID}`,
+      () => new Response(null, { status: 204, headers: { ETag: '"14"' } }),
+    );
+
+    await expect(
+      asCamille(() => client.deleteChecklistItem('CAD-482', ITEM_ID, '"13"')),
+    ).resolves.toBe(14);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      method: 'DELETE',
+      url: `/internal/v1/tasks/CAD-482/checklist-items/${ITEM_ID}`,
+      ifMatch: '"13"',
+      principal: {
+        issuer: GATEWAY_ISSUER,
+        actor: { type: 'user', id: CAMILLE.id },
+        organizationId: ATELIER_NORD_ID,
+      },
+    });
+  });
+
+  it('answers a checklist item removal without a strong ETag as 503 upstream.failed', async () => {
+    answer(
+      'delete',
+      `/internal/v1/tasks/CAD-482/checklist-items/${ITEM_ID}`,
+      () => new Response(null, { status: 204 }),
+    );
+
+    await expect(
+      asCamille(() => client.deleteChecklistItem('CAD-482', ITEM_ID, undefined)),
+    ).rejects.toMatchObject({ problem: { status: 503, code: 'upstream.failed' } });
+  });
+
+  it('relays 404 checklist-item.not-found of a removal already made', async () => {
+    answer('delete', `/internal/v1/tasks/CAD-482/checklist-items/${ITEM_ID}`, () =>
+      json(
+        { type: 'about:blank', title: 'Not Found', status: 404, code: 'checklist-item.not-found' },
+        404,
+      ),
+    );
+
+    await expect(
+      asCamille(() => client.deleteChecklistItem('CAD-482', ITEM_ID, undefined)),
+    ).rejects.toMatchObject({ problem: { status: 404, code: 'checklist-item.not-found' } });
   });
 
   it('reads the version of an unassignment from the ETag of its 204', async () => {

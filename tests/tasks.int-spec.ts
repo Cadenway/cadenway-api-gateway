@@ -929,6 +929,331 @@ describe('the task core routes against task-service over HTTP', () => {
     expect(taskCalls[0]?.headers.get('If-Match')).toBe('"12"');
   });
 
+  it('removes a checklist item as the session user, relaying If-Match and answering 204 with the ETag', async () => {
+    const itemId = '019a7c00-1a2b-7c3d-8e4f-5a6b7c8d9e10';
+    taskService(
+      'delete',
+      `/internal/v1/tasks/CAD-482/checklist-items/${itemId}`,
+      () => new Response(null, { status: 204, headers: { ETag: '"15"' } }),
+    );
+
+    const response: request.Response = await send(
+      'delete',
+      '/v1/tasks/{taskKey}/checklist-items/{checklistItemId}',
+      `/v1/tasks/CAD-482/checklist-items/${itemId}`,
+      { headers: { 'If-Match': '"14"' } },
+    );
+
+    expect(response.status, JSON.stringify(response.body)).toBe(204);
+    expect(response.headers.etag).toBe('"15"');
+    expect(response.text).toBe('');
+    expect(taskCalls).toHaveLength(1);
+    expect(taskCalls[0]?.route).toBe(`DELETE /internal/v1/tasks/CAD-482/checklist-items/${itemId}`);
+    expect(taskCalls[0]?.headers.get('If-Match')).toBe('"14"');
+    expect(taskCalls[0]?.principal).toMatchObject({
+      actor: { type: 'user', id: CAMILLE.id },
+      organizationId: ATELIER_NORD_ID,
+    });
+  });
+
+  it('answers the removal of an item the task no longer has 404 checklist-item.not-found', async () => {
+    const itemId = '019a7c00-1a2b-7c3d-8e4f-5a6b7c8d9e11';
+    taskService('delete', `/internal/v1/tasks/CAD-482/checklist-items/${itemId}`, () =>
+      HttpResponse.json(
+        { type: 'about:blank', title: 'Not Found', status: 404, code: 'checklist-item.not-found' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      ),
+    );
+
+    const response: request.Response = await send(
+      'delete',
+      '/v1/tasks/{taskKey}/checklist-items/{checklistItemId}',
+      `/v1/tasks/CAD-482/checklist-items/${itemId}`,
+    );
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({ code: 'checklist-item.not-found' });
+    expect(taskCalls).toHaveLength(1);
+    expect(taskCalls[0]?.headers.get('If-Match')).toBeNull();
+  });
+
+  it('answers a checklist item removal task-service does not serve yet as an unavailable upstream', async () => {
+    const itemId = '019a7c00-1a2b-7c3d-8e4f-5a6b7c8d9e12';
+    taskService('delete', `/internal/v1/tasks/CAD-482/checklist-items/${itemId}`, () =>
+      HttpResponse.json(
+        { type: 'about:blank', title: 'Not Found', status: 404, code: 'http.not-found' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      ),
+    );
+
+    const response: request.Response = await send(
+      'delete',
+      '/v1/tasks/{taskKey}/checklist-items/{checklistItemId}',
+      `/v1/tasks/CAD-482/checklist-items/${itemId}`,
+    );
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'upstream.failed',
+      details: { service: 'task-service' },
+    });
+  });
+
+  describe('GET /v1/attachments/largest over HTTP', () => {
+    const readable = {
+      id: '019a7004-3b2c-7d4e-8f5a-6b7c8d9e0f21',
+      taskKey: 'CAD-482',
+      fileName: 'Visite-chantier-Roubaix.mp4',
+      contentType: 'video/mp4',
+      sizeBytes: 25165824,
+      authorUserId: CAMILLE.id,
+      uploadedAt: '2026-10-21T14:12:00Z',
+      version: 1,
+    };
+    const unreadable = {
+      id: '019a7004-3b2c-7d4e-8f5a-6b7c8d9e0f99',
+      taskKey: 'RH-12',
+      fileName: 'Contrat-confidentiel.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: 23068672,
+      authorUserId: null,
+      uploadedAt: '2026-09-03T16:20:00Z',
+      version: 2,
+    };
+    /** A call of organization-service, storage-service or task-service, with its verified token. */
+    interface Received {
+      readonly service: string;
+      readonly route: string;
+      readonly body?: unknown;
+      readonly principal: InternalPrincipal;
+    }
+    let received: Received[] = [];
+
+    /**
+     * Answers the three calls of the route, recording them with their verified internal token.
+     *
+     * @param role - Role organization-service answers.
+     * @param page - Page storage-service answers.
+     * @param visibility - Answer of the visibility decision.
+     */
+    async function upstreams(
+      role: string,
+      page: { items: readonly object[]; nextCursor: string | null },
+      visibility: () => Response,
+    ): Promise<void> {
+      const verifierOf = (audience: string) =>
+        InternalTokenVerifier.create({
+          audience,
+          trustedIssuers: { [GATEWAY_ISSUER]: [keys.publicJwk] },
+        });
+      const organizationVerifier = await verifierOf('organization-service');
+      const storageVerifier = await verifierOf('storage-service');
+      const token = (call: Request) =>
+        (call.headers.get('Authorization') ?? '').replace(/^Bearer /u, '');
+      received = [];
+      network.use(
+        http.get(`${ORGANIZATION_URL}/internal/v1/organization`, async ({ request: call }) => {
+          received.push({
+            service: 'organization-service',
+            route: 'GET /internal/v1/organization',
+            principal: await organizationVerifier.verify(token(call)),
+          });
+          return HttpResponse.json({
+            id: ATELIER_NORD_ID,
+            name: 'Atelier Nord',
+            slug: 'atelier-nord',
+            description: null,
+            website: null,
+            defaultLanguage: 'fr',
+            plan: 'free',
+            memberCount: 18,
+            role,
+            createdAt: '2026-03-02T09:00:00Z',
+            version: 3,
+          });
+        }),
+        http.get(`${STORAGE_URL}/internal/v1/attachments/largest`, async ({ request: call }) => {
+          const url = new URL(call.url);
+          received.push({
+            service: 'storage-service',
+            route: `GET ${decodeURIComponent(`${url.pathname}${url.search}`)}`,
+            principal: await storageVerifier.verify(token(call)),
+          });
+          return HttpResponse.json(page as JsonBodyType);
+        }),
+        http.post(`${TASK_URL}/internal/v1/tasks/visibility`, async ({ request: call }) => {
+          received.push({
+            service: 'task-service',
+            route: 'POST /internal/v1/tasks/visibility',
+            body: (await call.clone().json()) as unknown,
+            principal: await verifier.verify(token(call)),
+          });
+          return visibility();
+        }),
+      );
+    }
+
+    it('redacts unreadable files after one visibility call, with the session user and organization upstream', async () => {
+      await upstreams('admin', { items: [readable, unreadable], nextCursor: null }, () =>
+        HttpResponse.json({ visibleTaskKeys: ['CAD-482'] }),
+      );
+
+      const response = await send(
+        'get',
+        '/v1/attachments/largest',
+        '/v1/attachments/largest?limit=2',
+      );
+
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(response.body).toEqual({
+        items: [
+          { redacted: false, ...readable },
+          { redacted: true, sizeBytes: unreadable.sizeBytes, uploadedAt: unreadable.uploadedAt },
+        ],
+        nextCursor: null,
+      });
+      for (const secret of [
+        unreadable.id,
+        unreadable.taskKey,
+        unreadable.fileName,
+        'application/pdf',
+      ]) {
+        expect(response.text).not.toContain(secret);
+      }
+      expect(received.map(({ service, route }) => `${service} ${route}`)).toEqual([
+        'organization-service GET /internal/v1/organization',
+        'storage-service GET /internal/v1/attachments/largest?limit=2',
+        'task-service POST /internal/v1/tasks/visibility',
+      ]);
+      expect(received[2]?.body).toEqual({ taskKeys: ['CAD-482', 'RH-12'] });
+      for (const { principal } of received) {
+        expect(principal).toMatchObject({
+          actor: { type: 'user', id: CAMILLE.id },
+          organizationId: ATELIER_NORD_ID,
+        });
+      }
+    });
+
+    it('answers an empty page with a sealed cursor that opens on the next request', async () => {
+      await upstreams('owner', { items: [], nextCursor: 'storage-cursor-019a7004' }, () =>
+        HttpResponse.json({ visibleTaskKeys: [] }),
+      );
+
+      const first = await send('get', '/v1/attachments/largest', '/v1/attachments/largest');
+
+      expect(first.status).toBe(200);
+      const { items, nextCursor: sealed } = first.body as { items: unknown[]; nextCursor: string };
+      expect(items).toEqual([]);
+      expect(sealed).not.toContain('storage-cursor');
+      expect(received.map(({ service }) => service)).toEqual([
+        'organization-service',
+        'storage-service',
+      ]);
+
+      await upstreams('owner', { items: [], nextCursor: null }, () =>
+        HttpResponse.json({ visibleTaskKeys: [] }),
+      );
+      const second = await send(
+        'get',
+        '/v1/attachments/largest',
+        `/v1/attachments/largest?cursor=${encodeURIComponent(sealed)}`,
+      );
+
+      expect(second.status).toBe(200);
+      expect(second.body).toEqual({ items: [], nextCursor: null });
+      expect(received[1]?.route).toBe(
+        'GET /internal/v1/attachments/largest?cursor=storage-cursor-019a7004&limit=50',
+      );
+    });
+
+    it('seals a 4 KB storage cursor and relays it unchanged on the next request', async () => {
+      const long = `storage-${'0123456789abcdef'.repeat(256)}`;
+      await upstreams('owner', { items: [], nextCursor: long }, () =>
+        HttpResponse.json({ visibleTaskKeys: [] }),
+      );
+
+      const first = await send('get', '/v1/attachments/largest', '/v1/attachments/largest');
+      const { nextCursor: sealed } = first.body as { nextCursor: string };
+      expect(first.status).toBe(200);
+      expect(sealed).toMatch(/^[A-Za-z0-9_-]+$/u);
+      expect(sealed).not.toContain('0123456789abcdef');
+
+      await upstreams('owner', { items: [], nextCursor: null }, () =>
+        HttpResponse.json({ visibleTaskKeys: [] }),
+      );
+      const second = await send(
+        'get',
+        '/v1/attachments/largest',
+        `/v1/attachments/largest?cursor=${sealed}`,
+      );
+
+      expect(second.status).toBe(200);
+      expect(received[1]?.route).toBe(
+        `GET /internal/v1/attachments/largest?cursor=${long}&limit=50`,
+      );
+    });
+
+    it('lets Node.js refuse a sealed cursor that no longer fits in its 16 KiB of request headers', async () => {
+      const huge = 'x'.repeat(12_500);
+      await upstreams('owner', { items: [], nextCursor: huge }, () =>
+        HttpResponse.json({ visibleTaskKeys: [] }),
+      );
+
+      // Any storage cursor is sealed and answered: the response body has no such bound.
+      const first = await send('get', '/v1/attachments/largest', '/v1/attachments/largest');
+      const { nextCursor: sealed } = first.body as { nextCursor: string };
+      expect(first.status).toBe(200);
+      expect(sealed.length).toBeGreaterThan(16_384);
+
+      // Sending it back exceeds the HTTP parser limit: Node.js answers 431 before any route, so
+      // nothing reaches organization-service, storage-service or task-service.
+      received = [];
+      const second = await request(server)
+        .get(`/v1/attachments/largest?cursor=${sealed}`)
+        .set('Cookie', `__Host-cw_session=${SESSION}`);
+
+      expect(second.status).toBe(431);
+      expect(received).toEqual([]);
+    });
+
+    it('answers 503 task.visibility-unavailable when task-service cannot decide', async () => {
+      await upstreams('owner', { items: [readable, unreadable], nextCursor: null }, () =>
+        HttpResponse.json(
+          {
+            type: 'about:blank',
+            title: 'Service Unavailable',
+            status: 503,
+            code: 'task.visibility-unavailable',
+          },
+          { status: 503, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      );
+
+      const response = await send('get', '/v1/attachments/largest', '/v1/attachments/largest');
+
+      expect(response.status).toBe(503);
+      expect(response.body).toMatchObject({
+        code: 'task.visibility-unavailable',
+        details: { service: 'task-service' },
+      });
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(response.text).not.toContain(readable.fileName);
+    });
+
+    it('refuses a member before reading storage', async () => {
+      await upstreams('member', { items: [readable], nextCursor: null }, () =>
+        HttpResponse.json({ visibleTaskKeys: ['CAD-482'] }),
+      );
+
+      const response = await send('get', '/v1/attachments/largest', '/v1/attachments/largest');
+
+      expect(response.status).toBe(403);
+      expect(response.body).toMatchObject({ code: 'organization.role-forbidden' });
+      expect(received.map(({ service }) => service)).toEqual(['organization-service']);
+    });
+  });
+
   it('answers a task the caller does not see 404 task.not-found, as task-service does', async () => {
     taskService('get', '/internal/v1/tasks/CAD-999', () =>
       HttpResponse.json(

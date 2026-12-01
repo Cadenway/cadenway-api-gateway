@@ -2651,6 +2651,40 @@ export class TaskServiceClient {
   }
 
   /**
+   * Method deleteChecklistItem
+   *
+   * @description
+   * `DELETE /internal/v1/tasks/{taskKey}/checklist-items/{checklistItemId}`, with the `If-Match`
+   * of the public request: `204` with the `ETag` of the task. Never retried, with or without
+   * `If-Match`: a repeat after a lost answer would answer `404 checklist-item.not-found` for a
+   * removal that succeeded.
+   *
+   * @param {string} taskKey - Key of the task.
+   * @param {string} checklistItemId - Id of the item.
+   * @param {string | undefined} ifMatch - `If-Match` of the public request.
+   * @returns {Promise<number>} The version of the task after the change.
+   * @throws {ProblemException} 503 `upstream.failed` without a strong `ETag`.
+   */
+  public async deleteChecklistItem(
+    taskKey: string,
+    checklistItemId: string,
+    ifMatch: string | undefined,
+  ): Promise<number> {
+    const operation = 'deleteChecklistItemInternal';
+    const answer: GeneratedAnswer = await answered(
+      TASK_SERVICE,
+      operation,
+      this.routes.deleteChecklistItemInternal(
+        taskKey,
+        checklistItemId,
+        sentOnce(withHeaders('If-Match', ifMatch)),
+      ),
+    );
+    expectStatus(TASK_SERVICE, operation, answer, 204);
+    return versionOf(operation, answer);
+  }
+
+  /**
    * Method assignTask
    *
    * @description

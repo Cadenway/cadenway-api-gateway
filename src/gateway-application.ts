@@ -119,7 +119,7 @@ const INVITATION_PATH = /^\/v1\/invitations\/[^/]+\/?$/iu;
 const DOCUMENTS_PATH = /^\/v1\/documents(?:\/[^/]+)?\/?$/iu;
 // All routes addressed by a task key, plus the bulk actions and current-organization collections.
 const ORGANIZATION_BOUND_PATH =
-  /^\/v1\/(?:tasks\/[^/]+(?:\/[^/]+)*|organization(?:\/authentication-policy)?|archives\/(?:lists|tasks)|trash\/(?:empty|entries(?:\/[^/]+(?:\/restore)?)?))\/?$/iu;
+  /^\/v1\/(?:tasks\/[^/]+(?:\/[^/]+)*|attachments\/largest|organization(?:\/authentication-policy)?|archives\/(?:lists|tasks)|trash\/(?:empty|entries(?:\/[^/]+(?:\/restore)?)?))\/?$/iu;
 const ONBOARDING_PATH = /^\/v1\/me\/onboarding(?:\/(?:checklist|finish))?\/?$/iu;
 const SEARCH_PATH = /^\/v1\/search\/?$/iu;
 const BILLING_PRIVATE_PATH = /^\/v1\/billing\/(?:subscription|checkout|invoices)\/?$/iu;

@@ -468,8 +468,25 @@ export interface User {
      */
   passwordChangedAt?: string;
   /**
-     * Version of the account. A change of the profile, avatar, password, address,
-     * two-step verification or scheduled deletion makes it the next one.
+     * "Format de date": `numeric` ("08/11/2026"), `abbreviated` ("8 nov. 2026") or `iso`
+     * ("2026-11-08"). identity-service always sends the five preferences from this version
+     * on, `numeric`, `monday`, `standard`, `false` and `true` for an account that never set
+     * them; they are optional here so that the API gateway can move to this version first,
+     * and until then the gateway leaves them out of the public answer, which a client reads
+     * as those defaults.
+     */
+  dateFormat?: string;
+  /** "Début de semaine": `monday`, `sunday` or `saturday`. */
+  weekStart?: string;
+  /** "Densité des listes": `compact`, `standard` or `comfortable`. */
+  listDensity?: string;
+  /** "Réduire les animations"; `false` follows the setting of the device. */
+  reducedMotion?: boolean;
+  /** "Raccourcis à une touche". */
+  singleKeyShortcuts?: boolean;
+  /**
+     * Version of the account. A change of the profile, preferences, avatar, password,
+     * address, two-step verification or scheduled deletion makes it the next one.
      * @minimum 1
      */
   version: number;
@@ -588,6 +605,33 @@ export const ProfilePatchLanguage = {
   es: 'es',
 } as const;
 
+export type ProfilePatchDateFormat = typeof ProfilePatchDateFormat[keyof typeof ProfilePatchDateFormat];
+
+
+export const ProfilePatchDateFormat = {
+  numeric: 'numeric',
+  abbreviated: 'abbreviated',
+  iso: 'iso',
+} as const;
+
+export type ProfilePatchWeekStart = typeof ProfilePatchWeekStart[keyof typeof ProfilePatchWeekStart];
+
+
+export const ProfilePatchWeekStart = {
+  monday: 'monday',
+  sunday: 'sunday',
+  saturday: 'saturday',
+} as const;
+
+export type ProfilePatchListDensity = typeof ProfilePatchListDensity[keyof typeof ProfilePatchListDensity];
+
+
+export const ProfilePatchListDensity = {
+  compact: 'compact',
+  standard: 'standard',
+  comfortable: 'comfortable',
+} as const;
+
 /**
  * JSON Merge Patch of the profile, as the public request carried it.
  */
@@ -617,6 +661,11 @@ export interface ProfilePatch {
      */
   timeZone?: string;
   language?: ProfilePatchLanguage;
+  dateFormat?: ProfilePatchDateFormat;
+  weekStart?: ProfilePatchWeekStart;
+  listDensity?: ProfilePatchListDensity;
+  reducedMotion?: boolean;
+  singleKeyShortcuts?: boolean;
 }
 
 export interface OrganizationChoice {
@@ -3165,8 +3214,11 @@ const getUpdateUserUrl = (userId: string,) => {
  * Applies a JSON Merge Patch to the profile of the account of the actor, as
  * `PATCH /v1/me` says: another id, or an unknown one, answers `404 user.not-found`; a time
  * zone that is not an IANA name answers `400 request.invalid`; `If-Match` is optional
- * (`412 request.version-mismatch`). Emits `user.profile-updated.v1` when something changed.
- * Internal token: actor `user`, no organization.
+ * (`412 request.version-mismatch`). The same patch changes the preferences (`dateFormat`,
+ * `weekStart`, `listDensity`, `reducedMotion`, `singleKeyShortcuts`); a change of one makes
+ * the version of the account the next one. Emits `user.profile-updated.v1` when a member of
+ * the profile changed, with `changed` naming those members only: a patch that changes only
+ * preferences emits nothing. Internal token: actor `user`, no organization.
  * @summary Update the profile of a user
  */
 const updateUser = async (userId: string,

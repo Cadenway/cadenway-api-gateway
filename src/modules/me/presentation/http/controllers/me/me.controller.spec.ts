@@ -74,6 +74,34 @@ describe('GET /v1/me', () => {
     expect(identity.getUser).toHaveBeenCalledWith(CAMILLE.id);
   });
 
+  it('passes the preferences on exactly as identity-service sends them, a later value included', async () => {
+    const preferences = {
+      dateFormat: 'relative',
+      weekStart: 'saturday',
+      listDensity: 'comfortable',
+      reducedMotion: true,
+      singleKeyShortcuts: false,
+    };
+    identity.getUser.mockResolvedValue({ ...CAMILLE, ...preferences });
+
+    const response: request.Response = await getMe(application, CAMILLE_TOKEN);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ ...CAMILLE, ...preferences });
+  });
+
+  it('invents no preference that identity-service leaves out', async () => {
+    identity.getUser.mockResolvedValue({ ...CAMILLE, weekStart: 'monday' });
+
+    const response: request.Response = await getMe(application, CAMILLE_TOKEN);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ ...CAMILLE, weekStart: 'monday' });
+    for (const preference of ['dateFormat', 'listDensity', 'reducedMotion', 'singleKeyShortcuts']) {
+      expect(response.body).not.toHaveProperty(preference);
+    }
+  });
+
   it('answers a conditional read in full, never 304, with the same ETag and no-store', async () => {
     identity.getUser.mockResolvedValue({ ...CAMILLE });
 
@@ -349,6 +377,91 @@ const PROFILE_CASES: readonly RouteCase[] = [
       });
     },
   },
+  {
+    name: 'PATCH /v1/me forwards a preference-only patch to identity-service and answers what it saved',
+    method: 'patch',
+    path: '/v1/me',
+    url: '/v1/me',
+    credential: 'session-without-organization',
+    body: {
+      dateFormat: 'iso',
+      weekStart: 'sunday',
+      listDensity: 'compact',
+      reducedMotion: true,
+      singleKeyShortcuts: false,
+    },
+    arrange: ({ identity }) =>
+      identity.updateUser.mockResolvedValue({
+        ...CAMILLE,
+        dateFormat: 'iso',
+        weekStart: 'sunday',
+        listDensity: 'compact',
+        reducedMotion: true,
+        singleKeyShortcuts: false,
+        version: 4,
+      }),
+    status: 200,
+    check: (response, { identity }) => {
+      expect(identity.updateUser).toHaveBeenCalledWith(
+        CAMILLE.id,
+        {
+          dateFormat: 'iso',
+          weekStart: 'sunday',
+          listDensity: 'compact',
+          reducedMotion: true,
+          singleKeyShortcuts: false,
+        },
+        undefined,
+      );
+      expect(response.body).toMatchObject({
+        dateFormat: 'iso',
+        weekStart: 'sunday',
+        listDensity: 'compact',
+        reducedMotion: true,
+        singleKeyShortcuts: false,
+        version: 4,
+      });
+    },
+  },
+  {
+    name: 'PATCH /v1/me answers without the preferences an identity-service that does not save them',
+    method: 'patch',
+    path: '/v1/me',
+    url: '/v1/me',
+    credential: 'session-without-organization',
+    body: { reducedMotion: true },
+    arrange: ({ identity }) => identity.updateUser.mockResolvedValue({ ...CAMILLE, version: 3 }),
+    status: 200,
+    check: (response) => {
+      for (const preference of [
+        'dateFormat',
+        'weekStart',
+        'listDensity',
+        'reducedMotion',
+        'singleKeyShortcuts',
+      ]) {
+        expect(response.body).not.toHaveProperty(preference);
+      }
+    },
+  },
+  ...[
+    { reducedMotion: null },
+    { dateFormat: null },
+    { weekStart: 'friday' },
+    { listDensity: 1 },
+  ].map((body): RouteCase => ({
+    name: `PATCH /v1/me refuses ${JSON.stringify(body)} before any call`,
+    method: 'patch',
+    path: '/v1/me',
+    url: '/v1/me',
+    credential: 'session-without-organization',
+    body,
+    status: 400,
+    code: 'request.invalid',
+    check: (_response, { identity }) => {
+      expect(identity.updateUser).not.toHaveBeenCalled();
+    },
+  })),
   {
     name: 'PATCH /v1/me refuses a language the contract does not know before any call',
     method: 'patch',

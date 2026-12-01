@@ -22,6 +22,7 @@ import { AssignTask } from './application/use-cases/commands/assignees/assign-ta
 import { UnassignTask } from './application/use-cases/commands/assignees/unassign-task/unassign-task.use-case.js';
 import { AddChecklistItem } from './application/use-cases/commands/checklist/add-checklist-item/add-checklist-item.use-case.js';
 import { UpdateChecklistItem } from './application/use-cases/commands/checklist/update-checklist-item/update-checklist-item.use-case.js';
+import { DeleteChecklistItem } from './application/use-cases/commands/checklist/delete-checklist-item/delete-checklist-item.use-case.js';
 import { AddTaskLabel } from './application/use-cases/commands/labels/add-task-label/add-task-label.use-case.js';
 import { RemoveTaskLabel } from './application/use-cases/commands/labels/remove-task-label/remove-task-label.use-case.js';
 import { CreateSubtask } from './application/use-cases/commands/subtasks/create-subtask/create-subtask.use-case.js';
@@ -58,6 +59,8 @@ import { TaskApprovalController } from './presentation/http/controllers/approval
 import { OnboardingController } from './presentation/http/controllers/onboarding/onboarding.controller.js';
 import { TaskAttachmentController } from './presentation/http/controllers/attachment/task-attachment.controller.js';
 import { attachmentProviders } from './composition/providers/use-cases/attachment/attachment.provider.js';
+import { largestAttachmentsProviders } from './composition/providers/use-cases/attachment/largest-attachments.provider.js';
+import { LargestAttachmentsController } from './presentation/http/controllers/attachment/largest-attachments.controller.js';
 import { taskGitLinksProviders } from './composition/providers/use-cases/git-links/task-git-links.provider.js';
 import { TaskGitLinksController } from './presentation/http/controllers/git-links/task-git-links.controller.js';
 
@@ -115,6 +118,11 @@ const PROVIDERS: readonly FactoryProvider[] = [
     provide: UpdateChecklistItem,
     inject: [TASK_REGISTRY],
     useFactory: (registry: TaskRegistry): UpdateChecklistItem => new UpdateChecklistItem(registry),
+  },
+  {
+    provide: DeleteChecklistItem,
+    inject: [TASK_REGISTRY],
+    useFactory: (registry: TaskRegistry): DeleteChecklistItem => new DeleteChecklistItem(registry),
   },
   {
     provide: AddTaskLabel,
@@ -216,6 +224,7 @@ const DETAIL_PROVIDERS: readonly Provider[] = [
     ...taskReportingProviders,
     ...taskCollaborationProviders,
     ...attachmentProviders,
+    ...largestAttachmentsProviders,
     ...taskGitLinksProviders,
   ],
   controllers: [
@@ -232,6 +241,7 @@ const DETAIL_PROVIDERS: readonly Provider[] = [
     TaskApprovalController,
     OnboardingController,
     TaskAttachmentController,
+    LargestAttachmentsController,
     TaskGitLinksController,
   ],
 })

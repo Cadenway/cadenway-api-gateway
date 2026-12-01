@@ -227,6 +227,41 @@ describe('session guard against identity-service over HTTP', () => {
     ]);
   });
 
+  it('forwards a preference-only PATCH /v1/me to identity-service and answers what it saved, inventing nothing', async () => {
+    const token: string = sessionTokenOf(await signIn());
+    const before: request.Response = await me(token);
+    for (const preference of [
+      'dateFormat',
+      'weekStart',
+      'listDensity',
+      'reducedMotion',
+      'singleKeyShortcuts',
+    ]) {
+      expect(before.body).not.toHaveProperty(preference);
+    }
+
+    const patch = { weekStart: 'sunday', reducedMotion: true };
+    const changed: request.Response = await request(server)
+      .patch('/v1/me')
+      .set('Cookie', `__Host-cw_session=${encodeURIComponent(token)}`)
+      .set('Origin', ALLOWED_ORIGIN)
+      .set('Content-Type', 'application/json')
+      .send(patch);
+    expectPublicResponse('patch', '/v1/me', changed);
+
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    const update = identity.calls.findLast((call) => call.method === 'PATCH');
+    expect(update).toMatchObject({
+      path: `/internal/v1/users/${CAMILLE.id}`,
+      principal: { actor: { type: 'user', id: CAMILLE.id } },
+    });
+    expect(update?.body).toEqual(patch);
+    expect(changed.body).toMatchObject(patch);
+    expect(changed.body).not.toHaveProperty('dateFormat');
+    const after: request.Response = await me(token);
+    expect(after.body).toMatchObject(patch);
+  });
+
   it('signs every call with an internal token for identity-service, with the actor its route accepts', () => {
     expect(identity.calls.length).toBeGreaterThan(0);
     for (const call of identity.calls) {

@@ -17,6 +17,8 @@ export interface IdentityCall {
   readonly method: string;
   readonly path: string;
   readonly principal: InternalPrincipal;
+  /** The JSON body of the call, `{}` without one. */
+  readonly body: Record<string, unknown>;
 }
 
 /**
@@ -35,6 +37,15 @@ interface FakeSession {
  * The window of recent authentication of identity-service, in milliseconds.
  */
 const RECENT_AUTHENTICATION_MS = 10 * 60 * 1000;
+
+/** The account preferences of `@cadenway/contracts` 0.50.0. */
+const PREFERENCES = [
+  'dateFormat',
+  'weekStart',
+  'listDensity',
+  'reducedMotion',
+  'singleKeyShortcuts',
+] as const;
 
 /**
  * A fake identity-service over HTTP, from `openapi/internal/identity-service.yaml`: the sign-in by
@@ -73,6 +84,9 @@ export class FakeIdentityServer {
   private email: string;
   private pendingEmail: string | undefined;
   private passwordChangedAt: string | undefined;
+  /** The preferences saved by `PATCH /internal/v1/users/{userId}`; none until one is saved. */
+  private readonly preferences: Partial<Record<(typeof PREFERENCES)[number], unknown>> = {};
+  private version: number;
 
   private constructor(
     private readonly verifier: InternalTokenVerifier,
@@ -81,6 +95,7 @@ export class FakeIdentityServer {
   ) {
     this.password = password;
     this.email = user.email;
+    this.version = user.version;
     this.server = createServer((request: IncomingMessage, response: ServerResponse) => {
       void this.handle(request, response);
     });
@@ -189,7 +204,7 @@ export class FakeIdentityServer {
       this.problem(response, 401, 'auth.token-invalid');
       return;
     }
-    this.calls.push({ method, path, principal });
+    this.calls.push({ method, path, principal, body });
     const actor: InternalActorType = principal.actor.type;
 
     if (method === 'POST' && path === '/internal/v1/auth/sign-in') {
@@ -286,6 +301,22 @@ export class FakeIdentityServer {
       }
       return;
     }
+    if (method === 'PATCH' && read !== null) {
+      if (actor !== 'user') {
+        this.problem(response, 403, 'auth.actor-not-allowed');
+      } else if (read[1] !== principal.actor.id || read[1] !== this.user.id) {
+        this.problem(response, 404, 'user.not-found');
+      } else {
+        // Saves the preferences only, as an identity-service of contracts 0.50.0 does; the
+        // profile members are not needed by the specs that use this fake.
+        for (const preference of PREFERENCES) {
+          if (preference in body) this.preferences[preference] = body[preference];
+        }
+        this.version += 1;
+        this.json(response, 200, this.account());
+      }
+      return;
+    }
     if (this.handlePasswordReset(method, path, body, actor, response)) {
       return;
     }
@@ -308,6 +339,8 @@ export class FakeIdentityServer {
       ...(this.passwordChangedAt === undefined
         ? {}
         : { passwordChangedAt: this.passwordChangedAt }),
+      ...(this.preferences as Partial<User>),
+      version: this.version,
     };
   }
 

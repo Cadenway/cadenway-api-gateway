@@ -38,6 +38,15 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
 - An older identity-service that omits `displayName`, `jobTitle` or `timeZone` is answered with
   the defaults of the contract (`null`, `null`, `Europe/Paris`) by the shared `toCurrentUser`;
   `passwordChangedAt` is passed on when identity-service sends it and left out otherwise.
+- The preferences of the account (`dateFormat`, `weekStart`, `listDensity`, `reducedMotion`,
+  `singleKeyShortcuts`, `@cadenway/contracts` 0.50.0) are passed on by `toCurrentUser` exactly as
+  identity-service sends them, extensible values included, and never defaulted: the contract makes
+  their absence the sign that the server cannot save them, so an identity-service older than
+  0.50.0 is answered without them. `PATCH /v1/me` checks them with the closed enums and booleans of
+  the public validator (`null` or an unknown value answers `400 request.invalid` before any call)
+  and forwards each one present, member by member, in the patch of
+  `PATCH /internal/v1/users/{userId}`. Deploy order: identity-service with the preferences before
+  the web application offers them; this gateway release can ship first.
 - Passwords and codes are never logged.
 
 ## Status message

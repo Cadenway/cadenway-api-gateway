@@ -40,6 +40,13 @@ mapped to its internal route of `openapi/internal/identity-service.yaml`:
 | `GET /v1/me`                              | Session                        | `GET /internal/v1/users/{userId}`, `user`                       |
 | `PATCH /v1/me`                            | Cross-site, session            | `PATCH /internal/v1/users/{userId}`, `user`                     |
 
+`GET /v1/me` and `PATCH /v1/me` carry the account preferences of `@cadenway/contracts` 0.50.0
+(`dateFormat`, `weekStart`, `listDensity`, `reducedMotion`, `singleKeyShortcuts`) to and from
+identity-service unchanged: the gateway invents no default, so an answer without them tells the
+client the server cannot save them yet. Deploy order: this gateway release, then identity-service
+with the preferences, before the web application offers them; see the
+[me module](../src/modules/me/MODULE.md).
+
 The status message routes (`@cadenway/contracts` 0.48.0) follow the same pattern; see the
 [me module](../src/modules/me/MODULE.md#status-message) for `If-Match`, `ETag`, retries and errors:
 
@@ -419,6 +426,21 @@ request → auth guard (token) → scope guard → organization context → rate
   future secondary part.
 - `GET /v1/tasks/{taskKey}/git-links` reads the task through task-service, then relays the page
   read to integration-service (`INTEGRATION_SERVICE_URL`) for the same user and organization.
+- `DELETE /v1/tasks/{taskKey}/checklist-items/{checklistItemId}` (`@cadenway/contracts` 0.50.0)
+  relays `deleteChecklistItemInternal` once, with `If-Match`, and answers `204` with the `ETag`
+  of the task. Deploy order: task-service may ship its internal route before or after this
+  gateway release; until it serves it, the route answers `503 upstream.failed` and changes nothing.
+
+### Largest attachments
+
+`GET /v1/attachments/largest` (`@cadenway/contracts` 0.50.0) calls organization-service
+(`getOrganizationInternal`, owner or admin), storage-service (`listLargestAttachmentsInternal`)
+and task-service (`getTaskVisibilityInternal`, one call per non-empty page) in sequence, each as
+the user and organization of the session. Records of tasks the caller cannot read are redacted
+to `sizeBytes` and `uploadedAt`; `nextCursor` seals the storage cursor with authenticated
+encryption bound to the organization and the operation; `503 task.visibility-unavailable` when
+task-service cannot decide. See the [tasks module](../src/modules/tasks/MODULE.md). Deploy order:
+none; both internal routes already ship.
 
 ### Access, archive and trash routes
 

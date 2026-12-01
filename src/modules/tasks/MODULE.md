@@ -19,33 +19,34 @@ returning its public path. The producer owns all work log authorization and dura
 
 ## API
 
-| Public route                                                  | Internal call                                                                                                              | Token scope   |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `POST /v1/tasks/bulk-actions`                                 | `POST /internal/v1/tasks/bulk-actions`                                                                                     | `tasks:write` |
-| `POST /v1/tasks/{taskKey}/duplicate`                          | `POST /internal/v1/tasks/{taskKey}/duplicate`                                                                              | `tasks:write` |
-| `GET /v1/lists/{listId}/tasks`                                | `GET /internal/v1/lists/{listId}/tasks`                                                                                    | `tasks:read`  |
-| `QUERY /v1/lists/{listId}/tasks`                              | `QUERY /internal/v1/lists/{listId}/tasks`                                                                                  | `tasks:read`  |
-| `POST /v1/lists/{listId}/tasks`                               | `POST /internal/v1/lists/{listId}/tasks`                                                                                   | `tasks:write` |
-| `GET /v1/lists/{listId}/task-groups`                          | `GET /internal/v1/lists/{listId}/task-groups`                                                                              | `tasks:read`  |
-| `QUERY /v1/lists/{listId}/task-groups`                        | `QUERY /internal/v1/lists/{listId}/task-groups`                                                                            | `tasks:read`  |
-| `QUERY /v1/lists/{listId}/workload`                           | `QUERY /internal/v1/lists/{listId}/workload`                                                                               | `tasks:read`  |
-| `QUERY /v1/lists/{listId}/tasks/export`                       | `QUERY /internal/v1/lists/{listId}/tasks/export`                                                                           | `tasks:read`  |
-| `GET /v1/tasks/{taskKey}`                                     | `GET /internal/v1/tasks/{taskKey}`                                                                                         | `tasks:read`  |
-| `PATCH /v1/tasks/{taskKey}`                                   | `PATCH /internal/v1/tasks/{taskKey}`                                                                                       | `tasks:write` |
-| `GET /v1/tasks/{taskKey}/detail`                              | `GET /internal/v1/tasks/{taskKey}/detail` (aggregate)                                                                      | `tasks:read`  |
-| `GET /v1/tasks/{taskKey}/subtasks`                            | `GET /internal/v1/tasks/{taskKey}/subtasks`                                                                                | `tasks:read`  |
-| `POST /v1/tasks/{taskKey}/subtasks`                           | `POST /internal/v1/tasks/{taskKey}/subtasks`                                                                               | `tasks:write` |
-| `POST /v1/tasks/{taskKey}/checklist-items`                    | `POST /internal/v1/tasks/{taskKey}/checklist-items`                                                                        | `tasks:write` |
-| `PATCH /v1/tasks/{taskKey}/checklist-items/{checklistItemId}` | `PATCH /internal/v1/tasks/{taskKey}/checklist-items/{checklistItemId}`                                                     | `tasks:write` |
-| `PUT /v1/tasks/{taskKey}/assignees/{userId}`                  | `PUT /internal/v1/tasks/{taskKey}/assignees/{userId}`                                                                      | `tasks:write` |
-| `DELETE /v1/tasks/{taskKey}/assignees/{userId}`               | `DELETE /internal/v1/tasks/{taskKey}/assignees/{userId}`                                                                   | `tasks:write` |
-| `POST /v1/tasks/{taskKey}/labels/add`                         | `POST /internal/v1/tasks/{taskKey}/labels/add`                                                                             | `tasks:write` |
-| `POST /v1/tasks/{taskKey}/labels/remove`                      | `POST /internal/v1/tasks/{taskKey}/labels/remove`                                                                          | `tasks:write` |
-| `GET /v1/tasks/{taskKey}/git-links`                           | `GET /internal/v1/tasks/{taskKey}` (task-service), then `GET /internal/v1/tasks/{taskKey}/git-links` (integration-service) | `tasks:read`  |
-| `GET /v1/tasks/{taskKey}/activity`                            | `GET /internal/v1/tasks/{taskKey}/activity`                                                                                | `tasks:read`  |
-| `GET /v1/labels`                                              | `GET /internal/v1/labels`                                                                                                  | `tasks:read`  |
-| `GET /v1/me/tasks`                                            | `GET /internal/v1/users/{userId}/tasks`                                                                                    | `tasks:read`  |
-| `GET /v1/me/home`                                             | `GET /internal/v1/users/{userId}/home`                                                                                     | `tasks:read`  |
+| Public route                                                   | Internal call                                                                                                              | Token scope   |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `POST /v1/tasks/bulk-actions`                                  | `POST /internal/v1/tasks/bulk-actions`                                                                                     | `tasks:write` |
+| `POST /v1/tasks/{taskKey}/duplicate`                           | `POST /internal/v1/tasks/{taskKey}/duplicate`                                                                              | `tasks:write` |
+| `GET /v1/lists/{listId}/tasks`                                 | `GET /internal/v1/lists/{listId}/tasks`                                                                                    | `tasks:read`  |
+| `QUERY /v1/lists/{listId}/tasks`                               | `QUERY /internal/v1/lists/{listId}/tasks`                                                                                  | `tasks:read`  |
+| `POST /v1/lists/{listId}/tasks`                                | `POST /internal/v1/lists/{listId}/tasks`                                                                                   | `tasks:write` |
+| `GET /v1/lists/{listId}/task-groups`                           | `GET /internal/v1/lists/{listId}/task-groups`                                                                              | `tasks:read`  |
+| `QUERY /v1/lists/{listId}/task-groups`                         | `QUERY /internal/v1/lists/{listId}/task-groups`                                                                            | `tasks:read`  |
+| `QUERY /v1/lists/{listId}/workload`                            | `QUERY /internal/v1/lists/{listId}/workload`                                                                               | `tasks:read`  |
+| `QUERY /v1/lists/{listId}/tasks/export`                        | `QUERY /internal/v1/lists/{listId}/tasks/export`                                                                           | `tasks:read`  |
+| `GET /v1/tasks/{taskKey}`                                      | `GET /internal/v1/tasks/{taskKey}`                                                                                         | `tasks:read`  |
+| `PATCH /v1/tasks/{taskKey}`                                    | `PATCH /internal/v1/tasks/{taskKey}`                                                                                       | `tasks:write` |
+| `GET /v1/tasks/{taskKey}/detail`                               | `GET /internal/v1/tasks/{taskKey}/detail` (aggregate)                                                                      | `tasks:read`  |
+| `GET /v1/tasks/{taskKey}/subtasks`                             | `GET /internal/v1/tasks/{taskKey}/subtasks`                                                                                | `tasks:read`  |
+| `POST /v1/tasks/{taskKey}/subtasks`                            | `POST /internal/v1/tasks/{taskKey}/subtasks`                                                                               | `tasks:write` |
+| `POST /v1/tasks/{taskKey}/checklist-items`                     | `POST /internal/v1/tasks/{taskKey}/checklist-items`                                                                        | `tasks:write` |
+| `PATCH /v1/tasks/{taskKey}/checklist-items/{checklistItemId}`  | `PATCH /internal/v1/tasks/{taskKey}/checklist-items/{checklistItemId}`                                                     | `tasks:write` |
+| `DELETE /v1/tasks/{taskKey}/checklist-items/{checklistItemId}` | `DELETE /internal/v1/tasks/{taskKey}/checklist-items/{checklistItemId}`                                                    | `tasks:write` |
+| `PUT /v1/tasks/{taskKey}/assignees/{userId}`                   | `PUT /internal/v1/tasks/{taskKey}/assignees/{userId}`                                                                      | `tasks:write` |
+| `DELETE /v1/tasks/{taskKey}/assignees/{userId}`                | `DELETE /internal/v1/tasks/{taskKey}/assignees/{userId}`                                                                   | `tasks:write` |
+| `POST /v1/tasks/{taskKey}/labels/add`                          | `POST /internal/v1/tasks/{taskKey}/labels/add`                                                                             | `tasks:write` |
+| `POST /v1/tasks/{taskKey}/labels/remove`                       | `POST /internal/v1/tasks/{taskKey}/labels/remove`                                                                          | `tasks:write` |
+| `GET /v1/tasks/{taskKey}/git-links`                            | `GET /internal/v1/tasks/{taskKey}` (task-service), then `GET /internal/v1/tasks/{taskKey}/git-links` (integration-service) | `tasks:read`  |
+| `GET /v1/tasks/{taskKey}/activity`                             | `GET /internal/v1/tasks/{taskKey}/activity`                                                                                | `tasks:read`  |
+| `GET /v1/labels`                                               | `GET /internal/v1/labels`                                                                                                  | `tasks:read`  |
+| `GET /v1/me/tasks`                                             | `GET /internal/v1/users/{userId}/tasks`                                                                                    | `tasks:read`  |
+| `GET /v1/me/home`                                              | `GET /internal/v1/users/{userId}/home`                                                                                     | `tasks:read`  |
 
 `POST /v1/tasks/bulk-actions` relays an atomic action to `POST /internal/v1/tasks/bulk-actions` with `tasks:write` and an optional `Idempotency-Key`. The gateway validates and forwards the request once; task-service owns the action and its atomicity. Bulk `404` responses omit all upstream details to avoid disclosing hidden targets.
 
@@ -73,8 +74,13 @@ returning its public path. The producer owns all work log authorization and dura
   credential, never one the request names; `home` relays the `today` of the caller.
 - Creations answer `201` with `Location: /v1/tasks/<key>` and the `ETag` of the task; a checklist
   item with `Location: /v1/tasks/<key>/checklist-items/<checklistItemId>`, its id read from the
-  `Location` task-service answers. The unassignment answers `204` with the `ETag` task-service
-  sent. The label routes answer `200`. A call with `If-Match` is never retried by the internal
+  `Location` task-service answers. The unassignment and the removal of a checklist item answer `204` with the `ETag`
+  task-service sent. The removal relays `404 checklist-item.not-found` for an id the task does not
+  have, a removal already made included, and is never retried: a repeat after a lost answer would
+  answer that `404` for a removal that succeeded. Deploy order: task-service with
+  `deleteChecklistItemInternal` can ship before or after this gateway release; until it ships, its
+  `404 http.not-found` is a client error the public operation does not declare, so the route
+  answers `503 upstream.failed` (`details.service: task-service`) and nothing changes. The label routes answer `200`. A call with `If-Match` is never retried by the internal
   HTTP client: a repeat after a change that succeeded would answer `412`. A blank `If-Match`,
   or a body that is zero-byte or not JSON in UTF-8 on a route whose contract requires one,
   answers `400 request.invalid` before any call.
@@ -107,6 +113,45 @@ Comments and participants, watchers and dependencies are served by their respect
   Storage operation. Reads require `tasks:read`, writes require `tasks:write`. Storage owns
   upload, verification, download and deletion. Signed capability responses carry `no-store`.
 
+- `GET /v1/attachments/largest` (`listLargestAttachments`, `openapi/public/attachments.yaml`,
+  `LargestAttachmentsController`) serves the "Fichiers les plus volumineux" dialog of
+  Organization > Quotas. Session only (`403 auth.api-token-not-accepted`), current organization,
+  `If-Organization-Match` accepted. Every answer, errors included, carries
+  `Cache-Control: private, no-store` (`ORGANIZATION_BOUND_PATH` of the gateway application).
+  The use case `ListLargestAttachments`:
+  1. opens the public cursor first: a cursor this gateway did not seal for this organization and
+     operation answers `400 request.invalid` (issue `invalid_cursor` on `query.cursor`) before any
+     call;
+  2. reads the current role with `getOrganizationInternal`; neither owner nor admin answers
+     `403 organization.role-forbidden`, an answer about another organization `503 upstream.failed`;
+  3. reads one page of `listLargestAttachmentsInternal` with the opened cursor and `limit`; a `400`
+     on a relayed cursor is the same `400 request.invalid`, a page larger than `limit` is
+     `503 upstream.failed`, `503 storage.unavailable` is relayed;
+  4. decides the distinct task keys of the page (at most 100) with one `getTaskVisibilityInternal`
+     call; an empty page makes none. Any failure of that call answers
+     `503 task.visibility-unavailable` (`details.service: task-service`) without any item;
+  5. keeps every record, in storage order: a readable task gives a `VisibleLargestAttachment`
+     (`redacted: false`, built member by member), any other a `RedactedLargestAttachment` with
+     `redacted`, `sizeBytes` and `uploadedAt` only. No id, file name, media type, task key or
+     author of a redacted record leaves the gateway; the closed public validator fails the answer
+     (`503 upstream.failed`) rather than send a redacted item with another member.
+     The storage cursor may carry the id of a redacted record, so `nextCursor` is sealed with
+     AES-256-GCM (`AesGcmLargestAttachmentCursor`): a random nonce, the organization and the
+     operation as associated data, and a key derived by HKDF from the replica-shared signer secret
+     under its own label, as the inbox cursor does. Every storage cursor is sealed, whatever its
+     length, since the internal contract sets no bound: the sealed cursor is base64url,
+     `ceil((29 + n) * 4 / 3)` characters for an `n`-byte storage cursor, and travels unescaped in
+     the query. The gateway sets no query or URL length limit of its own; the only bound on the
+     way back is the HTTP parser of Node.js, 16 KiB (`http.maxHeaderSize`, not overridden by the
+     start command) for the request line and every header together. A storage cursor of about
+     12 KB or more gives a sealed cursor that no longer fits: Node.js answers that next request
+     `431 Request Header Fields Too Large` and closes the connection before any route, guard or
+     internal call, so the caller cannot read further pages. A 4 KB storage cursor round-trips. The
+     public contract declares no `431`, so storage-service should keep its cursors well below that
+     size. The owners and admins see sizes and dates of tasks
+     they cannot read by the product decision the contract records; the gateway decides only what to
+     withhold, task-service decides visibility. Deploy order: storage-service and task-service
+     already serve both internal routes; this route needs no other release.
 - The nine operations in `openapi/public/goals.yaml` relay goals and key results to task-service.
   They preserve declared scopes, conditional requests and idempotency and rewrite creation locations
   to public paths after validating them.

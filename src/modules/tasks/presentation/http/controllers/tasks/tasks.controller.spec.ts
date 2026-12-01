@@ -16,6 +16,7 @@ import {
 } from '../../../../../../../tests/support/fake-identity.js';
 import {
   ADDED_CHECKLIST_ITEM_ID,
+  CHECKLIST_ITEM_REMOVED_VERSION,
   internalExample,
   taskDetailCore,
   taskProblem,
@@ -271,6 +272,21 @@ const ROUTES: readonly TaskRoute[] = [
     body: { done: true },
     calledWith: [TASK_KEY, ITEM_ID, { done: true }, undefined],
     invalid: { body: { done: 'yes' } },
+  },
+  {
+    method: 'delete',
+    path: '/v1/tasks/{taskKey}/checklist-items/{checklistItemId}',
+    url: `/v1/tasks/${TASK_KEY}/checklist-items/${ITEM_ID}`,
+    call: 'deleteChecklistItem',
+    scope: 'tasks:write',
+    status: 204,
+    headers: { 'If-Match': '"13"' },
+    calledWith: [TASK_KEY, ITEM_ID, '"13"'],
+    invalid: { url: `/v1/tasks/${TASK_KEY}/checklist-items/item-1` },
+    check: (response) => {
+      expect(response.headers.etag).toBe(`"${String(CHECKLIST_ITEM_REMOVED_VERSION)}"`);
+      expect(response.text).toBe('');
+    },
   },
   {
     method: 'put',

@@ -34,6 +34,8 @@ export function createTaskRegistryAdapter(client: TaskServiceClient): TaskRegist
       client.addChecklistItem(taskKey, creation, idempotencyKey),
     updateChecklistItem: (taskKey, checklistItemId, patch, ifMatch) =>
       client.updateChecklistItem(taskKey, checklistItemId, patch, ifMatch),
+    deleteChecklistItem: (taskKey, checklistItemId, ifMatch) =>
+      client.deleteChecklistItem(taskKey, checklistItemId, ifMatch),
     assignTask: (taskKey, userId, ifMatch) => client.assignTask(taskKey, userId, ifMatch),
     unassignTask: (taskKey, userId, ifMatch) => client.unassignTask(taskKey, userId, ifMatch),
     addTaskLabel: (taskKey, change, ifMatch) => client.addTaskLabel(taskKey, change, ifMatch),
