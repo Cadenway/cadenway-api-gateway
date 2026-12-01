@@ -36,7 +36,10 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   batch: the key makes a repeat replay the answer, never rotate the token again.
   `409 invitation-link.replay-superseded` (`details.invitationLinkId`),
   `409 idempotency.request-in-progress` and `422 idempotency.key-reused` are relayed; the last two
-  keep the reason phrase of their status. The disabling (`204` again) is retried like a `DELETE`.
+  keep the reason phrase of their status. The disabling is never retried, although it is a
+  `DELETE`: it disables whatever link is current, so a repeat after a disabling whose answer was
+  lost could disable a link created in between. The acceptance is never retried; the read and the
+  inspection are.
 - On the read and the regeneration, whose `404` declares only `invitation-link.not-found`, a caller
   who left the organization (`404 organization.not-found`) gets that code.
 - The inspection needs no session (`security: []`): `CsrfGuard` requires an allowed `Origin` and

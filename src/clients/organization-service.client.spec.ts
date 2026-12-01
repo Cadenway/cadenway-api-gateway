@@ -977,6 +977,28 @@ describe('OrganizationServiceClient', () => {
     });
   });
 
+  describe('deletions that act on the current link or transfer', () => {
+    it.each([
+      ['the disabling of the invitation link', (): Promise<void> => client.disableInvitationLink()],
+      ['the cancellation of the transfer', (): Promise<void> => client.cancelOwnershipTransfer()],
+    ])(
+      'never repeats %s whose answer was lost, so a newer one is never deleted',
+      async (_name, call) => {
+        answer
+          .mockImplementationOnce(() => {
+            throw new TypeError('fetch failed', {
+              cause: Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }),
+            });
+          })
+          .mockReturnValueOnce(new Response(null, { status: 503 }));
+
+        await expect(asOwner(call)).rejects.toMatchObject({ problem: { status: 503 } });
+        await expect(asOwner(call)).rejects.toMatchObject({ problem: { status: 503 } });
+        expect(calls.map((recorded) => recorded.method)).toEqual(['DELETE', 'DELETE']);
+      },
+    );
+  });
+
   describe('transfer of ownership', () => {
     it('relays the key and If-Match of a request and retries it once after a 503', async () => {
       answer

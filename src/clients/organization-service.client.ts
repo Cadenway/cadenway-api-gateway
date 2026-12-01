@@ -1094,17 +1094,19 @@ export class OrganizationServiceClient {
 
   /**
    * Disables the invitation link of the organization of the context:
-   * `DELETE /internal/v1/organization/invitation-link`, `204` again when there is none, so a
-   * retry is safe.
+   * `DELETE /internal/v1/organization/invitation-link`. Never retried, although it is a `DELETE`:
+   * it acts on whatever link is current, so a repeat after a disabling whose answer was lost could
+   * disable a link created in between.
    */
   public async disableInvitationLink(): Promise<void> {
     const operation = 'disableInvitationLinkInternal';
+    const options: InternalRequestInit = { idempotent: false };
     expectStatus(
       operation,
       await servedBy(
         operation,
         ['organization.not-found'],
-        this.routes.disableInvitationLinkInternal({ idempotent: true } as InternalRequestInit),
+        this.routes.disableInvitationLinkInternal(options),
       ),
       204,
     );
@@ -1222,16 +1224,19 @@ export class OrganizationServiceClient {
 
   /**
    * Cancels the pending transfer of ownership of the organization of the context:
-   * `DELETE /internal/v1/organization/ownership-transfer`, `204` again without one.
+   * `DELETE /internal/v1/organization/ownership-transfer`. Never retried, although it is a
+   * `DELETE`: it acts on whatever transfer is pending, so a repeat after a cancellation whose
+   * answer was lost could cancel a transfer requested in between.
    */
   public async cancelOwnershipTransfer(): Promise<void> {
     const operation = 'cancelOwnershipTransferInternal';
+    const options: InternalRequestInit = { idempotent: false };
     expectStatus(
       operation,
       await servedBy(
         operation,
         ['organization.not-found'],
-        this.routes.cancelOwnershipTransferInternal({ idempotent: true } as InternalRequestInit),
+        this.routes.cancelOwnershipTransferInternal(options),
       ),
       204,
     );

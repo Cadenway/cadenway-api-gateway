@@ -48,7 +48,9 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   `409 idempotency.request-in-progress`, `412 request.version-mismatch`,
   `422 ownership-transfer.recipient-ineligible` (`details.role`) and `422 idempotency.key-reused`
   are relayed. The acceptance and the decline are never retried (a repeat answers
-  `409 ownership-transfer.not-pending`); the read and the cancellation (`204` again) are.
+  `409 ownership-transfer.not-pending`). The cancellation is never retried either, although it is
+  a `DELETE`: it cancels whatever transfer is pending, so a repeat after a cancellation whose answer
+  was lost could cancel a transfer requested in between. Only the reads are retried.
 - Titles: `404 ownership-transfer.not-found` of the owner's read is "Aucun transfert de propriété
   en attente.", the proposed owner's "Demande de transfert introuvable.";
   `409 ownership-transfer.not-pending` is titled after `details.status` (`expired`, `cancelled`),
