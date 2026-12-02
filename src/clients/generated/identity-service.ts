@@ -87,10 +87,51 @@ export interface FederatedSamlCallback {
  */
 export type FederatedReceiptToken = string;
 
+/**
+ * The intent of the flow, fixed at its start. identity-service sends it only for a
+ * flow of intent `link`, finished by
+ * `POST /internal/v1/users/{userId}/sign-in-providers/linking/finish` behind the link
+ * continuation URL; it omits it for a sign-in flow, so that a gateway that predates
+ * linking receives the receipt it always did. The schema declares no default: a
+ * validator leaves an absent member absent, and the gateway reads an absent member as
+ * `sign-in`, finished by `POST /internal/v1/auth/sign-in/federated/finish` behind the
+ * sign-in continuation URL.
+ * Only the internal link start creates a flow of intent `link`, and identity-service
+ * serves it only after every gateway instance routes by this member (see "Sign-in
+ * providers").
+ */
+export type FederatedReceiptIntent = typeof FederatedReceiptIntent[keyof typeof FederatedReceiptIntent];
+
+
+export const FederatedReceiptIntent = {
+  'sign-in': 'sign-in',
+  link: 'link',
+} as const;
+
 export interface FederatedReceipt {
   receipt: FederatedReceiptToken;
+  /**
+     * The intent of the flow, fixed at its start. identity-service sends it only for a
+     * flow of intent `link`, finished by
+     * `POST /internal/v1/users/{userId}/sign-in-providers/linking/finish` behind the link
+     * continuation URL; it omits it for a sign-in flow, so that a gateway that predates
+     * linking receives the receipt it always did. The schema declares no default: a
+     * validator leaves an absent member absent, and the gateway reads an absent member as
+     * `sign-in`, finished by `POST /internal/v1/auth/sign-in/federated/finish` behind the
+     * sign-in continuation URL.
+     * Only the internal link start creates a flow of intent `link`, and identity-service
+     * serves it only after every gateway instance routes by this member (see "Sign-in
+     * providers").
+     */
+  intent?: FederatedReceiptIntent;
   /** At most two minutes after issue. */
   expiresAt: string;
+}
+
+export interface SignInProviderLinkStartInternal {
+  /** The session of the public request, whose recent authentication is checked and which the flow belongs to. */
+  sessionId: string;
+  provider: OAuthSignInProvider;
 }
 
 /**
@@ -111,6 +152,21 @@ export interface Client {
      * @nullable
      */
   userAgent: string | null;
+}
+
+export interface SignInProviderLinkFinishInternal {
+  /** The session of the public request, which must be the session that started the flow. */
+  sessionId: string;
+  receipt: FederatedReceiptToken;
+  /** The browser of the link, shown in the security email. */
+  client: Client;
+}
+
+export interface SignInProviderUnlinkInternal {
+  /** The session of the public request, whose recent authentication is checked. */
+  sessionId: string;
+  /** The browser of the removal, shown in the security email. */
+  client: Client;
 }
 
 /**
@@ -1488,6 +1544,22 @@ export interface SamlSignInStart {
 
 export type FederatedSignInStart = OAuthSignInStart | SamlSignInStart;
 
+export interface EnabledSignInProvider {
+  provider: OAuthSignInProvider;
+}
+
+/**
+ * The social providers whose OAuth client is configured in this deployment.
+ */
+export interface EnabledSignInProviders {
+  /**
+     * In the order the screens show them: Google, GitHub, Microsoft, GitLab. Empty when no
+     * provider is configured.
+     * @maxItems 4
+     */
+  providers: EnabledSignInProvider[];
+}
+
 /**
  * An avatar source is a square PNG, JPEG or WebP image at least 256 pixels on each side.
  */
@@ -1631,6 +1703,94 @@ export interface StatusMessageInput {
   text: StatusMessageText;
   clearAfter: StatusMessageClearAfter;
 }
+
+/**
+ * A provider account linked to the account: its verified provider subject signs in to it.
+ * The provider account's address may differ from the address of the account.
+ */
+export interface LinkedSignInProvider {
+  provider: OAuthSignInProvider;
+  /**
+     * How the row names the provider account ("Associé · <accountLabel>"): its address for
+     * Google and Microsoft, its username prefixed with `@` for GitHub and GitLab. Taken
+     * from the verified provider response at the link and refreshed by each sign-in
+     * through it; `null` when the provider gave none. Display only: never an identifier,
+     * never compared with the address of the account.
+     * @maxLength 254
+     * @nullable
+     */
+  accountLabel: string | null;
+  /**
+     * Whether the provider is configured in this deployment. `false`: the link signs
+     * nobody in and the provider cannot be linked again until it is configured again;
+     * the link can still be removed.
+     */
+  enabled: boolean;
+  /** When the link was made. */
+  linkedAt: string;
+  /**
+     * Last federated sign-in through the link that opened a session or a two-step
+     * challenge; `null` before the first.
+     * @nullable
+     */
+  lastUsedAt: string | null;
+}
+
+/**
+ * The card "Fournisseurs de connexion" of an account.
+ */
+export interface LinkedSignInProviders {
+  /**
+     * The links of the account, at most one per provider, in the order Google, GitHub,
+     * Microsoft, GitLab. Empty when none is linked.
+     * @maxItems 4
+     */
+  items: LinkedSignInProvider[];
+  /**
+     * Whether the account has a password, the method the card keeps besides the links
+     * ("Gardez au moins une méthode : mot de passe ou fournisseur associé.").
+     */
+  hasPassword: boolean;
+}
+
+/**
+ * The provider is not linked, with `details.provider`; the gateway forwards the code, its
+ * `details` and the French title of `openapi/public/auth.yaml`:
+ *
+ * - `auth.provider-not-enabled`: the provider is not configured;
+ * - `auth.provider-already-linked`: the actor has an active link of this provider;
+ * - `auth.provider-account-linked-elsewhere`, at the finish only: an active link of another
+ *   account has this provider identity.
+ */
+export type SignInProviderLinkConflictResponse = Problem;
+
+/**
+ * The receipt links nothing; the gateway forwards the code, its `details` and the French
+ * title of `openapi/public/auth.yaml`:
+ *
+ * - `auth.provider-link-expired`: the receipt is unknown, expired, used, of intent
+ *   `sign-in`, or bound to another user or session;
+ * - `auth.provider-link-cancelled`: the provider reported a denial, with `details.provider`;
+ * - `auth.provider-link-failed`: the provider response did not verify or the provider was
+ *   unavailable at the callback, with `details.provider`.
+ */
+export type SignInProviderLinkRefusedResponse = Problem;
+
+/**
+ * - `user.not-found`: the user id is not the actor, or no account has it;
+ * - `session.not-found`: the session of the request is not an open session of the actor. The
+ *   gateway answers it as `401 auth.session-expired`;
+ * - `sign-in-provider.not-found`: the actor has no active link of this provider.
+ */
+export type UserSessionOrSignInProviderNotFoundResponse = Problem;
+
+/**
+ * `auth.last-sign-in-method`, with `details.provider`: without the link the account would
+ * have no password, no other link whose provider is configured and no configured SAML link
+ * whose originating organization membership is still active.
+ * The gateway forwards it with the French title of `openapi/public/auth.yaml`.
+ */
+export type LastSignInMethodResponse = Problem;
 
 /**
  * Identity verified the provider response and issued an opaque one-use receipt.
@@ -2183,7 +2343,14 @@ const getCompleteOAuthSignInInternalUrl = () => {
  * resolves the stable user ID through the configured authenticated user API. Provider
  * access tokens are short-lived inputs for this flow and are never returned to Gateway.
  * Success issues only a continuation receipt and does not create a Cadenway session.
- * Internal token: actor `anonymous`, no organization.
+ *
+ * The receipt of a sign-in flow carries no `intent`. For a flow of intent `link`, a
+ * matched state always answers `200` with a receipt of intent `link`: a provider denial, a response that does not verify or an unavailable
+ * provider is recorded as the outcome of the receipt instead of answering `422` or `503`,
+ * and the link finish reports it. A verified link response also captures the display label
+ * of the provider account (the `email` claim for Google and Microsoft, the `login` of the
+ * GitHub user and the `preferred_username` claim for GitLab, when present). The intent is
+ * never taken from the request. Internal token: actor `anonymous`, no organization.
  * @summary Validate an OAuth callback and issue a continuation receipt
  */
 const completeOAuthSignInInternal = async (federatedOAuthCallback: FederatedOAuthCallback, options?: RequestInit): Promise<completeOAuthSignInInternalResponse> => {
@@ -2257,7 +2424,9 @@ const getFinishFederatedSignInInternalUrl = () => {
 
 /**
  * Consumes the unexpired receipt once and proves the account through the existing link for
- * the verified provider, issuer and subject. SAML additionally requires an active
+ * the verified provider, issuer and subject. A receipt of intent `link` is refused
+ * (`422 auth.federated-sign-in-refused`). A sign-in that opens a session or a challenge
+ * through a social link records its `lastUsedAt` and refreshes its display label from the verified response. SAML additionally requires an active
  * membership in the organization bound to the flow, verified with Organization before
  * issuing a challenge or opening a session. A revoked link, disabled account or
  * now-disallowed method cannot open a session. The receipt preserves the chosen
@@ -2285,6 +2454,40 @@ const finishFederatedSignInInternal = async (federatedSignInFinish: FederatedSig
 
   const data: finishFederatedSignInInternalResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as finishFederatedSignInInternalResponse
+}
+
+
+
+const getListEnabledSignInProvidersInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/auth/sign-in-providers`
+}
+
+/**
+ * Returns the providers whose client `SOCIAL_SIGN_IN_CONFIG` configures, in the order
+ * Google, GitHub, Microsoft, GitLab; an empty list when the variable is unset. Reads the
+ * configuration only. Internal token: actor `anonymous`, no organization.
+ * @summary List the configured social sign-in providers
+ */
+const listEnabledSignInProvidersInternal = async ( options?: RequestInit): Promise<listEnabledSignInProvidersInternalResponse> => {
+
+  const res = await fetchFn(getListEnabledSignInProvidersInternalUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listEnabledSignInProvidersInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listEnabledSignInProvidersInternalResponse
 }
 
 
@@ -4228,6 +4431,181 @@ const removeSecurityKeyInternal = async (userId: string,
 
 
 
+const getListLinkedSignInProvidersInternalUrl = (userId: string,) => {
+
+
+
+
+  return `/internal/v1/users/${userId}/sign-in-providers`
+}
+
+/**
+ * Returns the active social links of the actor, at most one per provider, each with
+ * `enabled` from the current configuration, and whether the account has a password. Revoked
+ * links and SAML links are not listed. Another user id, or an unknown one, answers
+ * `404 user.not-found`. Internal token: actor `user`, no organization.
+ * @summary List the sign-in providers linked to a user
+ */
+const listLinkedSignInProvidersInternal = async (userId: string, options?: RequestInit): Promise<listLinkedSignInProvidersInternalResponse> => {
+
+  const res = await fetchFn(getListLinkedSignInProvidersInternalUrl(userId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listLinkedSignInProvidersInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listLinkedSignInProvidersInternalResponse
+}
+
+
+
+const getStartSignInProviderLinkInternalUrl = (userId: string,) => {
+
+
+
+
+  return `/internal/v1/users/${userId}/sign-in-providers/linking`
+}
+
+/**
+ * Starts the federated flow of `provider` as `POST /internal/v1/auth/sign-in/federated/start`
+ * does (state, S256 PKCE, nonce for OIDC, browser binding, at most 10 minutes), with the
+ * intent `link`, bound to the actor and `sessionId`. The checks run in this order: the
+ * provider is configured (`409 auth.provider-not-enabled`), the actor has no active link of
+ * it (`409 auth.provider-already-linked`), then the recent authentication of `sessionId`
+ * (`403 auth.reauthentication-required`). Another user id, or an unknown one, answers
+ * `404 user.not-found`; a `sessionId` that is not an open session of the actor,
+ * `404 session.not-found`. Internal token: actor `user`, no organization.
+ * @summary Start a federated flow that links a provider to a user
+ */
+const startSignInProviderLinkInternal = async (userId: string,
+    signInProviderLinkStartInternal: SignInProviderLinkStartInternal, options?: RequestInit): Promise<startSignInProviderLinkInternalResponse> => {
+
+  const res = await fetchFn(getStartSignInProviderLinkInternalUrl(userId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(signInProviderLinkStartInternal)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: startSignInProviderLinkInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as startSignInProviderLinkInternalResponse
+}
+
+
+
+const getFinishSignInProviderLinkInternalUrl = (userId: string,) => {
+
+
+
+
+  return `/internal/v1/users/${userId}/sign-in-providers/linking/finish`
+}
+
+/**
+ * Consumes the unexpired receipt once. It must be of intent `link` and bound to the actor
+ * and `sessionId`; otherwise `422 auth.provider-link-expired`, which also answers an
+ * unknown, expired or used receipt. Then, by the outcome recorded at the callback: a
+ * provider denial answers `422 auth.provider-link-cancelled`, a failed verification or an
+ * unavailable provider `422 auth.provider-link-failed`. For a verified identity, in one
+ * transaction: the provider is still configured (`409 auth.provider-not-enabled`), no
+ * active link of another account has this issuer and subject
+ * (`409 auth.provider-account-linked-elsewhere`, never a merge, never naming the account),
+ * and the actor has no active link of this provider (`409 auth.provider-already-linked`);
+ * then it stores the link with its display label and emits
+ * `user.sign-in-provider-linked.v1` with the device of `client`, moving the account to its
+ * next version. The address of the provider account is never compared with the address of
+ * the account. Each refusal carries `details.provider` once the receipt is matched.
+ * Recent authentication is not required again. Another user id, or an unknown one, answers
+ * `404 user.not-found`; a `sessionId` that is not an open session of the actor,
+ * `404 session.not-found`. Internal token: actor `user`, no organization.
+ * @summary Redeem a link receipt and link the provider identity to a user
+ */
+const finishSignInProviderLinkInternal = async (userId: string,
+    signInProviderLinkFinishInternal: SignInProviderLinkFinishInternal, options?: RequestInit): Promise<finishSignInProviderLinkInternalResponse> => {
+
+  const res = await fetchFn(getFinishSignInProviderLinkInternalUrl(userId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(signInProviderLinkFinishInternal)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: finishSignInProviderLinkInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as finishSignInProviderLinkInternalResponse
+}
+
+
+
+const getUnlinkSignInProviderInternalUrl = (userId: string,
+    provider: OAuthSignInProvider,) => {
+
+
+
+
+  return `/internal/v1/users/${userId}/sign-in-providers/${provider}/unlink`
+}
+
+/**
+ * Revokes the active link of `provider` of the actor and emits
+ * `user.sign-in-provider-unlinked.v1` with the device of `client`, moving the account to its
+ * next version, in one transaction. The checks run in this order: an active link of
+ * `provider` (`404 sign-in-provider.not-found`), the recent authentication of `sessionId`
+ * (`403 auth.reauthentication-required`), then, under a lock of the account, a sign-in
+ * method left without it (`409 auth.last-sign-in-method`): a password credential, another
+ * active link whose provider is configured, or an active SAML link whose connection is
+ * configured and whose originating organization membership is still active, as a SAML
+ * sign-in requires. When only SAML links could remain, identity-service verifies that
+ * membership with organization-service (`GET /internal/v1/search-membership`), never with
+ * its copy alone; when it cannot, it fails closed with `503 organization.unavailable` and
+ * keeps the link, which the gateway answers as `503 upstream.unavailable` for
+ * identity-service. A link whose provider is not configured never counts and its removal
+ * is never refused. A pending two-step challenge bound to the link stops working; sessions and
+ * trusted devices stay. The revoked identity can be linked again later, to any account.
+ * Another user id, or an unknown one, answers `404 user.not-found`; a `sessionId` that is
+ * not an open session of the actor, `404 session.not-found`. Internal token: actor `user`,
+ * no organization.
+ * @summary Remove the link of a provider from a user
+ */
+const unlinkSignInProviderInternal = async (userId: string,
+    provider: OAuthSignInProvider,
+    signInProviderUnlinkInternal: SignInProviderUnlinkInternal, options?: RequestInit): Promise<unlinkSignInProviderInternalResponse> => {
+
+  const res = await fetchFn(getUnlinkSignInProviderInternalUrl(userId,provider),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(signInProviderUnlinkInternal)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: unlinkSignInProviderInternalResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as unlinkSignInProviderInternalResponse
+}
+
+
+
 const getGetAuthenticationPolicyInternalUrl = () => {
 
 
@@ -4590,7 +4968,7 @@ const introspectApiToken = async (apiTokenIntrospectionRequest: ApiTokenIntrospe
 
 
 
-return { discoverSignInMethodsInternal, getDiscoverSignInMethodsInternalUrl, startFederatedSignInInternal, getStartFederatedSignInInternalUrl, completeOAuthSignInInternal, getCompleteOAuthSignInInternalUrl, completeSamlSignInInternal, getCompleteSamlSignInInternalUrl, finishFederatedSignInInternal, getFinishFederatedSignInInternalUrl, signUpInternal, getSignUpInternalUrl, resendSignUpCodeInternal, getResendSignUpCodeInternalUrl, verifySignUpInternal, getVerifySignUpInternalUrl, signInWithPasswordInternal, getSignInWithPasswordInternalUrl, requestSignInCodeInternal, getRequestSignInCodeInternalUrl, signInWithCodeInternal, getSignInWithCodeInternalUrl, inspectSignInChallengeInternal, getInspectSignInChallengeInternalUrl, answerSignInChallengeWithAuthenticatorAppInternal, getAnswerSignInChallengeWithAuthenticatorAppInternalUrl, answerSignInChallengeWithBackupCodeInternal, getAnswerSignInChallengeWithBackupCodeInternalUrl, getSignInChallengeSecurityKeyOptionsInternal, getGetSignInChallengeSecurityKeyOptionsInternalUrl, answerSignInChallengeWithSecurityKeyInternal, getAnswerSignInChallengeWithSecurityKeyInternalUrl, introspectToken, getIntrospectTokenUrl, revokeSession, getRevokeSessionUrl, reserveAvatarUploadInternal, getReserveAvatarUploadInternalUrl, getAvatarUploadStateInternal, getGetAvatarUploadStateInternalUrl, setAvatarInternal, getSetAvatarInternalUrl, deleteAvatarInternal, getDeleteAvatarInternalUrl, getAvatarReferenceInternal, getGetAvatarReferenceInternalUrl, getStatusMessageInternal, getGetStatusMessageInternalUrl, setStatusMessageInternal, getSetStatusMessageInternalUrl, clearStatusMessageInternal, getClearStatusMessageInternalUrl, lookupStatusMessagesInternal, getLookupStatusMessagesInternalUrl, getUser, getGetUserUrl, updateUser, getUpdateUserUrl, switchSessionOrganization, getSwitchSessionOrganizationUrl, requestPasswordResetInternal, getRequestPasswordResetInternalUrl, inspectPasswordResetLinkInternal, getInspectPasswordResetLinkInternalUrl, confirmPasswordResetInternal, getConfirmPasswordResetInternalUrl, reauthenticateInternal, getReauthenticateInternalUrl, getRecentAuthenticationInternal, getGetRecentAuthenticationInternalUrl, revokeOtherSessionsInternal, getRevokeOtherSessionsInternalUrl, getNotificationRecipientInternal, getGetNotificationRecipientInternalUrl, getVerifiedEmailInternal, getGetVerifiedEmailInternalUrl, listUserSessionsInternal, getListUserSessionsInternalUrl, changePasswordInternal, getChangePasswordInternalUrl, requestEmailChangeInternal, getRequestEmailChangeInternalUrl, confirmEmailChangeInternal, getConfirmEmailChangeInternalUrl, scheduleAccountDeletionInternal, getScheduleAccountDeletionInternalUrl, getTwoStepVerificationInternal, getGetTwoStepVerificationInternalUrl, disableTwoStepVerificationInternal, getDisableTwoStepVerificationInternalUrl, startAuthenticatorAppSetupInternal, getStartAuthenticatorAppSetupInternalUrl, confirmAuthenticatorAppSetupInternal, getConfirmAuthenticatorAppSetupInternalUrl, regenerateBackupCodesInternal, getRegenerateBackupCodesInternalUrl, startSecurityKeyRegistrationInternal, getStartSecurityKeyRegistrationInternalUrl, addSecurityKeyInternal, getAddSecurityKeyInternalUrl, removeSecurityKeyInternal, getRemoveSecurityKeyInternalUrl, getAuthenticationPolicyInternal, getGetAuthenticationPolicyInternalUrl, updateAuthenticationPolicyInternal, getUpdateAuthenticationPolicyInternalUrl, issueRealtimeTicketInternal, getIssueRealtimeTicketInternalUrl, redeemRealtimeTicketInternal, getRedeemRealtimeTicketInternalUrl, createApiTokenInternal, getCreateApiTokenInternalUrl, listApiTokensInternal, getListApiTokensInternalUrl, revokeApiTokenInternal, getRevokeApiTokenInternalUrl, introspectApiToken, getIntrospectApiTokenUrl };
+return { discoverSignInMethodsInternal, getDiscoverSignInMethodsInternalUrl, startFederatedSignInInternal, getStartFederatedSignInInternalUrl, completeOAuthSignInInternal, getCompleteOAuthSignInInternalUrl, completeSamlSignInInternal, getCompleteSamlSignInInternalUrl, finishFederatedSignInInternal, getFinishFederatedSignInInternalUrl, listEnabledSignInProvidersInternal, getListEnabledSignInProvidersInternalUrl, signUpInternal, getSignUpInternalUrl, resendSignUpCodeInternal, getResendSignUpCodeInternalUrl, verifySignUpInternal, getVerifySignUpInternalUrl, signInWithPasswordInternal, getSignInWithPasswordInternalUrl, requestSignInCodeInternal, getRequestSignInCodeInternalUrl, signInWithCodeInternal, getSignInWithCodeInternalUrl, inspectSignInChallengeInternal, getInspectSignInChallengeInternalUrl, answerSignInChallengeWithAuthenticatorAppInternal, getAnswerSignInChallengeWithAuthenticatorAppInternalUrl, answerSignInChallengeWithBackupCodeInternal, getAnswerSignInChallengeWithBackupCodeInternalUrl, getSignInChallengeSecurityKeyOptionsInternal, getGetSignInChallengeSecurityKeyOptionsInternalUrl, answerSignInChallengeWithSecurityKeyInternal, getAnswerSignInChallengeWithSecurityKeyInternalUrl, introspectToken, getIntrospectTokenUrl, revokeSession, getRevokeSessionUrl, reserveAvatarUploadInternal, getReserveAvatarUploadInternalUrl, getAvatarUploadStateInternal, getGetAvatarUploadStateInternalUrl, setAvatarInternal, getSetAvatarInternalUrl, deleteAvatarInternal, getDeleteAvatarInternalUrl, getAvatarReferenceInternal, getGetAvatarReferenceInternalUrl, getStatusMessageInternal, getGetStatusMessageInternalUrl, setStatusMessageInternal, getSetStatusMessageInternalUrl, clearStatusMessageInternal, getClearStatusMessageInternalUrl, lookupStatusMessagesInternal, getLookupStatusMessagesInternalUrl, getUser, getGetUserUrl, updateUser, getUpdateUserUrl, switchSessionOrganization, getSwitchSessionOrganizationUrl, requestPasswordResetInternal, getRequestPasswordResetInternalUrl, inspectPasswordResetLinkInternal, getInspectPasswordResetLinkInternalUrl, confirmPasswordResetInternal, getConfirmPasswordResetInternalUrl, reauthenticateInternal, getReauthenticateInternalUrl, getRecentAuthenticationInternal, getGetRecentAuthenticationInternalUrl, revokeOtherSessionsInternal, getRevokeOtherSessionsInternalUrl, getNotificationRecipientInternal, getGetNotificationRecipientInternalUrl, getVerifiedEmailInternal, getGetVerifiedEmailInternalUrl, listUserSessionsInternal, getListUserSessionsInternalUrl, changePasswordInternal, getChangePasswordInternalUrl, requestEmailChangeInternal, getRequestEmailChangeInternalUrl, confirmEmailChangeInternal, getConfirmEmailChangeInternalUrl, scheduleAccountDeletionInternal, getScheduleAccountDeletionInternalUrl, getTwoStepVerificationInternal, getGetTwoStepVerificationInternalUrl, disableTwoStepVerificationInternal, getDisableTwoStepVerificationInternalUrl, startAuthenticatorAppSetupInternal, getStartAuthenticatorAppSetupInternalUrl, confirmAuthenticatorAppSetupInternal, getConfirmAuthenticatorAppSetupInternalUrl, regenerateBackupCodesInternal, getRegenerateBackupCodesInternalUrl, startSecurityKeyRegistrationInternal, getStartSecurityKeyRegistrationInternalUrl, addSecurityKeyInternal, getAddSecurityKeyInternalUrl, removeSecurityKeyInternal, getRemoveSecurityKeyInternalUrl, listLinkedSignInProvidersInternal, getListLinkedSignInProvidersInternalUrl, startSignInProviderLinkInternal, getStartSignInProviderLinkInternalUrl, finishSignInProviderLinkInternal, getFinishSignInProviderLinkInternalUrl, unlinkSignInProviderInternal, getUnlinkSignInProviderInternalUrl, getAuthenticationPolicyInternal, getGetAuthenticationPolicyInternalUrl, updateAuthenticationPolicyInternal, getUpdateAuthenticationPolicyInternalUrl, issueRealtimeTicketInternal, getIssueRealtimeTicketInternalUrl, redeemRealtimeTicketInternal, getRedeemRealtimeTicketInternalUrl, createApiTokenInternal, getCreateApiTokenInternalUrl, listApiTokensInternal, getListApiTokensInternalUrl, revokeApiTokenInternal, getRevokeApiTokenInternalUrl, introspectApiToken, getIntrospectApiTokenUrl };
 };
 
 export type discoverSignInMethodsInternalResponse200 = {
@@ -4786,6 +5164,31 @@ export type finishFederatedSignInInternalResponseError = (finishFederatedSignInI
 };
 
 export type finishFederatedSignInInternalResponse = (finishFederatedSignInInternalResponseSuccess | finishFederatedSignInInternalResponseError)
+
+
+export type listEnabledSignInProvidersInternalResponse200 = {
+  data: EnabledSignInProviders
+  status: 200
+}
+
+export type listEnabledSignInProvidersInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type listEnabledSignInProvidersInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type listEnabledSignInProvidersInternalResponseSuccess = (listEnabledSignInProvidersInternalResponse200) & {
+  headers: Headers;
+};
+export type listEnabledSignInProvidersInternalResponseError = (listEnabledSignInProvidersInternalResponse401 | listEnabledSignInProvidersInternalResponse403) & {
+  headers: Headers;
+};
+
+export type listEnabledSignInProvidersInternalResponse = (listEnabledSignInProvidersInternalResponseSuccess | listEnabledSignInProvidersInternalResponseError)
 
 
 export type signUpInternalResponse202 = {
@@ -6596,6 +6999,171 @@ export type removeSecurityKeyInternalResponseError = (removeSecurityKeyInternalR
 };
 
 export type removeSecurityKeyInternalResponse = (removeSecurityKeyInternalResponseSuccess | removeSecurityKeyInternalResponseError)
+
+
+export type listLinkedSignInProvidersInternalResponse200 = {
+  data: LinkedSignInProviders
+  status: 200
+}
+
+export type listLinkedSignInProvidersInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type listLinkedSignInProvidersInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type listLinkedSignInProvidersInternalResponse404 = {
+  data: UserNotFoundResponse
+  status: 404
+}
+
+export type listLinkedSignInProvidersInternalResponseSuccess = (listLinkedSignInProvidersInternalResponse200) & {
+  headers: Headers;
+};
+export type listLinkedSignInProvidersInternalResponseError = (listLinkedSignInProvidersInternalResponse401 | listLinkedSignInProvidersInternalResponse403 | listLinkedSignInProvidersInternalResponse404) & {
+  headers: Headers;
+};
+
+export type listLinkedSignInProvidersInternalResponse = (listLinkedSignInProvidersInternalResponseSuccess | listLinkedSignInProvidersInternalResponseError)
+
+
+export type startSignInProviderLinkInternalResponse200 = {
+  data: FederatedFlowStarted
+  status: 200
+}
+
+export type startSignInProviderLinkInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type startSignInProviderLinkInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type startSignInProviderLinkInternalResponse403 = {
+  data: RecentAuthenticationRequiredResponse
+  status: 403
+}
+
+export type startSignInProviderLinkInternalResponse404 = {
+  data: UserOrSessionNotFoundResponse
+  status: 404
+}
+
+export type startSignInProviderLinkInternalResponse409 = {
+  data: SignInProviderLinkConflictResponse
+  status: 409
+}
+
+export type startSignInProviderLinkInternalResponse503 = {
+  data: FederatedAuthorityUnavailableResponse
+  status: 503
+}
+
+export type startSignInProviderLinkInternalResponseSuccess = (startSignInProviderLinkInternalResponse200) & {
+  headers: Headers;
+};
+export type startSignInProviderLinkInternalResponseError = (startSignInProviderLinkInternalResponse400 | startSignInProviderLinkInternalResponse401 | startSignInProviderLinkInternalResponse403 | startSignInProviderLinkInternalResponse404 | startSignInProviderLinkInternalResponse409 | startSignInProviderLinkInternalResponse503) & {
+  headers: Headers;
+};
+
+export type startSignInProviderLinkInternalResponse = (startSignInProviderLinkInternalResponseSuccess | startSignInProviderLinkInternalResponseError)
+
+
+export type finishSignInProviderLinkInternalResponse201 = {
+  data: LinkedSignInProvider
+  status: 201
+}
+
+export type finishSignInProviderLinkInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type finishSignInProviderLinkInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type finishSignInProviderLinkInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type finishSignInProviderLinkInternalResponse404 = {
+  data: UserOrSessionNotFoundResponse
+  status: 404
+}
+
+export type finishSignInProviderLinkInternalResponse409 = {
+  data: SignInProviderLinkConflictResponse
+  status: 409
+}
+
+export type finishSignInProviderLinkInternalResponse422 = {
+  data: SignInProviderLinkRefusedResponse
+  status: 422
+}
+
+export type finishSignInProviderLinkInternalResponseSuccess = (finishSignInProviderLinkInternalResponse201) & {
+  headers: Headers;
+};
+export type finishSignInProviderLinkInternalResponseError = (finishSignInProviderLinkInternalResponse400 | finishSignInProviderLinkInternalResponse401 | finishSignInProviderLinkInternalResponse403 | finishSignInProviderLinkInternalResponse404 | finishSignInProviderLinkInternalResponse409 | finishSignInProviderLinkInternalResponse422) & {
+  headers: Headers;
+};
+
+export type finishSignInProviderLinkInternalResponse = (finishSignInProviderLinkInternalResponseSuccess | finishSignInProviderLinkInternalResponseError)
+
+
+export type unlinkSignInProviderInternalResponse204 = {
+  data: void
+  status: 204
+}
+
+export type unlinkSignInProviderInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type unlinkSignInProviderInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type unlinkSignInProviderInternalResponse403 = {
+  data: RecentAuthenticationRequiredResponse
+  status: 403
+}
+
+export type unlinkSignInProviderInternalResponse404 = {
+  data: UserSessionOrSignInProviderNotFoundResponse
+  status: 404
+}
+
+export type unlinkSignInProviderInternalResponse409 = {
+  data: LastSignInMethodResponse
+  status: 409
+}
+
+export type unlinkSignInProviderInternalResponse503 = {
+  data: MembershipAuthorityUnavailableResponse
+  status: 503
+}
+
+export type unlinkSignInProviderInternalResponseSuccess = (unlinkSignInProviderInternalResponse204) & {
+  headers: Headers;
+};
+export type unlinkSignInProviderInternalResponseError = (unlinkSignInProviderInternalResponse400 | unlinkSignInProviderInternalResponse401 | unlinkSignInProviderInternalResponse403 | unlinkSignInProviderInternalResponse404 | unlinkSignInProviderInternalResponse409 | unlinkSignInProviderInternalResponse503) & {
+  headers: Headers;
+};
+
+export type unlinkSignInProviderInternalResponse = (unlinkSignInProviderInternalResponseSuccess | unlinkSignInProviderInternalResponseError)
 
 
 export type getAuthenticationPolicyInternalResponse200 = {

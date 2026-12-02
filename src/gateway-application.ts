@@ -16,6 +16,7 @@ import { AppModule } from './app.module.js';
 import type { AppConfig } from './config/app-config.js';
 import { forwardClientAddress } from './presentation/http/middleware/client-address.middleware.js';
 import { noStore } from './presentation/http/middleware/no-store.middleware.js';
+import { CLEARED_FEDERATED_RECEIPT_COOKIE } from './presentation/http/session/federated-cookies.js';
 import { unconditionalRead } from './presentation/http/middleware/unconditional-read.middleware.js';
 import { siteFormProblem } from './problems/public-problem.js';
 
@@ -135,6 +136,9 @@ const BILLING_PRIVATE_PATH =
   /^\/v1\/billing\/(?:subscription(?:\/(?:details|seats|scheduled-seat-change|scheduled-plan-change))?|usage|checkout|invoices|portal|plans|sales-requests)\/?$/iu;
 const FEDERATED_AUTH_PATH =
   /^\/v1\/auth\/sign-in\/federated\/(?:start|finish|saml\/callback|providers\/[^/]+\/callback)\/?$/iu;
+// The start and finish of the link of a sign-in provider: private, errors and parser errors included.
+const SIGN_IN_PROVIDER_LINK_PATH = /^\/v1\/me\/sign-in-providers\/linking(?:\/finish)?\/?$/iu;
+const SIGN_IN_PROVIDER_LINK_FINISH_PATH = /^\/v1\/me\/sign-in-providers\/linking\/finish\/?$/iu;
 const SAML_CALLBACK_PATH = /^\/v1\/auth\/sign-in\/federated\/saml\/callback\/?$/iu;
 const FEDERATED_CALLBACK_PATH = /\/callback\/?$/iu;
 const AUTOMATIONS_PATH = /^\/v1\/(?:automations(?:\/[^/]+)?|automation-runs)\/?$/iu;
@@ -341,10 +345,20 @@ export async function createGatewayApplication(
       BILLING_PRIVATE_PATH,
       AUTOMATIONS_PATH,
       IMPORTS_PATH,
+      SIGN_IN_PROVIDER_LINK_PATH,
     ],
     (_request: Request, response: Response, next: NextFunction): void => {
       response.setHeader('Cache-Control', 'private, no-store');
       next();
+    },
+  );
+  // The link finish clears the receipt on every outcome; a body the shared parser refuses
+  // (malformed JSON, over the size limit) never reaches the module middleware that clears it.
+  app.use(
+    SIGN_IN_PROVIDER_LINK_FINISH_PATH,
+    (error: unknown, _request: Request, response: Response, next: NextFunction): void => {
+      response.setHeader('Set-Cookie', CLEARED_FEDERATED_RECEIPT_COOKIE);
+      next(error);
     },
   );
   app.use(
@@ -361,6 +375,7 @@ export async function createGatewayApplication(
       BILLING_PRIVATE_PATH,
       AUTOMATIONS_PATH,
       IMPORTS_PATH,
+      SIGN_IN_PROVIDER_LINK_PATH,
     ],
     (error: unknown, _request: Request, response: Response, next: NextFunction): void => {
       response.setHeader('Cache-Control', 'private, no-store');

@@ -14,6 +14,7 @@ import {
   Get,
   HttpCode,
   Inject,
+  Logger,
   Param,
   Post,
   Req,
@@ -47,7 +48,7 @@ import {
   federatedFlowCookie,
   readFederatedFlow,
   readFederatedReceipt,
-} from '../../mappers/federated-sign-in/federated-cookie.mapper.js';
+} from '../../../../../../presentation/http/session/federated-cookies.js';
 import {
   readOAuthCallback,
   readSamlCallback,
@@ -94,6 +95,11 @@ function continueInWebapp(
 /** Public browser endpoints for the signed-out federated sign-in flow. */
 @Controller('v1/auth/sign-in/federated')
 export class FederatedSignInController {
+  // #region Properties
+  /** Logs a link receipt that no link continuation can take; never the receipt itself. */
+  private readonly logger: Logger = new Logger('FederatedSignIn');
+  // #endregion
+
   // #region Constructor
   /** Receives the Identity-backed use case and the fixed validated web application URL. */
   public constructor(
@@ -102,7 +108,10 @@ export class FederatedSignInController {
     @Inject(CompleteSamlSignIn) private readonly completeSamlSignIn: CompleteSamlSignIn,
     @Inject(FinishFederatedSignIn) private readonly finishSignIn: FinishFederatedSignIn,
     @Inject(CONFIG)
-    private readonly config: { readonly FEDERATED_CONTINUATION_URL?: string | undefined },
+    private readonly config: {
+      readonly FEDERATED_CONTINUATION_URL?: string | undefined;
+      readonly FEDERATED_LINK_CONTINUATION_URL?: string | undefined;
+    },
   ) {}
   // #endregion
 
@@ -151,11 +160,11 @@ export class FederatedSignInController {
     const browserBinding = readFederatedFlow(request);
     if (browserBinding === undefined) throw refused();
 
-    const location = this.continuationUrl();
+    this.continuationUrl();
     const receipt = await fromIdentity(() =>
       this.completeOAuthSignIn.execute({ provider, browserBinding, ...callback }),
     );
-    continueInWebapp(response, location, 'oauth', receipt);
+    continueInWebapp(response, this.continuationOf(receipt), 'oauth', receipt);
   }
 
   /** Accepts the IdP's cross-site POST with the SAML flow cookie and no session. */
@@ -171,7 +180,7 @@ export class FederatedSignInController {
     const browserBinding = readFederatedFlow(request);
     if (browserBinding === undefined) throw refused();
 
-    const location = this.continuationUrl();
+    this.continuationUrl();
     const receipt = await fromIdentity(() =>
       this.completeSamlSignIn.execute({
         samlResponse: SAMLResponse,
@@ -179,7 +188,7 @@ export class FederatedSignInController {
         browserBinding,
       }),
     );
-    continueInWebapp(response, location, 'saml', receipt);
+    continueInWebapp(response, this.continuationOf(receipt), 'saml', receipt);
   }
 
   /** Redeems a receipt on a same-site JSON POST and returns the ordinary sign-in outcome. */
@@ -240,6 +249,27 @@ export class FederatedSignInController {
     const location = this.config.FEDERATED_CONTINUATION_URL;
     if (location === undefined) throw unavailable();
     return location;
+  }
+
+  /**
+   * Selects the fixed Webapp continuation of a receipt by its `intent`: the link continuation
+   * for `link`, the sign-in continuation otherwise, an absent intent included (the receipt of a
+   * sign-in flow, and every receipt of an identity-service that predates linking). The callbacks
+   * checked the sign-in continuation before consuming the flow. A link receipt while the link
+   * continuation is unset (a flow started before a configuration change) goes to the sign-in
+   * continuation, whose finish identity-service refuses with the stable
+   * `422 auth.federated-sign-in-refused`; it is logged without the receipt.
+   */
+  private continuationOf(receipt: FederatedReceipt): string {
+    const signIn = this.continuationUrl();
+    if (receipt.intent !== 'link') return signIn;
+    const link = this.config.FEDERATED_LINK_CONTINUATION_URL;
+    if (link !== undefined) return link;
+    this.logger.warn(
+      { intent: receipt.intent },
+      'federated link receipt sent to the sign-in continuation: no link continuation is configured',
+    );
+    return signIn;
   }
   // #endregion
 }

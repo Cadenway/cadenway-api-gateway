@@ -39,6 +39,7 @@ import { TasksModule } from './modules/tasks/tasks.module.js';
 import { TrashModule } from './modules/trash/trash.module.js';
 import { ImportsModule } from './modules/imports/imports.module.js';
 import { TwoStepVerificationModule } from './modules/two-step-verification/two-step-verification.module.js';
+import { SignInProvidersModule } from './modules/sign-in-providers/sign-in-providers.module.js';
 import { WebhooksModule } from './modules/webhooks/webhooks.module.js';
 
 /**
@@ -67,6 +68,7 @@ export const ROUTE_MODULES: readonly Type[] = [
   RealtimeTicketsModule,
   SessionsModule,
   TwoStepVerificationModule,
+  SignInProvidersModule,
   OrganizationsModule,
   MembersModule,
   ProfileMediaModule,
@@ -124,7 +126,7 @@ export const SHUTDOWN_DELAY_MS: number = 3000;
  *   globally. Importing this module reads nothing.
  * - Route capabilities import technical clients and bind their own ports.
  * - `ROUTE_MODULES` serve the public routes: `AuthRoutesModule`, `MeRoutesModule`,
- *   `SessionsModule` and `TwoStepVerificationModule` (the routes of `openapi/public/auth.yaml`),
+ *   `SessionsModule`, `TwoStepVerificationModule` and `SignInProvidersModule` (the routes of `openapi/public/auth.yaml`),
  *   `OrganizationsModule`
  *   (`organizations.yaml`), `MembersModule` and `InvitationsModule` (`members.yaml`),
  *   `ApiTokensModule` (`api-tokens.yaml`), `SpacesModule`, `ListsModule` and `TasksModule`

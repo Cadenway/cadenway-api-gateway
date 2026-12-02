@@ -1,6 +1,6 @@
 import { Writable } from 'node:stream';
 
-import { Module } from '@nestjs/common';
+import { Logger, Module } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
@@ -27,6 +27,7 @@ const OAUTH_PATH = `${PATH}/providers/google/callback`;
 const OAUTH_CONTRACT_PATH = `${PATH}/providers/{provider}/callback`;
 const SAML_PATH = `${PATH}/saml/callback`;
 const CONTINUATION = `${ALLOWED_ORIGIN}/auth/federated/continue`;
+const LINK_CONTINUATION = `${ALLOWED_ORIGIN}/account/security/sign-in-providers/continue`;
 const AUTHORIZATION_URL = 'https://identity-provider.example.test/authorize';
 const STATE = 'example-state-proof'.repeat(2);
 const CODE = 'example-oauth-code';
@@ -59,7 +60,10 @@ describe('federated sign-in HTTP', () => {
         done();
       },
     });
-    const config = testConfig({ FEDERATED_CONTINUATION_URL: CONTINUATION });
+    const config = testConfig({
+      FEDERATED_CONTINUATION_URL: CONTINUATION,
+      FEDERATED_LINK_CONTINUATION_URL: LINK_CONTINUATION,
+    });
     app = await createGatewayApplication(config, log, FederatedRouteTestModule);
     Object.assign(app.get(IdentityServiceClient), identity, authority);
     Object.assign(app.get<symbol, RequestCounter>(ANONYMOUS_REQUEST_COUNTER), counter);
@@ -160,6 +164,36 @@ describe('federated sign-in HTTP', () => {
       expect(logLines.join()).not.toContain(value);
     }
   });
+
+  it.each([
+    { intent: 'link' as const, location: LINK_CONTINUATION },
+    { intent: 'sign-in' as const, location: CONTINUATION },
+    { intent: undefined, location: CONTINUATION },
+  ])(
+    'routes a receipt of intent $intent to its continuation with the same receipt cookie',
+    async ({ intent, location }) => {
+      authority.completeOAuthSignIn.mockResolvedValueOnce({
+        receipt: RECEIPT,
+        expiresAt: new Date(Date.now() + 240_000).toISOString(),
+        ...(intent === undefined ? {} : { intent }),
+      });
+      const response = await request(server)
+        .get(`${PATH}/providers/github/callback`)
+        .query({ state: STATE, code: CODE })
+        .set('Cookie', `__Host-cw_federated_flow=${BINDING}`);
+
+      expect(response.status).toBe(303);
+      expectPublicResponse('get', OAUTH_CONTRACT_PATH, response);
+      expect(response.headers.location).toBe(location);
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(response.headers['referrer-policy']).toBe('no-referrer');
+      expect(response.headers['set-cookie']).toEqual([
+        `__Host-cw_federated_receipt=${RECEIPT}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=120`,
+        '__Host-cw_federated_flow=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0',
+      ]);
+      expect(response.text).not.toContain(RECEIPT);
+    },
+  );
 
   it.each([
     `state=${STATE}&st%61te=${STATE}&code=${CODE}`,
@@ -394,5 +428,65 @@ describe('federated sign-in HTTP', () => {
       '__Host-cw_federated_receipt=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0',
     ]);
     expect(response.text).not.toContain(RECEIPT);
+  });
+});
+
+describe('federated callbacks without a link continuation', () => {
+  const authority = {
+    completeOAuthSignIn: vi.fn<FederatedSignInAuthority['completeOAuthSignIn']>(),
+  };
+  const logLines: string[] = [];
+  let app: NestExpressApplication;
+  let server: App;
+
+  beforeAll(async () => {
+    const log = new Writable({
+      write(chunk: Buffer, _encoding: BufferEncoding, done: () => void): void {
+        logLines.push(chunk.toString('utf8'));
+        done();
+      },
+    });
+    app = await createGatewayApplication(
+      testConfig({ FEDERATED_CONTINUATION_URL: CONTINUATION }),
+      log,
+      FederatedRouteTestModule,
+    );
+    Object.assign(app.get(IdentityServiceClient), createFakeIdentity(), authority);
+    Object.assign(app.get<symbol, RequestCounter>(ANONYMOUS_REQUEST_COUNTER), createFakeCounter());
+    await app.init();
+    server = app.getHttpServer();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('sends a link receipt to the sign-in continuation and logs it without the receipt', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    authority.completeOAuthSignIn.mockResolvedValueOnce({
+      receipt: RECEIPT,
+      intent: 'link',
+      expiresAt: new Date(Date.now() + 240_000).toISOString(),
+    });
+    const response = await request(server)
+      .get(`${PATH}/providers/github/callback`)
+      .query({ state: STATE, code: CODE })
+      .set('Cookie', `__Host-cw_federated_flow=${BINDING}`);
+
+    expect(response.status).toBe(303);
+    expectPublicResponse('get', OAUTH_CONTRACT_PATH, response);
+    expect(response.headers.location).toBe(CONTINUATION);
+    expect(response.headers['set-cookie']).toContain(
+      `__Host-cw_federated_receipt=${RECEIPT}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=120`,
+    );
+    expect(warn).toHaveBeenCalledWith(
+      { intent: 'link' },
+      'federated link receipt sent to the sign-in continuation: no link continuation is configured',
+    );
+    const logged = JSON.stringify([warn.mock.calls, logLines]);
+    warn.mockRestore();
+    for (const value of [RECEIPT, BINDING, CODE, STATE]) {
+      expect(logged).not.toContain(value);
+    }
   });
 });

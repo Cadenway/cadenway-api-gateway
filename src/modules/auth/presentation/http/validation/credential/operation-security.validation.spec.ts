@@ -367,7 +367,7 @@ describe('the security of every route against the public contracts', () => {
     expect(served.map((route: ServedRoute) => route.key).sort()).toEqual(
       operations.map((operation: ContractOperation) => operation.key).sort(),
     );
-    expect(operations).toHaveLength(285);
+    expect(operations).toHaveLength(290);
     expect(
       operations.filter((operation) => operation.security.organizationPrecondition),
     ).toHaveLength(214);

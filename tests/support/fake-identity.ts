@@ -213,6 +213,11 @@ export function createFakeIdentity(): FakeIdentity {
     startSecurityKeyRegistration: vi.fn(unexpected),
     addSecurityKey: vi.fn(unexpected),
     removeSecurityKey: vi.fn(unexpected),
+    listEnabledSignInProviders: vi.fn(unexpected),
+    listLinkedSignInProviders: vi.fn(unexpected),
+    startSignInProviderLink: vi.fn(unexpected),
+    finishSignInProviderLink: vi.fn(unexpected),
+    unlinkSignInProvider: vi.fn(unexpected),
     getAuthenticationPolicy: vi.fn(unexpected),
     updateAuthenticationPolicy: vi.fn(unexpected),
   };

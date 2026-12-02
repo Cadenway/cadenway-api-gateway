@@ -14,7 +14,7 @@ import {
  * `members.yaml`, `api-tokens.yaml`, `spaces.yaml`, `lists.yaml`, `tasks.yaml`, `access.yaml`,
  * `archives.yaml`, `trash.yaml`) of `@cadenway/contracts`, the account security codes of 0.7.0,
  * the two-step verification codes of 0.8.0, the task core codes of 0.9.0 and the access, archive
- * and trash codes of 0.10.0 included (the French titles decision of docs/integration.md: the gateway owns this mapping). Every
+ * and trash codes of 0.10.0 and the sign-in provider codes of 0.60.0 included (the French titles decision of docs/integration.md: the gateway owns this mapping). Every
  * other code keeps the English reason phrase of its status, which `ProblemException` fills in.
  * The text is the same
  * for every occurrence of a code; the punctuation (the space before a colon, the typographic
@@ -132,6 +132,20 @@ export const PROBLEM_TITLES: ReadonlyMap<string, string> = new Map<string, strin
   ['auth.password-incorrect', 'Mot de passe incorrect.'],
   ['auth.reauthentication-required', 'Confirmez votre identité pour continuer.'],
   ['auth.federated-sign-in-refused', 'La connexion via ce fournisseur a échoué.'],
+  ['auth.provider-not-enabled', 'Ce fournisseur de connexion n’est pas disponible.'],
+  ['auth.provider-already-linked', 'Un compte de ce fournisseur est déjà associé à votre compte.'],
+  [
+    'auth.provider-account-linked-elsewhere',
+    'Ce compte est déjà associé à un autre compte Cadenway.',
+  ],
+  ['auth.provider-link-expired', 'L’association a expiré : recommencez.'],
+  ['auth.provider-link-cancelled', 'L’association a été annulée.'],
+  ['auth.provider-link-failed', 'L’association avec ce fournisseur a échoué : réessayez.'],
+  ['sign-in-provider.not-found', 'Ce fournisseur n’est pas associé à votre compte.'],
+  [
+    'auth.last-sign-in-method',
+    'Gardez au moins une méthode : mot de passe ou fournisseur associé.',
+  ],
   ['auth.email-unchanged', 'C’est déjà votre adresse actuelle : saisissez la nouvelle.'],
   [
     'account.organization-owner',
