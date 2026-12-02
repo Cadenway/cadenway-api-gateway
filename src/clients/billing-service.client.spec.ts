@@ -460,6 +460,48 @@ describe('BillingServiceClient', () => {
     });
   });
 
+  it('reads the quota status as the gateway system actor of the token organization only', async () => {
+    const status = {
+      period: { start: '2026-12-01T00:00:00Z', end: '2027-01-01T00:00:00Z' },
+      apiCalls: { exceeded: true, retryAfterSeconds: 280800 },
+      automationRuns: { exceeded: false },
+    };
+    const organizationId = '019a5f3c-8d2e-7c4a-9b1f-3e5d7a9c1b31';
+    answer = Response.json(status, { headers: { 'Cache-Control': 'private, max-age=60' } });
+
+    await expect(
+      runWithOrganizationContext(context, () => client.getQuotaStatus(organizationId)),
+    ).resolves.toEqual(status);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe('http://billing-service.test/internal/v1/billing/quota-status');
+    const principal: InternalPrincipal = await verifier.verify(
+      (new Headers(calls[0]?.init?.headers).get('Authorization') ?? '').replace(/^Bearer /u, ''),
+    );
+    expect(principal).toMatchObject({
+      issuer: GATEWAY_ISSUER,
+      actor: { type: 'system', id: 'api-gateway' },
+      organizationId,
+      role: null,
+      scopes: [],
+    });
+  });
+
+  it('rejects a quota status without its 60-second private cache policy', async () => {
+    answer = Response.json(
+      {
+        period: { start: '2026-12-01T00:00:00Z', end: '2027-01-01T00:00:00Z' },
+        apiCalls: { exceeded: false },
+        automationRuns: { exceeded: false },
+      },
+      { headers },
+    );
+
+    await expect(client.getQuotaStatus(ATELIER_NORD_ID)).rejects.toMatchObject({
+      problem: { status: 503, code: 'upstream.failed' },
+    });
+  });
+
   it.each([
     [400, 'billing.invalid-webhook-signature', 400, 'billing.invalid-webhook-signature'],
     [503, 'billing.unavailable', 503, 'billing.unavailable'],

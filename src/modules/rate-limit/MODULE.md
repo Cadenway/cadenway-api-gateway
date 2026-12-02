@@ -35,6 +35,7 @@ else; the connection belongs to the technical `RedisModule`.
 | public/addresses/count-webhook-request   | webhooks                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | public/addresses/count-intake-request    | tasks                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | public/requests/meter-api-call           | auth, auth-routes, me, sessions, two-step-verification, organizations, members, invitations, invitation-links, ownership-transfers, audit-log, api-tokens, spaces, lists, tasks, access, archives, trash, comments, watchers, dependencies, task-templates, saved-views, favorites, notification-preferences, inbox, reminders, realtime-tickets, profile-media, documents, search, billing, automations                 |
+| public/requests/check-api-calls-quota    | auth, auth-routes, me, sessions, two-step-verification, organizations, members, invitations, invitation-links, ownership-transfers, audit-log, api-tokens, spaces, lists, tasks, access, archives, trash, comments, watchers, dependencies, task-templates, saved-views, favorites, notification-preferences, inbox, reminders, realtime-tickets, profile-media, documents, search, billing, automations                 |
 | public/requests/count-request            | auth-routes, me, sessions, two-step-verification, organizations, members, invitations, invitation-links, ownership-transfers, audit-log, api-tokens, spaces, lists, tasks, access, archives, trash, comments, watchers, dependencies, task-templates, saved-views, favorites, realtime-tickets                                                                                                                           |
 | public/addresses/count-anonymous-request | auth-routes, me, sessions, two-step-verification, organizations, members, invitations, invitation-links, ownership-transfers, audit-log, api-tokens, spaces, lists, tasks, access, archives, trash, comments, watchers, dependencies, task-templates, saved-views, favorites, realtime-tickets                                                                                                                           |
 | public/addresses/admit-introspection     | auth                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -54,6 +55,30 @@ the operations behind the `BearerFailureLimit` port of `auth`, which verifies be
   `CountRequest`). Sessions, requests without a credential and refused requests are never
   metered; metering never fails a request and does nothing while `API_USAGE_METERING_ENABLED` is
   off.
+- **Monthly API call allowance.** Between the per-minute limit and the metering, `RateLimitGuard`
+  checks a request of a personal API token against the allowance of its organization
+  (`CheckApiCallsQuota`, exported for the same reason as `CountRequest`), through the
+  `ApiCallsQuota` port bound to `getBillingQuotaStatusInternal` of Billing while
+  `API_CALLS_QUOTA_ENFORCED` is on, and to nothing otherwise. The call carries the actor
+  `{ type: 'system', id: 'api-gateway' }` and the organization of the token, as the operation
+  requires. Billing decides `exceeded`; the gateway only applies it. While Billing reports it, the
+  request gets `429 quota.api-calls-exceeded` with `Retry-After`, the whole seconds from the
+  refusal until `period.end`, at least 1 (the `retryAfterSeconds` of Billing is not used, being
+  older than the refusal), and is neither metered nor served. Sessions are never checked.
+  Enforcement requires metering: Billing counts only the calls the gateway meters, so with
+  `API_USAGE_METERING_ENABLED` off the allowance would never be reached, and the configuration
+  refuses `API_CALLS_QUOTA_ENFORCED=true` without it at start-up.
+- **Quota status cache.** `BillingApiCallsQuota` keeps the status of each organization in the
+  memory of the instance for 60 seconds, the `max-age` of the contract, and never past
+  `period.end`, so the first request of a month reads it again; concurrent requests of an
+  organization share one Billing call. It holds 10,000 organizations at most, dropping the least
+  recently stored. A status whose month has ended never refuses a request.
+- **Billing down.** Any failure to read the status (`503 billing.unavailable`, a timeout, an open
+  circuit, a route the serving Billing release does not serve, an answer outside the contract)
+  admits the request, which is then metered (fail open). The failure is kept 10 seconds per
+  organization, the half-open delay of the circuit breaker, so an outage costs no Billing call per
+  request; a `warn` line without organization, token or user says once per outage that the
+  allowance is not enforced, and a line says when Billing answers again.
 - **Order.** The credential guard runs first: a request it refuses (`401`, `403`) is not counted
   by `RateLimitGuard`. A request with a verified session or token is counted on that credential
   only, whatever its address.

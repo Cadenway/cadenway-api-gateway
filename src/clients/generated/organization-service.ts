@@ -3604,7 +3604,7 @@ const getListQuotaNotificationRecipientsInternalUrl = (params?: ListQuotaNotific
 
 /**
  * Returns the user IDs of active owners and administrators of the organization of the
- * `quota.threshold-reached.v1` event. Notification signs the event organization in the
+ * `quota.threshold-reached.v1` or `quota.threshold-reached.v2` event. Notification signs the event organization in the
  * internal token. Organization takes the tenant from that verified claim and reads its
  * own current membership state. The token requires issuer `notification-service`, actor
  * `{ type: 'system', id: 'notification-service' }` and an organization claim.

@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 
 import {
   anonymousRateLimitExceededProblem,
+  apiCallsExceededProblem,
   rateLimitExceededProblem,
 } from '../../../../../../problems/credential-problems.js';
 import { toClientAddress } from '../../../../../../presentation/http/mappers/client-address.mapper.js';
@@ -14,6 +15,7 @@ import type { RequestAllowance } from '../../../../application/models/requests/r
 import { CountAnonymousRequest } from '../../../../application/use-cases/commands/addresses/count-anonymous-request/count-anonymous-request.use-case.js';
 import { CountRequest } from '../../../../application/use-cases/commands/requests/count-request/count-request.use-case.js';
 import { MeterApiCall } from '../../../../application/use-cases/commands/requests/meter-api-call/meter-api-call.use-case.js';
+import { CheckApiCallsQuota } from '../../../../application/use-cases/queries/requests/check-api-calls-quota/check-api-calls-quota.use-case.js';
 
 /**
  * Class RateLimitGuard
@@ -33,8 +35,11 @@ import { MeterApiCall } from '../../../../application/use-cases/commands/request
  * Beyond, it answers `429 rate-limit.exceeded` with `Retry-After`, the whole seconds until the
  * window ends; the contracts declare no `RateLimit` header, so none is sent.
  *
- * A request of a personal API token it admits is then metered for the monthly API allowance of
- * the token's organization (`MeterApiCall`), whatever the route answers next. A session, a
+ * A request of a personal API token it admits is then checked against the monthly API call
+ * allowance of the token's organization (`CheckApiCallsQuota`): once Billing reports it used up,
+ * it answers `429 quota.api-calls-exceeded` with `Retry-After`, the whole seconds until the start
+ * of the next UTC month. A request it does not refuse is metered for that allowance
+ * (`MeterApiCall`), whatever the route answers next. A session is never checked, and a session, a
  * request refused by the credential guard and a request refused here are never metered.
  */
 @Injectable()
@@ -72,6 +77,17 @@ export class RateLimitGuard implements CanActivate {
    * @readonly
    */
   private readonly apiCallMeter: MeterApiCall;
+
+  /**
+   * Property apiCallsQuota
+   *
+   * @description
+   * Applies the monthly API call allowance to the admitted requests of personal API tokens.
+   *
+   * @type {CheckApiCallsQuota}
+   * @readonly
+   */
+  private readonly apiCallsQuota: CheckApiCallsQuota;
   // #endregion
 
   // #region Constructor
@@ -84,16 +100,19 @@ export class RateLimitGuard implements CanActivate {
    * @param {CountRequest} counter - Counts the requests of a credential.
    * @param {CountAnonymousRequest} anonymousCounter - Counts the requests without a credential.
    * @param {MeterApiCall} apiCallMeter - Meters the admitted requests of personal API tokens.
+   * @param {CheckApiCallsQuota} apiCallsQuota - Applies the monthly API call allowance.
    * @constructor
    */
   public constructor(
     @Inject(CountRequest) counter: CountRequest,
     @Inject(CountAnonymousRequest) anonymousCounter: CountAnonymousRequest,
     @Inject(MeterApiCall) apiCallMeter: MeterApiCall,
+    @Inject(CheckApiCallsQuota) apiCallsQuota: CheckApiCallsQuota,
   ) {
     this.counter = counter;
     this.anonymousCounter = anonymousCounter;
     this.apiCallMeter = apiCallMeter;
+    this.apiCallsQuota = apiCallsQuota;
   }
   // #endregion
 
@@ -102,12 +121,14 @@ export class RateLimitGuard implements CanActivate {
    * Method canActivate
    *
    * @description
-   * Counts the request against its credential, or against its client address without one, and
-   * meters an admitted request of a personal API token.
+   * Counts the request against its credential, or against its client address without one, then
+   * checks an admitted request of a personal API token against the monthly allowance of its
+   * organization and meters it when it is not refused.
    *
    * @param {ExecutionContext} context - Execution context of the request.
    * @returns {Promise<boolean>} `true` when the request may continue.
-   * @throws {ProblemException} 429 `rate-limit.exceeded`, with `Retry-After` set on the response.
+   * @throws {ProblemException} 429 `rate-limit.exceeded` or `quota.api-calls-exceeded`, with
+   * `Retry-After` set on the response.
    */
   public async canActivate(context: ExecutionContext): Promise<boolean> {
     const request: Request = context.switchToHttp().getRequest<Request>();
@@ -120,21 +141,41 @@ export class RateLimitGuard implements CanActivate {
             credentialId: credential.id,
           });
     if (!allowance.allowed) {
-      context
-        .switchToHttp()
-        .getResponse<Response>()
-        .setHeader('Retry-After', String(allowance.retryAfterSeconds));
+      this.setRetryAfter(context, allowance);
       throw credential === undefined
         ? anonymousRateLimitExceededProblem()
         : rateLimitExceededProblem();
     }
     if (credential?.kind === 'api-token' && credential.organizationId !== undefined) {
+      const quota: RequestAllowance = await this.apiCallsQuota.execute({
+        organizationId: credential.organizationId,
+      });
+      if (!quota.allowed) {
+        this.setRetryAfter(context, quota);
+        throw apiCallsExceededProblem();
+      }
       this.apiCallMeter.execute({
         organizationId: credential.organizationId,
         apiTokenId: credential.id,
       });
     }
     return true;
+  }
+
+  /**
+   * Method setRetryAfter
+   *
+   * @description
+   * Sets `Retry-After` on the response of a refused request.
+   *
+   * @param {ExecutionContext} context - Execution context of the request.
+   * @param {RequestAllowance} refusal - The refusal and its delay in whole seconds.
+   */
+  private setRetryAfter(context: ExecutionContext, refusal: RequestAllowance): void {
+    context
+      .switchToHttp()
+      .getResponse<Response>()
+      .setHeader('Retry-After', String(refusal.retryAfterSeconds));
   }
   // #endregion
 }

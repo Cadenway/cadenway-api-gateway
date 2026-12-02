@@ -170,3 +170,21 @@ export function bearerFailureLimitExceededProblem(): ProblemException {
       'Too many failed personal API token authentications from this client; retry after the delay of Retry-After.',
   });
 }
+
+/**
+ * Function apiCallsExceededProblem
+ *
+ * @description
+ * `429 quota.api-calls-exceeded`: the organization of the personal API token of the request has
+ * used its `limited` monthly API call allowance (`ApiCallsExceeded` of `components/http.yaml`).
+ * The caller sets `Retry-After` to the whole seconds until the start of the next UTC month.
+ *
+ * @returns {ProblemException} The problem to throw.
+ */
+export function apiCallsExceededProblem(): ProblemException {
+  return publicProblem({
+    status: 429,
+    code: 'quota.api-calls-exceeded',
+    detail: 'The organization has used its monthly API call allowance.',
+  });
+}
