@@ -227,6 +227,7 @@ import {
   SubmitPublicIntakeFormInternalBody,
   SubmitPublicIntakeFormInternalHeader,
   SubmitPublicIntakeFormInternalResponse,
+  GetOrganizationCountsInternalResponse,
 } from '@cadenway/contracts/validators/internal/task-service';
 import type { z } from 'zod';
 
@@ -3870,6 +3871,40 @@ export class TaskServiceClient {
         sentOnce(),
       ),
     );
+  }
+
+  /**
+   * Method getOrganizationCounts
+   *
+   * @description
+   * `GET /internal/v1/organizations/current/counts`: the spaces and tasks of the organization of
+   * the context, for the deletion impact. Owner only, decided by task-service. A read, retried
+   * once; the answer must carry `Cache-Control: private, no-store`.
+   *
+   * @param {AbortSignal | undefined} signal - Cancels the read when the aggregate stops waiting.
+   * @returns {Promise<z.output<typeof GetOrganizationCountsInternalResponse>>} The counts.
+   * @throws {ProblemException} The client error of task-service, or `503 upstream.*`.
+   */
+  public async getOrganizationCounts(
+    signal?: AbortSignal,
+  ): Promise<z.output<typeof GetOrganizationCountsInternalResponse>> {
+    const operation = 'getOrganizationCountsInternal';
+    const response = await answered(
+      TASK_SERVICE,
+      operation,
+      this.routes.getOrganizationCountsInternal(signal === undefined ? undefined : { signal }),
+    );
+    const counts = expectBody(
+      TASK_SERVICE,
+      operation,
+      response,
+      200,
+      GetOrganizationCountsInternalResponse,
+    );
+    if (response.headers.get('Cache-Control')?.trim().toLowerCase() !== 'private, no-store') {
+      throw outsideContract(TASK_SERVICE, operation, 'missing private no-store');
+    }
+    return counts;
   }
   // #endregion
 }

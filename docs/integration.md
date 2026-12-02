@@ -506,6 +506,34 @@ tests, the client tests and `tests/organization-administration.int-spec.ts`.
   `503 upstream.failed`). A replay with an earlier key is never limited. The gateway's own
   `429` keeps its `Retry-After` without `details`.
 
+### Deletion of an organization
+
+The 4 routes `@cadenway/contracts` 0.56.0 adds to `openapi/public/organizations.yaml` relay
+organization-service; see the [organization deletion](../src/modules/organization-deletion/MODULE.md)
+module. Covered by the route, use case and client tests and `tests/organization-deletion.int-spec.ts`.
+
+- **Impact.** `GET /v1/organization/deletion-impact` is an aggregate: organization-service checks
+  the owner and counts the members and guests first; only then are task-service
+  (`getOrganizationCountsInternal`) and billing-service (`storage.attachmentBytesUsed` of
+  `getBillingSubscriptionInternal`) read in parallel, each within 800 ms. A part they cannot give
+  is `null` and named in `partial` (`content`, `storage`).
+- **Scheduling.** `POST /v1/organization/deletion` checks that the role of the introspection is
+  `owner` (`403 organization.role-forbidden`, before any call), then asks identity-service for the
+  recent authentication of the session (`403 auth.reauthentication-required` without calling
+  organization-service), then requires `Idempotency-Key` and relays it with `If-Match`. It is sent
+  once and never retried.
+- **Account routes.** `GET /v1/me/organization-deletions` and
+  `POST /v1/me/organization-deletions/{deletionId}/cancellation` work without a current
+  organization and are signed for the user alone; the cancellation is never retried.
+- **Picker.** `GET /v1/organizations` keeps the `deletion` of the owner's entry of an
+  organization whose deletion is pending.
+- **Deploy order.** This gateway release can ship before organization-service, task-service and
+  billing-service: until organization-service serves a deletion route (it enables them only once
+  every affected service consumes the deletion events), the public route answers
+  `503 upstream.unavailable` (`details.service: organization-service`) with `Retry-After: 10`.
+  Until task-service serves `getOrganizationCountsInternal`, the impact answers
+  `partial: [content]`.
+
 ### Billing plans, seats, plan changes, portal and sales requests
 
 The 8 routes `@cadenway/contracts` 0.52.1 adds to `openapi/public/billing.yaml`, and the optional

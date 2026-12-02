@@ -82,5 +82,18 @@ export interface MyOrganization {
    * @readonly
    */
   readonly joinedAt: string;
+
+  /**
+   * Property deletion
+   *
+   * @description
+   * The pending deletion of the organization, on the owner's entry only: its id and when it
+   * happens. `null` otherwise; absent from a release of organization-service from before the
+   * deletion.
+   *
+   * @type {{ readonly id: string; readonly deleteAt: string } | null | undefined}
+   * @readonly
+   */
+  readonly deletion?: { readonly id: string; readonly deleteAt: string } | null;
   // #endregion
 }

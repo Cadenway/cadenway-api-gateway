@@ -866,6 +866,36 @@ describe('TaskServiceClient against task-service over HTTP', () => {
     });
   });
 
+  it('counts the content of the organization for the deletion impact, privately, retried once', async () => {
+    let attempts = 0;
+    answer('get', '/internal/v1/organizations/current/counts', () => {
+      attempts += 1;
+      return attempts === 1
+        ? new HttpResponse(null, { status: 503 })
+        : json({ spaces: 6, tasks: 1284 }, 200, { 'Cache-Control': 'private, no-store' });
+    });
+
+    await expect(asCamille(() => client.getOrganizationCounts())).resolves.toEqual({
+      spaces: 6,
+      tasks: 1284,
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.principal).toMatchObject({
+      actor: { type: 'user', id: CAMILLE.id },
+      organizationId: ATELIER_NORD_ID,
+    });
+  });
+
+  it('refuses organization counts without their private cache policy', async () => {
+    answer('get', '/internal/v1/organizations/current/counts', () =>
+      json({ spaces: 6, tasks: 1284 }),
+    );
+
+    await expect(asCamille(() => client.getOrganizationCounts())).rejects.toMatchObject({
+      problem: { status: 503, code: 'upstream.failed' },
+    });
+  });
+
   it('checks a task visibility batch with the verified user and organization', async () => {
     answer('post', '/internal/v1/tasks/visibility', () =>
       json({ visibleTaskKeys: ['CAD-483', 'CAD-484'] }),

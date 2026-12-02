@@ -3475,8 +3475,9 @@ const getGetRecentAuthenticationInternalUrl = (sessionId: string,) => {
 
 /**
  * Tells the gateway, before it calls another service for a route that needs a recent
- * authentication (the request of a transfer of ownership of
- * `openapi/public/organizations.yaml`, served by organization-service), whether the person
+ * authentication (the request of a transfer of ownership and the scheduling of the deletion
+ * of an organization, of `openapi/public/organizations.yaml`, served by
+ * organization-service), whether the person
  * of the session proved who they are in the last 10 minutes, by the rules of "Recent
  * authentication" above. Answers `200` with the window when they did, else
  * `403 auth.reauthentication-required` with `details.methods`, which the gateway forwards
@@ -4390,6 +4391,10 @@ const getCreateApiTokenInternalUrl = () => {
  * organization of the session, as `POST /v1/api-tokens` says, and returns its secret once:
  * `cw_pat_`, 30 base62 characters from `node:crypto`, then 6 characters of CRC32 check.
  * identity-service keeps its SHA-256 hash and its first 11 characters, never the secret.
+ * The creation requires a current membership proof of the organization from
+ * organization-service, like the introspection of the session; identity-service stores the
+ * `apiTokenGeneration` of that proof with the token (see "Personal API tokens of an
+ * organization whose deletion was cancelled").
  *
  * Requires a recent authentication of `sessionId`, the session of the public request: a
  * session without one in the last 10 minutes, or a request without `sessionId`, answers
@@ -4510,7 +4515,9 @@ const getIntrospectApiTokenUrl = () => {
  * its context from it, as for a session.
  *
  * A token is active when it is known by its hash, neither revoked nor expired, and
- * organization-service confirms its user's current membership and role. A token of a removed
+ * organization-service confirms its user's current membership and role, and the generation
+ * stored with it is not lower than the `apiTokenGeneration` of that proof (see "Personal API
+ * tokens of an organization whose deletion was cancelled"). A token of a removed
  * member is inactive while the person is not a member, and active again, until revoked or
  * expired, once they join the organization again with a new membership. Any other token,
  * malformed ones and session tokens included, answers `200` with `active: false`, never an

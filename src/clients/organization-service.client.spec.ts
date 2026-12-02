@@ -1075,4 +1075,154 @@ describe('OrganizationServiceClient', () => {
       });
     });
   });
+
+  describe('deletion of the organization', () => {
+    const SCHEDULED = {
+      id: '019a7a10-2b3c-7d4e-8f5a-6b7c8d9e0f11',
+      deleteAt: '2027-01-01T10:00:00Z',
+    };
+    const PRIVATE = { 'Cache-Control': 'private, no-store' };
+
+    it('counts the members of the organization of the context and checks the private cache policy', async () => {
+      answer.mockReturnValueOnce(Response.json({ members: 16, guests: 2 }, { headers: PRIVATE }));
+
+      await expect(asOwner(() => client.getOrganizationDeletionImpact())).resolves.toEqual({
+        members: 16,
+        guests: 2,
+      });
+      expect(calls[0]).toMatchObject({
+        method: 'GET',
+        url: `${BASE_URL}/internal/v1/organization/deletion-impact`,
+        principal: { organizationId: ATELIER_NORD_ID, role: 'owner' },
+      });
+
+      answer.mockReturnValueOnce(Response.json({ members: 16, guests: 2 }));
+      await expect(asOwner(() => client.getOrganizationDeletionImpact())).rejects.toMatchObject({
+        problem: { status: 503, code: 'upstream.failed' },
+      });
+    });
+
+    it('schedules once with the key and If-Match relayed, never retrying a 503', async () => {
+      answer.mockReturnValueOnce(new Response(null, { status: 503 }));
+      await expect(
+        asOwner(() =>
+          client.scheduleOrganizationDeletion({ confirmationName: 'Atelier Nord' }, 'key-1', '"7"'),
+        ),
+      ).rejects.toMatchObject({ problem: { status: 503 } });
+      answer.mockReturnValueOnce(Response.json(SCHEDULED, { status: 202 }));
+      await expect(
+        asOwner(() =>
+          client.scheduleOrganizationDeletion(
+            { confirmationName: 'Atelier Nord' },
+            'key-1',
+            undefined,
+          ),
+        ),
+      ).resolves.toEqual(SCHEDULED);
+
+      expect(calls).toHaveLength(2);
+      expect(calls[0]).toMatchObject({
+        method: 'POST',
+        url: `${BASE_URL}/internal/v1/organization/deletion`,
+        body: { confirmationName: 'Atelier Nord' },
+        idempotencyKey: 'key-1',
+        ifMatch: '"7"',
+      });
+      expect(calls[1]?.ifMatch).toBeNull();
+    });
+
+    it('lists and cancels the deletions of the user without an organization, never retrying the cancellation', async () => {
+      answer.mockReturnValueOnce(Response.json({ items: [], nextCursor: null }));
+      await asOwner(() => client.listOwnedOrganizationDeletions(CAMILLE.id, { limit: 10 }));
+      answer.mockReturnValueOnce(new Response(null, { status: 503 }));
+      await expect(
+        asOwner(() => client.cancelOrganizationDeletion(CAMILLE.id, SCHEDULED.id)),
+      ).rejects.toMatchObject({ problem: { status: 503 } });
+      answer.mockReturnValueOnce(new Response(null, { status: 204 }));
+      await asOwner(() => client.cancelOrganizationDeletion(CAMILLE.id, SCHEDULED.id));
+
+      expect(calls.map((call) => [call.method, call.url])).toEqual([
+        ['GET', `${BASE_URL}/internal/v1/users/${CAMILLE.id}/organization-deletions?limit=10`],
+        [
+          'POST',
+          `${BASE_URL}/internal/v1/users/${CAMILLE.id}/organization-deletions/${SCHEDULED.id}/cancellation`,
+        ],
+        [
+          'POST',
+          `${BASE_URL}/internal/v1/users/${CAMILLE.id}/organization-deletions/${SCHEDULED.id}/cancellation`,
+        ],
+      ]);
+      for (const call of calls) {
+        expect(call.principal).toMatchObject({
+          actor: OWNER.actor,
+          organizationId: null,
+          role: null,
+        });
+      }
+    });
+
+    it('relays 404 organization-deletion.not-found as it is, the route being served', async () => {
+      answer.mockReturnValue(
+        json(404, {
+          type: 'about:blank',
+          title: 'Not Found',
+          status: 404,
+          code: 'organization-deletion.not-found',
+        }),
+      );
+
+      await expect(
+        asOwner(() => client.cancelOrganizationDeletion(CAMILLE.id, SCHEDULED.id)),
+      ).rejects.toMatchObject({
+        problem: { status: 404, code: 'organization-deletion.not-found' },
+      });
+    });
+
+    it.each([
+      [
+        'getOrganizationDeletionImpact',
+        (c: OrganizationServiceClient) => c.getOrganizationDeletionImpact(),
+      ],
+      [
+        'scheduleOrganizationDeletion',
+        (c: OrganizationServiceClient) =>
+          c.scheduleOrganizationDeletion({ confirmationName: 'Atelier Nord' }, 'key-2', undefined),
+      ],
+      [
+        'listOwnedOrganizationDeletions',
+        (c: OrganizationServiceClient) =>
+          c.listOwnedOrganizationDeletions(CAMILLE.id, { limit: 5 }),
+      ],
+      [
+        'cancelOrganizationDeletion',
+        (c: OrganizationServiceClient) => c.cancelOrganizationDeletion(CAMILLE.id, SCHEDULED.id),
+      ],
+    ])(
+      'answers 503 upstream.unavailable with a delay while organization-service has not enabled %s',
+      async (_name, run) => {
+        answer.mockReturnValue(
+          json(404, {
+            type: 'about:blank',
+            title: 'Not Found',
+            status: 404,
+            code: 'http.not-found',
+          }),
+        );
+
+        const failure: unknown = await asOwner<unknown>(() => run(client)).catch(
+          (error: unknown) => error,
+        );
+
+        expect(failure).toBeInstanceOf(RetryableProblemException);
+        expect(failure).toMatchObject({
+          retryAfterSeconds: 10,
+          problem: {
+            status: 503,
+            code: 'upstream.unavailable',
+            details: { service: ORGANIZATION_SERVICE },
+          },
+        });
+      },
+    );
+  });
 });

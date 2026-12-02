@@ -638,5 +638,6 @@ export function createFakeTask(): FakeTask {
       task(RestoreTrashEntryInternalResponse, 'post', '/v1/trash/entries/{entryId}/restore'),
     ),
     emptyTrash: vi.fn(task(EmptyTrashInternalResponse, 'post', '/v1/trash/empty', 202)),
+    getOrganizationCounts: vi.fn(() => Promise.resolve({ spaces: 6, tasks: 1284 })),
   };
 }

@@ -270,5 +270,9 @@ export function createFakeOrganization(): FakeOrganization {
     listReceivedOwnershipTransfers: vi.fn(unexpected),
     acceptOwnershipTransfer: vi.fn(unexpected),
     declineOwnershipTransfer: vi.fn(unexpected),
+    getOrganizationDeletionImpact: vi.fn(unexpected),
+    scheduleOrganizationDeletion: vi.fn(unexpected),
+    listOwnedOrganizationDeletions: vi.fn(unexpected),
+    cancelOrganizationDeletion: vi.fn(unexpected),
   };
 }

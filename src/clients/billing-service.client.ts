@@ -233,15 +233,18 @@ export class BillingServiceClient {
   // #endregion
 
   // #region Methods
-  /** Reads and validates the current organization's subscription and measured usage. */
-  public async getSubscription(): Promise<
-    z.output<typeof schemas.GetBillingSubscriptionInternalResponse>
-  > {
+  /**
+   * Reads and validates the current organization's subscription and measured usage. `signal`
+   * cancels the read when an aggregate (the deletion impact) stops waiting for it.
+   */
+  public async getSubscription(
+    signal?: AbortSignal,
+  ): Promise<z.output<typeof schemas.GetBillingSubscriptionInternalResponse>> {
     const operation = 'getBillingSubscriptionInternal';
     const response = await answered(
       BILLING_SERVICE,
       operation,
-      this.routes.getBillingSubscriptionInternal(),
+      this.routes.getBillingSubscriptionInternal(signal === undefined ? undefined : { signal }),
     );
     return expectBody(
       BILLING_SERVICE,
