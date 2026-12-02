@@ -17,6 +17,9 @@ import {
   SignProfileMediaTransferInternalBody,
   SignProfileMediaTransferInternalParams,
   SignProfileMediaTransferInternalResponse,
+  SignImportSourceTransferInternalBody,
+  SignImportSourceTransferInternalParams,
+  SignImportSourceTransferInternalResponse,
   StartIntakeAttachmentUploadInternalBody,
   StartIntakeAttachmentUploadInternalParams,
   StartIntakeAttachmentUploadInternalResponse,
@@ -34,6 +37,7 @@ import {
   expectBody,
   expectStatus,
   outsideContract,
+  routeNotServed,
 } from '../problems/upstream-answer.js';
 import type { GeneratedResponse } from '../problems/upstream-answer.js';
 import { getStorageServiceInternalRoutes } from './generated/storage-service.js';
@@ -45,9 +49,13 @@ type StorageRoutes = ReturnType<typeof getStorageServiceInternalRoutes>;
 type StorageAnswer = GeneratedResponse & { readonly headers: Headers };
 type IntakeAllocation = z.output<typeof ResolveIntakeAttachmentInternalResponse>;
 const SEND_ONCE: InternalRequestInit = { idempotent: false };
+/** A call Storage replays for the same input, retried once after a connection error or a `503`. */
+const SEND_REPLAYABLE: InternalRequestInit = { idempotent: true };
 const PROFILE_MEDIA_IMAGE_PATH = /^\/internal\/v1\/(?:avatars|organization\/logo-assets)\//u;
 const MAX_PROFILE_PNG_BYTES = 5 * 1024 * 1024;
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+/** Seconds a caller waits before retrying a Storage route that is not served yet. */
+const UNSERVED_ROUTE_RETRY_AFTER_SECONDS = 10;
 
 /** The verified scope used to authorize the profile media operation. */
 export type ProfileMediaStorageScope = 'account' | 'organization';
@@ -242,6 +250,53 @@ export class StorageServiceClient {
       !parsed.success ||
       parsed.data.uploadId.toLowerCase() !== uploadId.toLowerCase() ||
       Date.parse(parsed.data.expiresAt) !== Date.parse(approved.data.expiresAt) ||
+      !isUploadUrl(parsed.data.url)
+    ) {
+      throw outsideContract(STORAGE_SERVICE, operation, 'an invalid signed transfer response');
+    }
+    return parsed.data;
+  }
+
+  /**
+   * Signs the transfer of an import file task-service reserved for the verified actor:
+   * `POST /internal/v1/import-sources/{uploadId}/transfer`, with the declaration and expiry copied
+   * from that reservation. Storage replays the original capability for the same id and
+   * declaration, so the call is retried once like a read. The capability must name the same
+   * upload, never outlive the reservation and send to a plain browser form destination; neither
+   * its URL nor its fields are ever logged.
+   */
+  public async signImportSourceTransfer(
+    uploadId: string,
+    declaration: object,
+  ): Promise<z.output<typeof SignImportSourceTransferInternalResponse>> {
+    const operation = 'signImportSourceTransferInternal';
+    request(operation, SignImportSourceTransferInternalParams, { uploadId });
+    const approved = SignImportSourceTransferInternalBody.safeParse(declaration);
+    if (!approved.success) {
+      throw outsideContract(STORAGE_SERVICE, operation, 'the reserved declaration is inconsistent');
+    }
+    let answer: StorageAnswer;
+    try {
+      answer = await answered(
+        STORAGE_SERVICE,
+        operation,
+        this.routes.signImportSourceTransferInternal(uploadId, approved.data, SEND_REPLAYABLE),
+      );
+    } catch (error: unknown) {
+      // The route declares no 404: one comes from a release that does not serve it yet.
+      if (error instanceof ProblemException && error.problem.status === 404) {
+        throw routeNotServed(STORAGE_SERVICE, operation, UNSERVED_ROUTE_RETRY_AFTER_SECONDS, error);
+      }
+      throw error;
+    }
+    expectStatus(STORAGE_SERVICE, operation, answer, 200);
+    noStore(operation, answer);
+    // A validator issue can name a member of the signed form, so the error stays static.
+    const parsed = SignImportSourceTransferInternalResponse.safeParse(answer.data);
+    if (
+      !parsed.success ||
+      parsed.data.uploadId.toLowerCase() !== uploadId.toLowerCase() ||
+      !(Date.parse(parsed.data.expiresAt) <= Date.parse(approved.data.expiresAt)) ||
       !isUploadUrl(parsed.data.url)
     ) {
       throw outsideContract(STORAGE_SERVICE, operation, 'an invalid signed transfer response');

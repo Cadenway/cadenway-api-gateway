@@ -273,6 +273,10 @@ export const PROBLEM_TITLES: ReadonlyMap<string, string> = new Map<string, strin
   ['reminder.not-found', 'Rappel introuvable.'],
   ['reminder.already-completed', 'Ce rappel est déjà terminé.'],
   ['reminder.date-not-in-future', 'Choisissez une date et une heure à venir.'],
+  ['import.file-too-large', 'Ce fichier dépasse 20 Mo.'],
+  ['import.already-active', 'Un import est déjà en cours.'],
+  ['import.not-cancellable', 'L’import ne peut plus être annulé.'],
+  ['import.not-found', 'Import introuvable.'],
 ]);
 
 const siteProblemTitles = new Map<string, string>([
@@ -347,8 +351,9 @@ export const DETAILED_PROBLEM_TITLES: ReadonlyMap<
  * @description
  * The French titles one operation gives a code instead of the title of the code, keyed by
  * `<operationId> <code>`: the owner's read of the transfer of ownership says that none is pending
- * where the routes of the proposed owner say that the request is not found, and a subscription
- * change says that the subscription, not any information, changed in the meantime.
+ * where the routes of the proposed owner say that the request is not found, a subscription
+ * change says that the subscription, not any information, changed in the meantime, and the
+ * creation and start of an import say that the rights are missing without naming the space role.
  *
  * @type {ReadonlyMap<string, string>}
  */
@@ -358,6 +363,8 @@ export const OPERATION_PROBLEM_TITLES: ReadonlyMap<string, string> = new Map<str
   ['cancelBillingSeatChange request.version-mismatch', 'L’abonnement a changé entre-temps.'],
   ['scheduleBillingPlanChange request.version-mismatch', 'L’abonnement a changé entre-temps.'],
   ['cancelBillingPlanChange request.version-mismatch', 'L’abonnement a changé entre-temps.'],
+  ['createImport access.role-insufficient', 'Vous n’avez pas les droits nécessaires.'],
+  ['startImport access.role-insufficient', 'Vous n’avez pas les droits nécessaires.'],
 ]);
 
 /**

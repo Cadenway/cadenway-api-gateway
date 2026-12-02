@@ -138,6 +138,10 @@ const FEDERATED_AUTH_PATH =
 const SAML_CALLBACK_PATH = /^\/v1\/auth\/sign-in\/federated\/saml\/callback\/?$/iu;
 const FEDERATED_CALLBACK_PATH = /\/callback\/?$/iu;
 const AUTOMATIONS_PATH = /^\/v1\/(?:automations(?:\/[^/]+)?|automation-runs)\/?$/iu;
+// The caller's imports and their upload reservation: private, errors included (the signed upload
+// sets its own `no-store`).
+const IMPORTS_PATH =
+  /^\/v1\/(?:import-uploads|imports(?:\/[^/]+(?:\/(?:columns|start|cancel|report))?)?)\/?$/iu;
 const STRIPE_WEBHOOK_PATH = '/v1/billing/webhooks/stripe';
 const SIGNED_WEBHOOK_PATH =
   /^\/v1\/(?:webhooks\/(?:github|gitlab)|billing\/webhooks\/stripe)\/?$/iu;
@@ -336,6 +340,7 @@ export async function createGatewayApplication(
       SEARCH_PATH,
       BILLING_PRIVATE_PATH,
       AUTOMATIONS_PATH,
+      IMPORTS_PATH,
     ],
     (_request: Request, response: Response, next: NextFunction): void => {
       response.setHeader('Cache-Control', 'private, no-store');
@@ -355,6 +360,7 @@ export async function createGatewayApplication(
       SEARCH_PATH,
       BILLING_PRIVATE_PATH,
       AUTOMATIONS_PATH,
+      IMPORTS_PATH,
     ],
     (error: unknown, _request: Request, response: Response, next: NextFunction): void => {
       response.setHeader('Cache-Control', 'private, no-store');

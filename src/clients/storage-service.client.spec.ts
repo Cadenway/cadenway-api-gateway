@@ -118,6 +118,85 @@ describe('StorageServiceClient', () => {
     });
   });
 
+  describe('signImportSourceTransfer', () => {
+    const uploadId = '019a7010-4b5c-7d6e-8f7a-9b0c1d2e3f50';
+    const declaration = {
+      expiresAt: '2026-11-08T10:15:00Z',
+      fileName: 'produit.json',
+      contentType: 'application/json',
+      sizeBytes: 2457600,
+    };
+    const transfer = {
+      uploadId,
+      method: 'POST',
+      url: 'https://files.example.com/fixtures/import-upload',
+      fields: { ticket: 'fixture-ticket' },
+      expiresAt: '2026-11-08T10:15:00Z',
+    };
+    const sign = (): Promise<unknown> =>
+      runWithOrganizationContext(context, () =>
+        client.signImportSourceTransfer(uploadId, declaration),
+      );
+
+    it('signs the reserved declaration as the user of the organization', async () => {
+      answer = Response.json(transfer, { headers: { 'Cache-Control': 'no-store' } });
+      await expect(sign()).resolves.toEqual(transfer);
+      expect(calls[0]?.url).toBe(
+        `http://storage-service.test/internal/v1/import-sources/${uploadId}/transfer`,
+      );
+      expect(calls[0]?.init?.body).toBe(JSON.stringify(declaration));
+      const headers = new Headers(calls[0]?.init?.headers);
+      const token = await verifier.verify(
+        (headers.get('Authorization') ?? '').replace(/^Bearer /u, ''),
+      );
+      expect(token).toMatchObject({ actor: context.actor, organizationId: ATELIER_NORD_ID });
+    });
+
+    it.each([
+      ['a cacheable answer', transfer, {}],
+      ['another upload', { ...transfer, uploadId: id }, { 'Cache-Control': 'no-store' }],
+      [
+        'a later expiry',
+        { ...transfer, expiresAt: '2026-11-08T10:16:00Z' },
+        { 'Cache-Control': 'no-store' },
+      ],
+      [
+        'a destination with credentials',
+        { ...transfer, url: 'https://user:secret@files.example.com/upload' },
+        { 'Cache-Control': 'no-store' },
+      ],
+    ])('refuses %s as upstream.failed', async (_label, body, headers) => {
+      answer = Response.json(body, { headers });
+      await expect(sign()).rejects.toMatchObject({
+        problem: { status: 503, code: 'upstream.failed' },
+      });
+    });
+
+    it('answers a release that does not serve the route as 503 upstream.unavailable', async () => {
+      answer = Response.json(
+        { type: 'about:blank', title: 'Not Found', status: 404, code: 'http.not-found' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+      await expect(sign()).rejects.toMatchObject({
+        problem: {
+          status: 503,
+          code: 'upstream.unavailable',
+          details: { service: STORAGE_SERVICE },
+        },
+      });
+    });
+
+    it('relays a refusal of Storage', async () => {
+      answer = Response.json(
+        { type: 'about:blank', title: 'Gone', status: 409, code: 'import-source.upload-expired' },
+        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+      await expect(sign()).rejects.toMatchObject({
+        problem: { status: 409, code: 'import-source.upload-expired' },
+      });
+    });
+  });
+
   it('keeps verified tenant claims for a member read and validates returned PNG bytes', async () => {
     const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 11]);
     answer = new Response(png, {
