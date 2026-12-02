@@ -32,3 +32,8 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   recent authentication identity-service checks: its `403 auth.reauthentication-required` is
   relayed with `details.methods`, and its `404 session.not-found` answers
   `401 auth.session-expired`.
+- identity-service also requires a current membership proof from organization-service. Its
+  `404 organization.not-found` (the membership was removed, or the deletion of the organization
+  scheduled, after the introspection of the session) answers `403 organization.not-selected`;
+  its `503 organization.unavailable` reaches the browser as `503 upstream.unavailable` for
+  identity-service. Neither creates anything.

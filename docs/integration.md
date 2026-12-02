@@ -129,7 +129,8 @@ re-authentication, the password, the address, the deletion and the open sessions
   answers `401 auth.session-expired`, as `404 user.not-found`; only
   `DELETE /v1/sessions/{sessionId}`, whose id comes from the public path, relays
   `404 session.not-found` as is. The creation of a personal API token sends the session too
-  (`sessionId`).
+  (`sessionId`); its `404 organization.not-found`, a membership removed or a deletion scheduled
+  after the introspection, answers `403 organization.not-selected`.
 - **Recent authentication.** identity-service decides it: the change of address, the deletion and
   the creation of a personal API token relay its `403 auth.reauthentication-required` with
   `details.methods` and the French title of the contract.

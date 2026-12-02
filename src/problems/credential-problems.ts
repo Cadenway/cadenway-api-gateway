@@ -73,6 +73,28 @@ export function organizationNotSelectedProblem(): ProblemException {
 }
 
 /**
+ * Function organizationWithdrawnProblem
+ *
+ * @description
+ * `403 organization.not-selected` for a current organization the caller lost after the session
+ * was checked for the request: the membership was removed, or the deletion of the organization
+ * scheduled, before the service acted. The web application shows the picker, as for a session
+ * without a current organization.
+ *
+ * @param {unknown} cause - The internal problem that showed it, kept for the log line of the
+ * request.
+ * @returns {ProblemException} The problem to throw.
+ */
+export function organizationWithdrawnProblem(cause: unknown): ProblemException {
+  return publicProblem({
+    status: 403,
+    code: 'organization.not-selected',
+    detail: 'The caller no longer reaches the current organization of the session.',
+    cause,
+  });
+}
+
+/**
  * Constant WITHHELD_ORGANIZATION_CODES
  *
  * @description
