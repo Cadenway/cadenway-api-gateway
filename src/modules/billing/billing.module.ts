@@ -22,6 +22,10 @@ import { ListPlans } from './application/use-cases/queries/billing/list-plans/li
 import { ReceiveStripeWebhook } from './application/use-cases/commands/billing/receive-stripe-webhook/receive-stripe-webhook.use-case.js';
 import { GetSubscription } from './application/use-cases/queries/billing/get-subscription/get-subscription.use-case.js';
 import { GetSubscriptionDetails } from './application/use-cases/queries/billing/get-subscription-details/get-subscription-details.use-case.js';
+import type { UsagePort } from './application/ports/outbound/billing/usage/usage.port.js';
+import { GetUsage } from './application/use-cases/queries/billing/get-usage/get-usage.use-case.js';
+import { createUsageAdapter } from './infrastructure/adapters/billing/usage.adapter.js';
+import { UsageController } from './presentation/http/controllers/billing/usage.controller.js';
 import { createSubscriptionAdapter } from './infrastructure/adapters/billing/subscription.adapter.js';
 import { createStripeWebhookAdapter } from './infrastructure/adapters/billing/stripe-webhook.adapter.js';
 import { createPaymentsAdapter } from './infrastructure/adapters/billing/payments.adapter.js';
@@ -38,12 +42,14 @@ const STRIPE_WEBHOOK = Symbol('STRIPE_WEBHOOK');
 const PAYMENTS = Symbol('PAYMENTS');
 const PLANS = Symbol('PLANS');
 const SUBSCRIPTION_CHANGES = Symbol('SUBSCRIPTION_CHANGES');
+const USAGE = Symbol('USAGE');
 
 /** Composes the owner-authorized billing routes, the plan catalog and their source clients. */
 @Module({
   imports: [AuthModule, RateLimitModule, ClientsModule],
   controllers: [
     SubscriptionController,
+    UsageController,
     SubscriptionChangesController,
     PlansController,
     StripeWebhookController,
@@ -129,6 +135,16 @@ const SUBSCRIPTION_CHANGES = Symbol('SUBSCRIPTION_CHANGES');
       inject: [STRIPE_WEBHOOK],
       useFactory: (webhook: StripeWebhookPort): ReceiveStripeWebhook =>
         new ReceiveStripeWebhook(webhook),
+    },
+    {
+      provide: USAGE,
+      inject: [OrganizationServiceClient, BillingServiceClient],
+      useFactory: createUsageAdapter,
+    },
+    {
+      provide: GetUsage,
+      inject: [USAGE],
+      useFactory: (usage: UsagePort): GetUsage => new GetUsage(usage),
     },
     {
       provide: SUBSCRIPTION,

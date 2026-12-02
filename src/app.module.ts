@@ -133,8 +133,9 @@ export const SHUTDOWN_DELAY_MS: number = 3000;
  *   stop (see `SHUTDOWN_DELAY_MS`). Both are what the container healthcheck and the deployment
  *   probe.
  *
- * The gateway has no broker connection yet: it gets NATS when it publishes its usage event, as
- * cadenway-ops `docs/service-environment.md` lists. Public HTTP capabilities under `src/modules/` register here as they are created.
+ * No broker connection is part of this module: while `API_USAGE_METERING_ENABLED` is on,
+ * `ApiUsageModule` (imported through `RateLimitModule`) opens NATS in the background once the
+ * gateway started, and readiness never depends on it. Public HTTP capabilities under `src/modules/` register here as they are created.
  */
 @Module({
   imports: [

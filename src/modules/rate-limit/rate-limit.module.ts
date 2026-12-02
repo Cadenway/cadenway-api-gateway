@@ -1,6 +1,10 @@
 import { Module } from '@nestjs/common';
 
 import { RedisModule } from '../../infrastructure/redis/redis.module.js';
+import { ApiUsageModule } from '../api-usage/api-usage.module.js';
+import { apiCallMeterProvider } from './composition/providers/adapters/requests/api-call-meter.provider.js';
+import { meterApiCallProvider } from './composition/providers/use-cases/requests/meter-api-call.provider.js';
+import { MeterApiCall } from './public/requests/meter-api-call.js';
 import { addressPseudonymizerProvider } from './composition/providers/adapters/addresses/address-pseudonymizer.provider.js';
 import { anonymousRequestCounterProvider } from './composition/providers/adapters/addresses/anonymous-request-counter.provider.js';
 import { bearerFailureCounterProvider } from './composition/providers/adapters/addresses/bearer-failure-counter.provider.js';
@@ -36,13 +40,14 @@ import { CountSiteRequest } from './public/addresses/count-site-request.js';
  * The rate limits of the gateway, counted on the shared Redis of `RedisModule`: 600 requests per
  * minute per session or personal API token, 60 per minute per client address for the requests
  * without a credential, and 10 failed bearer-token authentications per minute per client address.
- * Exports `RateLimitGuard` for the route modules, with the `CountRequest` and
- * `CountAnonymousRequest` use cases it needs (a module that applies the guard instantiates it in
+ * A personal API token request the per-minute limit admits is metered for the monthly API
+ * allowance through `ApiUsageModule`. Exports `RateLimitGuard` for the route modules, with the
+ * `CountRequest`, `CountAnonymousRequest` and `MeterApiCall` use cases it needs (a module that applies the guard instantiates it in
  * its own injector), and `CheckBearerFailures` and `CountBearerFailure` for the credential
  * guard of `auth`.
  */
 @Module({
-  imports: [RedisModule],
+  imports: [RedisModule, ApiUsageModule],
   providers: [
     requestCounterProvider,
     anonymousRequestCounterProvider,
@@ -52,6 +57,8 @@ import { CountSiteRequest } from './public/addresses/count-site-request.js';
     addressPseudonymizerProvider,
     countRequestProvider,
     countAnonymousRequestProvider,
+    apiCallMeterProvider,
+    meterApiCallProvider,
     countIntakeRequestProvider,
     countWebhookRequestProvider,
     countSiteRequestProvider,
@@ -67,6 +74,7 @@ import { CountSiteRequest } from './public/addresses/count-site-request.js';
     RateLimitGuard,
     CountRequest,
     CountAnonymousRequest,
+    MeterApiCall,
     CountIntakeRequest,
     IntakeRateLimitGuard,
     WebhookRateLimitGuard,

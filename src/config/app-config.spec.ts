@@ -207,6 +207,50 @@ describe('appConfigSchema', () => {
     ]);
   });
 
+  it('leaves usage metering off and needs no NATS variable by default', () => {
+    const config: Readonly<AppConfig> = loadConfig(
+      appConfigSchema,
+      validEnvironment({ NATS_URL: '', NATS_USER: '', NATS_PASSWORD: '' }),
+    );
+
+    expect(config.API_USAGE_METERING_ENABLED).toBe(false);
+    expect(config.NATS_URL).toBeUndefined();
+    expect(config.NATS_USER).toBeUndefined();
+    expect(config.NATS_PASSWORD).toBeUndefined();
+  });
+
+  it('requires NATS_URL once usage metering is on, and reads the user of the gateway', () => {
+    expect(configIssues(validEnvironment({ API_USAGE_METERING_ENABLED: 'true' }))).toEqual([
+      'NATS_URL: required, not set',
+    ]);
+    const config: Readonly<AppConfig> = loadConfig(
+      appConfigSchema,
+      validEnvironment({
+        API_USAGE_METERING_ENABLED: 'true',
+        NATS_URL: 'nats://localhost:4222',
+        NATS_USER: 'api-gateway',
+        NATS_PASSWORD: 'local-password',
+      }),
+    );
+    expect(config).toMatchObject({
+      API_USAGE_METERING_ENABLED: true,
+      NATS_URL: 'nats://localhost:4222',
+      NATS_USER: 'api-gateway',
+    });
+  });
+
+  it.each(['yes', '1', 'TRUE'])('refuses the metering switch %s', (value: string) => {
+    expect(configIssues(validEnvironment({ API_USAGE_METERING_ENABLED: value }))).toEqual([
+      expect.stringMatching(/^API_USAGE_METERING_ENABLED: /u),
+    ]);
+  });
+
+  it('refuses a NATS address that is not a nats or tls URL', () => {
+    expect(configIssues(validEnvironment({ NATS_URL: 'http://localhost:4222' }))).toEqual([
+      expect.stringMatching(/^NATS_URL: /u),
+    ]);
+  });
+
   it('refuses a Redis address that is not a redis URL', () => {
     expect(configIssues(validEnvironment({ REDIS_URL: 'http://localhost:6379' }))).toEqual([
       'REDIS_URL: Expected a redis:// or rediss:// URL.',

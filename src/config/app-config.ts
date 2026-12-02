@@ -5,6 +5,7 @@ import {
   type InternalTokenSignerConfig,
 } from '@cadenway/nest-common';
 import { redisConfigShape, type RedisConfig } from '@cadenway/nest-common/redis';
+import { messagingConfigShape, type MessagingConfig } from '@cadenway/nest-messaging';
 import { z } from 'zod';
 
 /**
@@ -21,11 +22,40 @@ import { z } from 'zod';
  * `REDIS_URL` (`redisConfigShape` of `@cadenway/nest-common/redis`) is the Redis that holds the
  * rate-limit counters, per credential and per client address, and nothing else for the gateway.
  * The private part of `INTERNAL_TOKEN_PRIVATE_JWK` also keys the hash of the client addresses in
- * those counters. There is no NATS variable yet:
- * the gateway gets the broker when it publishes its usage event.
+ * those counters. `API_USAGE_METERING_ENABLED` turns on the metering of the personal API token
+ * calls (`api-usage.recorded.v1`); only then does the gateway connect to NATS, with `NATS_URL`,
+ * `NATS_USER` and `NATS_PASSWORD` (`messagingConfigShape` of `@cadenway/nest-messaging`), and
+ * only then is `NATS_URL` required.
  */
-export interface AppConfig extends BaseConfig, InternalTokenSignerConfig, RedisConfig {
+export interface AppConfig
+  extends BaseConfig, InternalTokenSignerConfig, RedisConfig, Omit<MessagingConfig, 'NATS_URL'> {
   // #region Properties
+  /**
+   * Property API_USAGE_METERING_ENABLED
+   *
+   * @description
+   * Counts the requests authenticated by a personal API token that pass authentication and the
+   * per-minute rate limit, and publishes them as `api-usage.recorded.v1` for Billing. `false` by
+   * default: the gateway then opens no NATS connection and starts without a broker. Read from
+   * `true` or `false`.
+   *
+   * @type {boolean}
+   * @readonly
+   */
+  readonly API_USAGE_METERING_ENABLED: boolean;
+
+  /**
+   * Property NATS_URL
+   *
+   * @description
+   * NATS servers of the usage event, such as `nats://nats:4222`; several are separated by commas.
+   * Required when `API_USAGE_METERING_ENABLED` is `true`, ignored otherwise.
+   *
+   * @type {string | undefined}
+   * @readonly
+   */
+  readonly NATS_URL?: string | undefined;
+
   /**
    * Property ALLOWED_ORIGINS
    *
@@ -224,7 +254,8 @@ const allowedOriginsSchema: z.ZodType<readonly string[]> = z
  * `@cadenway/nest-common`: a lowercase kebab-case name and one line of JSON holding an Ed25519
  * private JSON Web Key with its `kid`. `REDIS_URL` keeps the rule of `redisConfigShape`: a
  * `redis://` or `rediss://` URL. No variable of this schema has a default except those of
- * `baseConfigShape`.
+ * `baseConfigShape` and `API_USAGE_METERING_ENABLED` (`false`). The NATS variables keep the rules
+ * of `messagingConfigShape`; an empty value, as Compose passes an unset one, counts as unset.
  *
  * @type {z.ZodType<AppConfig>}
  */
@@ -233,6 +264,22 @@ export const appConfigSchema: z.ZodType<AppConfig> = z
     ...baseConfigShape,
     ...internalTokenSignerConfigShape,
     ...redisConfigShape,
+    API_USAGE_METERING_ENABLED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+    NATS_URL: z.preprocess(
+      (value: unknown) => (value === '' ? undefined : value),
+      messagingConfigShape.NATS_URL.optional(),
+    ),
+    NATS_USER: z.preprocess(
+      (value: unknown) => (value === '' ? undefined : value),
+      messagingConfigShape.NATS_USER,
+    ),
+    NATS_PASSWORD: z.preprocess(
+      (value: unknown) => (value === '' ? undefined : value),
+      messagingConfigShape.NATS_PASSWORD,
+    ),
     ALLOWED_ORIGINS: allowedOriginsSchema,
     FEDERATED_CONTINUATION_URL: z.preprocess(
       (value: unknown) => (value === '' ? undefined : value),
@@ -248,6 +295,15 @@ export const appConfigSchema: z.ZodType<AppConfig> = z
     AUTOMATION_SERVICE_URL: serviceUrlSchema,
     INTEGRATION_SERVICE_URL: serviceUrlSchema,
     SEARCH_SERVICE_URL: serviceUrlSchema,
+  })
+  .superRefine((config, context) => {
+    if (config.API_USAGE_METERING_ENABLED && config.NATS_URL === undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: ['NATS_URL'],
+        message: 'Required while API_USAGE_METERING_ENABLED is true.',
+      });
+    }
   })
   .superRefine((config, context) => {
     if (config.FEDERATED_CONTINUATION_URL === undefined) return;

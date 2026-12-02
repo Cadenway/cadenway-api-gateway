@@ -110,6 +110,131 @@ export interface Problem {
 }
 
 /**
+ * Calendar month in UTC that the monthly counters measure, as the half-open interval
+ * `[start, end)`: `start` is midnight UTC on the first day of the month and `end` midnight
+ * UTC on the first day of the next month. It does not follow the billing period of a paid
+ * subscription.
+ */
+export interface BillingUsagePeriod {
+  /** First instant of the month, included. */
+  start: string;
+  /** First instant of the next month, excluded. */
+  end: string;
+}
+
+export type BillingLimitedAllowanceKind = typeof BillingLimitedAllowanceKind[keyof typeof BillingLimitedAllowanceKind];
+
+
+export const BillingLimitedAllowanceKind = {
+  limited: 'limited',
+} as const;
+
+/**
+ * The plan includes a published number of units per month.
+ */
+export interface BillingLimitedAllowance {
+  kind: BillingLimitedAllowanceKind;
+  /**
+     * Units included per UTC calendar month, the value of the plan catalog.
+     * @minimum 1
+     * @maximum 9007199254740991
+     */
+  limit: number;
+}
+
+export type BillingUnlimitedAllowanceKind = typeof BillingUnlimitedAllowanceKind[keyof typeof BillingUnlimitedAllowanceKind];
+
+
+export const BillingUnlimitedAllowanceKind = {
+  unlimited: 'unlimited',
+} as const;
+
+/**
+ * The plan sets no limit for this metric.
+ */
+export interface BillingUnlimitedAllowance {
+  kind: BillingUnlimitedAllowanceKind;
+}
+
+export type BillingContractAllowanceKind = typeof BillingContractAllowanceKind[keyof typeof BillingContractAllowanceKind];
+
+
+export const BillingContractAllowanceKind = {
+  contract: 'contract',
+} as const;
+
+/**
+ * The Enterprise contract of the organization sets the allowance; Billing does not hold it,
+ * so the application shows the count without a limit and refers to the contract.
+ */
+export interface BillingContractAllowance {
+  kind: BillingContractAllowanceKind;
+}
+
+/**
+ * Monthly allowance of the current plan for one metric, which Billing derives from the plan
+ * at the time of the read. A value of the plan catalog (`BillingPlanLimits`) is `limited`.
+ * A catalog `null` is `unlimited` on Free, whose automation runs have no limit, and
+ * `contract` on Enterprise, whose allowances the Enterprise contract sets and Billing does
+ * not know yet. A plan change applies the allowance of the new plan at once.
+ */
+export type BillingAllowance = BillingLimitedAllowance | BillingUnlimitedAllowance | BillingContractAllowance;
+
+/**
+ * A counter of the current UTC calendar month and the allowance of the current plan for it.
+ * A plan change applies the allowance of the new plan at once while the counter of the
+ * month continues. A counter above its allowance never blocks a plan change: only seats and
+ * storage can refuse a downgrade (`billing.usage-exceeds-plan`).
+ */
+export interface BillingMonthlyUsage {
+  /**
+     * Units Billing counted in the month from its own records, since `measuredSince` when
+     * that instant falls inside the month. It is a lower bound: a source event that never
+     * reaches Billing is not counted (for `apiCalls`, the windows a gateway instance drops or
+     * loses, as `BillingUsage.apiCalls` explains).
+     * @minimum 0
+     * @maximum 9007199254740991
+     */
+  used: number;
+  allowance: BillingAllowance;
+  /**
+     * When Billing started counting this metric for the organization, that is when it
+     * started consuming the source events. When it is later than `period.start`, `used`
+     * leaves out the units of the month before it.
+     */
+  measuredSince: string;
+}
+
+/**
+ * The monthly counters of the organization for the current calendar month in UTC. Every
+ * metric is returned with its allowance, even while counting has not covered the whole
+ * month yet (`measuredSince`).
+ */
+export interface BillingUsage {
+  period: BillingUsagePeriod;
+  /**
+     * Public API calls of the month. A call is a request to the public API authenticated by
+     * a personal API token that passes authentication and the per-minute rate limit,
+     * whatever the answer of the route. Requests of a browser session and requests refused
+     * by authentication or by the rate limit are not counted. Billing sums the `calls` of
+     * `api-usage.recorded.v1` whose `windowStart` falls in the month, once per event `id`.
+     *
+     * `apiCalls.used` is a lower bound, never higher than the real count. Each gateway
+     * instance keeps its closed windows in memory until JetStream acknowledges them, holds
+     * at most 60 pending windows and drops the oldest beyond that, logging the dropped call
+     * count, and loses its pending windows when it stops or crashes. During a broker outage
+     * longer than the cap, or a restart during an outage, the count is understated by those
+     * calls.
+     */
+  apiCalls: BillingMonthlyUsage;
+  /**
+     * Successful automation executions of the month, counted from `automation.executed.v1`
+     * by the UTC month of its `occurredAt`, once per event `id`.
+     */
+  automationRuns: BillingMonthlyUsage;
+}
+
+/**
  * Stripe status of the paid subscription: `active`, `trialing`, `past-due` (a payment
  * failed and Stripe retries it), `unpaid`, `paused` or `incomplete` (the first payment is
  * pending). `none` when the organization has no paid subscription, on the Free plan.
@@ -515,7 +640,8 @@ export type BillingPlanAvailability = string;
  * (`unlimited-members`), Enterprise allowances are set by contract, and an unlimited
  * allowance is named by a feature key (`unlimited-audit-log`). Billing enforces seats and
  * storage through the entitlement it publishes; the other values are the published
- * allowances of the plan card.
+ * allowances of the plan card. `getBillingUsage` measures the current month against the
+ * monthly allowances and states each one explicitly (`BillingAllowance`).
  */
 export interface BillingPlanLimits {
   /**
@@ -535,14 +661,17 @@ export interface BillingPlanLimits {
      */
   storageByteLimit: number | null;
   /**
-     * Public API calls included per calendar month.
+     * Public API calls included per UTC calendar month: 10,000 on Free and 500,000 on Team.
+     * `null` on Enterprise means the contract sets the allowance (`contract`).
      * @minimum 1
      * @maximum 9007199254740991
      * @nullable
      */
   apiCallsPerMonth: number | null;
   /**
-     * Automation runs included per calendar month.
+     * Automation runs included per UTC calendar month: 10,000 on Team. `null` on Free means
+     * no limit (`unlimited`); `null` on Enterprise means the contract sets the allowance
+     * (`contract`).
      * @minimum 1
      * @maximum 9007199254740991
      * @nullable
@@ -1002,6 +1131,57 @@ const getBillingSubscriptionInternal = async ( options?: RequestInit): Promise<g
 
   const data: getBillingSubscriptionInternalResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getBillingSubscriptionInternalResponse
+}
+
+
+
+const getGetBillingUsageInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/billing/usage`
+}
+
+/**
+ * Requires an `api-gateway` token with a `user` actor, an organization and a
+ * `billing-service` audience. The gateway verifies an active owner membership with
+ * Organization before calling this operation. Billing reads only the organization
+ * in the verified token.
+ *
+ * Return the counters of the current calendar month in UTC (`[period.start, period.end)`)
+ * from Billing's own records, deduplicated by event `id`. `apiCalls` sums the `calls` of
+ * `api-usage.recorded.v1` whose `windowStart` falls in the month; `automationRuns` counts
+ * `automation.executed.v1` by the month of its `occurredAt`. `measuredSince` is when Billing
+ * started consuming the events of the metric; a metric is returned with its allowance even
+ * when counting started during the month. A source event can still be in delivery when the
+ * counters are read. `apiCalls.used` is a lower bound: the windows an api-gateway instance
+ * drops beyond its cap of 60 pending windows, or loses when it stops or crashes before
+ * JetStream acknowledges them, never reach Billing (`asyncapi/api-gateway.yaml`).
+ *
+ * Derive each `allowance` from the current plan: `limited` with the value of the plan
+ * catalog, `unlimited` where the Free catalog publishes `null` (automation runs), `contract`
+ * on Enterprise. A plan change applies the new allowance at once and the counter of the
+ * month continues. These counters never refuse a downgrade. Return 503 if the counters or
+ * the current plan are unavailable.
+ * @summary Read the monthly counters for the signed organization
+ */
+const getBillingUsageInternal = async ( options?: RequestInit): Promise<getBillingUsageInternalResponse> => {
+
+  const res = await fetchFn(getGetBillingUsageInternalUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getBillingUsageInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getBillingUsageInternalResponse
 }
 
 
@@ -1582,7 +1762,7 @@ const receiveStripeBillingWebhookInternal = async (stripeWebhookBody: StripeWebh
 
 
 
-return { getBillingSubscriptionInternal, getGetBillingSubscriptionInternalUrl, getBillingEntitlementInternal, getGetBillingEntitlementInternalUrl, getBillingSubscriptionDetailsInternal, getGetBillingSubscriptionDetailsInternalUrl, updateBillingSeatsInternal, getUpdateBillingSeatsInternalUrl, cancelBillingSeatChangeInternal, getCancelBillingSeatChangeInternalUrl, scheduleBillingPlanChangeInternal, getScheduleBillingPlanChangeInternalUrl, cancelBillingPlanChangeInternal, getCancelBillingPlanChangeInternalUrl, openBillingPortalInternal, getOpenBillingPortalInternalUrl, listBillingPlansInternal, getListBillingPlansInternalUrl, submitBillingSalesRequestInternal, getSubmitBillingSalesRequestInternalUrl, startBillingCheckoutInternal, getStartBillingCheckoutInternalUrl, listBillingInvoicesInternal, getListBillingInvoicesInternalUrl, receiveStripeBillingWebhookInternal, getReceiveStripeBillingWebhookInternalUrl };
+return { getBillingSubscriptionInternal, getGetBillingSubscriptionInternalUrl, getBillingUsageInternal, getGetBillingUsageInternalUrl, getBillingEntitlementInternal, getGetBillingEntitlementInternalUrl, getBillingSubscriptionDetailsInternal, getGetBillingSubscriptionDetailsInternalUrl, updateBillingSeatsInternal, getUpdateBillingSeatsInternalUrl, cancelBillingSeatChangeInternal, getCancelBillingSeatChangeInternalUrl, scheduleBillingPlanChangeInternal, getScheduleBillingPlanChangeInternalUrl, cancelBillingPlanChangeInternal, getCancelBillingPlanChangeInternalUrl, openBillingPortalInternal, getOpenBillingPortalInternalUrl, listBillingPlansInternal, getListBillingPlansInternalUrl, submitBillingSalesRequestInternal, getSubmitBillingSalesRequestInternalUrl, startBillingCheckoutInternal, getStartBillingCheckoutInternalUrl, listBillingInvoicesInternal, getListBillingInvoicesInternalUrl, receiveStripeBillingWebhookInternal, getReceiveStripeBillingWebhookInternalUrl };
 };
 
 export type getBillingSubscriptionInternalResponse200 = {
@@ -1618,6 +1798,41 @@ export type getBillingSubscriptionInternalResponseError = (getBillingSubscriptio
 };
 
 export type getBillingSubscriptionInternalResponse = (getBillingSubscriptionInternalResponseSuccess | getBillingSubscriptionInternalResponseError)
+
+
+export type getBillingUsageInternalResponse200 = {
+  data: BillingUsage
+  status: 200
+}
+
+export type getBillingUsageInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type getBillingUsageInternalResponse401 = {
+  data: UnauthenticatedResponse
+  status: 401
+}
+
+export type getBillingUsageInternalResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getBillingUsageInternalResponse503 = {
+  data: UnavailableResponse
+  status: 503
+}
+
+export type getBillingUsageInternalResponseSuccess = (getBillingUsageInternalResponse200) & {
+  headers: Headers;
+};
+export type getBillingUsageInternalResponseError = (getBillingUsageInternalResponse400 | getBillingUsageInternalResponse401 | getBillingUsageInternalResponse403 | getBillingUsageInternalResponse503) & {
+  headers: Headers;
+};
+
+export type getBillingUsageInternalResponse = (getBillingUsageInternalResponseSuccess | getBillingUsageInternalResponseError)
 
 
 export type getBillingEntitlementInternalResponse200 = {

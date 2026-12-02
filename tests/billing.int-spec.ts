@@ -518,6 +518,19 @@ describe('Billing plans, seats, plan changes, portal and sales requests through 
     seats: { used: 18, limit: 27, quantity: 27 },
     scheduledSeatChange: null,
   };
+  const USAGE = {
+    period: { start: '2026-12-01T00:00:00Z', end: '2027-01-01T00:00:00Z' },
+    apiCalls: {
+      used: 48210,
+      allowance: { kind: 'limited', limit: 500000 },
+      measuredSince: '2026-12-01T00:00:00Z',
+    },
+    automationRuns: {
+      used: 1250,
+      allowance: { kind: 'limited', limit: 10000 },
+      measuredSince: '2026-12-01T00:00:00Z',
+    },
+  };
   const RECEIPT = {
     id: '019a7005-6f7a-7b8c-9d0e-1f2a3b4c5d60',
     submittedAt: '2026-11-24T10:15:00Z',
@@ -537,6 +550,8 @@ describe('Billing plans, seats, plan changes, portal and sales requests through 
         return HttpResponse.json(CATALOG, { headers: { 'Cache-Control': 'private, max-age=300' } });
       case 'GET /internal/v1/billing/subscription/details':
         return HttpResponse.json(DETAILS, { headers: { ...PRIVATE, ETag: '"7"' } });
+      case 'GET /internal/v1/billing/usage':
+        return HttpResponse.json(USAGE, { headers: PRIVATE });
       case 'PUT /internal/v1/billing/subscription/seats':
         return HttpResponse.json(SEAT_CHANGE, { headers: { ...PRIVATE, ETag: '"8"' } });
       case 'PUT /internal/v1/billing/subscription/scheduled-plan-change':
@@ -820,6 +835,74 @@ describe('Billing plans, seats, plan changes, portal and sales requests through 
     });
   });
 
+  describe('monthly usage', () => {
+    it('checks the owner, then answers the counters of the selected organization', async () => {
+      const response = await send('get', '/v1/billing/usage', {
+        headers: { 'If-Organization-Match': ATELIER_NORD_ID },
+      });
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual(USAGE);
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(calls.map(({ service }) => service)).toEqual(['organization', 'billing']);
+      expect(billingCalls()[0]).toMatchObject({
+        method: 'GET',
+        path: '/internal/v1/billing/usage',
+        principal: { actor: { type: 'user', id: CAMILLE.id }, organizationId: ATELIER_NORD_ID },
+      });
+    });
+
+    it('refuses a former owner before calling Billing', async () => {
+      organizationAnswer = () => HttpResponse.json({ ...ATELIER_NORD, role: 'member' });
+      const response = await send('get', '/v1/billing/usage');
+      expect(response.status).toBe(403);
+      expect(response.body).toMatchObject({ code: 'organization.role-forbidden' });
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(billingCalls()).toHaveLength(0);
+    });
+
+    it('refuses another organization than the one the client expects', async () => {
+      const response = await send('get', '/v1/billing/usage', {
+        headers: { 'If-Organization-Match': '019a5f3c-8d2e-7c4a-9b1f-3e5d7a9c1b31' },
+      });
+      expect(response.status).toBe(412);
+      expect(response.body).toMatchObject({ code: 'organization.context-changed' });
+      expect(calls).toHaveLength(0);
+    });
+
+    it('retries an unavailable Billing read once and answers a private 503 without details', async () => {
+      billingAnswer = () =>
+        billingProblem(503, 'billing.unavailable', { service: 'billing-service', reason: 'x' });
+      const response = await send('get', '/v1/billing/usage');
+      expect(response.status).toBe(503);
+      expect(response.body).toMatchObject({ code: 'billing.unavailable' });
+      expect(response.body).not.toHaveProperty('details');
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(billingCalls()).toHaveLength(2);
+    });
+
+    it('rejects a session without a selected organization and an unknown query key', async () => {
+      const unselected = await send('get', '/v1/billing/usage', { session: WITHOUT_ORGANIZATION });
+      const invalid = await request(server)
+        .get('/v1/billing/usage?month=2026-12')
+        .set('Cookie', `__Host-cw_session=${SESSION}`);
+      expectPublicResponse('get', '/v1/billing/usage', invalid);
+      expect(unselected.status).toBe(403);
+      expect(invalid.status).toBe(400);
+      for (const response of [unselected, invalid]) {
+        expect(response.headers['cache-control']).toBe('private, no-store');
+      }
+      expect(calls).toHaveLength(0);
+    });
+
+    it('rejects an exhausted session rate limit before either service is called', async () => {
+      credentialCounter.consume.mockResolvedValue({ allowed: false, retryAfterSeconds: 4 });
+      const response = await send('get', '/v1/billing/usage');
+      expect(response.status).toBe(429);
+      expect(response.headers['retry-after']).toBe('4');
+      expect(calls).toHaveLength(0);
+    });
+  });
+
   describe('scheduled changes', () => {
     it('cancels the seat decrease and the plan change with 204 and the record ETag', async () => {
       const seats = await send('delete', '/v1/billing/subscription/scheduled-seat-change', {
@@ -917,6 +1000,7 @@ describe('Billing plans, seats, plan changes, portal and sales requests through 
 
   it.each([
     ['get', '/v1/billing/subscription/details', undefined, undefined],
+    ['get', '/v1/billing/usage', undefined, undefined],
     ['put', '/v1/billing/subscription/seats', { quantity: 27 }, WRITE],
     ['post', '/v1/billing/portal', {}, undefined],
     ['get', '/v1/billing/plans', undefined, undefined],
