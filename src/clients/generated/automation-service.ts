@@ -528,7 +528,8 @@ const getListAutomationRunCandidatesInternalUrl = (params?: ListAutomationRunCan
 /**
  * Pages through a window of at most the 100 newest applied actions in the organization, in
  * descending `(executedAt, executionId)` order. No-op, skipped and failed actions do not
- * produce entries. The opaque cursor binds the fixed upper bound, last returned execution
+ * produce entries, including the executions skipped once the monthly automation run
+ * allowance is used up (`asyncapi/automation-service.yaml`). The opaque cursor binds the fixed upper bound, last returned execution
  * and remaining window to this operation and signed actor and organization. An invalid or
  * mismatched cursor returns `400 request.invalid`.
  *

@@ -25,7 +25,8 @@ import { z } from 'zod';
  * those counters. `API_USAGE_METERING_ENABLED` turns on the metering of the personal API token
  * calls (`api-usage.recorded.v1`); only then does the gateway connect to NATS, with `NATS_URL`,
  * `NATS_USER` and `NATS_PASSWORD` (`messagingConfigShape` of `@cadenway/nest-messaging`), and
- * only then is `NATS_URL` required.
+ * only then is `NATS_URL` required. `API_CALLS_QUOTA_ENFORCED` turns on the refusal of the
+ * personal API token requests once the monthly API call allowance is used up.
  */
 export interface AppConfig
   extends BaseConfig, InternalTokenSignerConfig, RedisConfig, Omit<MessagingConfig, 'NATS_URL'> {
@@ -43,6 +44,20 @@ export interface AppConfig
    * @readonly
    */
   readonly API_USAGE_METERING_ENABLED: boolean;
+
+  /**
+   * Property API_CALLS_QUOTA_ENFORCED
+   *
+   * @description
+   * Refuses the requests authenticated by a personal API token with `429
+   * quota.api-calls-exceeded` once Billing reports the monthly API call allowance of their
+   * organization used up (`getBillingQuotaStatusInternal`, kept 60 seconds per organization).
+   * `false` by default: the gateway then never reads a quota status. Read from `true` or `false`.
+   *
+   * @type {boolean}
+   * @readonly
+   */
+  readonly API_CALLS_QUOTA_ENFORCED: boolean;
 
   /**
    * Property NATS_URL
@@ -254,7 +269,7 @@ const allowedOriginsSchema: z.ZodType<readonly string[]> = z
  * `@cadenway/nest-common`: a lowercase kebab-case name and one line of JSON holding an Ed25519
  * private JSON Web Key with its `kid`. `REDIS_URL` keeps the rule of `redisConfigShape`: a
  * `redis://` or `rediss://` URL. No variable of this schema has a default except those of
- * `baseConfigShape` and `API_USAGE_METERING_ENABLED` (`false`). The NATS variables keep the rules
+ * `baseConfigShape`, `API_USAGE_METERING_ENABLED` and `API_CALLS_QUOTA_ENFORCED` (`false`). The NATS variables keep the rules
  * of `messagingConfigShape`; an empty value, as Compose passes an unset one, counts as unset.
  *
  * @type {z.ZodType<AppConfig>}
@@ -265,6 +280,10 @@ export const appConfigSchema: z.ZodType<AppConfig> = z
     ...internalTokenSignerConfigShape,
     ...redisConfigShape,
     API_USAGE_METERING_ENABLED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+    API_CALLS_QUOTA_ENFORCED: z
       .enum(['true', 'false'])
       .default('false')
       .transform((value) => value === 'true'),

@@ -6,6 +6,8 @@ import { attachVerifiedCredential } from '../../../../../../presentation/http/se
 import { CountAnonymousRequest } from '../../../../application/use-cases/commands/addresses/count-anonymous-request/count-anonymous-request.use-case.js';
 import { CountRequest } from '../../../../application/use-cases/commands/requests/count-request/count-request.use-case.js';
 import { MeterApiCall } from '../../../../application/use-cases/commands/requests/meter-api-call/meter-api-call.use-case.js';
+import { CheckApiCallsQuota } from '../../../../application/use-cases/queries/requests/check-api-calls-quota/check-api-calls-quota.use-case.js';
+import type { ApiCallsQuotaStatus } from '../../../../application/models/requests/api-calls-quota-status.model.js';
 import type { RequestAllowance } from '../../../../application/models/requests/request-allowance.model.js';
 import { RateLimitGuard } from './rate-limit.guard.js';
 
@@ -54,15 +56,18 @@ function contextOf(request: object, headers: Map<string, string>): ExecutionCont
 function guardAnswering(
   credential: RequestAllowance,
   anonymous: RequestAllowance = ALLOWED,
+  quota: ApiCallsQuotaStatus | null = null,
 ): {
   guard: RateLimitGuard;
   consume: ReturnType<typeof vi.fn>;
   consumeAnonymous: ReturnType<typeof vi.fn>;
   meter: ReturnType<typeof vi.fn>;
+  readQuota: ReturnType<typeof vi.fn>;
 } {
   const consume = vi.fn(() => Promise.resolve(credential));
   const consumeAnonymous = vi.fn(() => Promise.resolve(anonymous));
   const meter = vi.fn();
+  const readQuota = vi.fn(() => Promise.resolve(quota));
   const guard: RateLimitGuard = new RateLimitGuard(
     new CountRequest({ consume, peek: vi.fn() }),
     new CountAnonymousRequest(
@@ -70,8 +75,48 @@ function guardAnswering(
       { pseudonymize: (address: string): string => `pseudonym-of-${address}` },
     ),
     new MeterApiCall({ count: meter }),
+    new CheckApiCallsQuota({ read: readQuota }, () => NOW),
   );
-  return { guard, consume, consumeAnonymous, meter };
+  return { guard, consume, consumeAnonymous, meter, readQuota };
+}
+
+/**
+ * Constant NOW
+ *
+ * @description
+ * The clock of the quota checks: 28 December 2026 at 18:00 UTC.
+ *
+ * @type {number}
+ */
+const NOW: number = Date.parse('2026-12-28T18:00:00Z');
+
+/**
+ * Constant JANUARY_2027
+ *
+ * @description
+ * The end of December 2026, the period of the quota statuses of these tests.
+ *
+ * @type {number}
+ */
+const JANUARY_2027: number = Date.parse('2027-01-01T00:00:00Z');
+
+/**
+ * Function tokenRequest
+ *
+ * @description
+ * A request carrying a verified personal API token of an organization.
+ *
+ * @returns {object} The request.
+ */
+function tokenRequest(): object {
+  const request: object = {};
+  attachVerifiedCredential(request, {
+    kind: 'api-token',
+    id: 'token-id',
+    userId: 'user-id',
+    organizationId: 'organization-id',
+  });
+  return request;
 }
 
 describe('RateLimitGuard', () => {
@@ -184,5 +229,68 @@ describe('RateLimitGuard', () => {
 
     expect(refused.meter).not.toHaveBeenCalled();
     expect(admitted.meter).not.toHaveBeenCalled();
+  });
+
+  it('answers 429 quota.api-calls-exceeded until the next UTC month and does not meter the request', async () => {
+    const { guard, meter, readQuota } = guardAnswering(ALLOWED, ALLOWED, {
+      exceeded: true,
+      periodEndsAt: JANUARY_2027,
+    });
+    const headers: Map<string, string> = new Map<string, string>();
+
+    const refusal: unknown = await guard
+      .canActivate(contextOf(tokenRequest(), headers))
+      .catch((error: unknown) => error);
+
+    expect(refusal).toBeInstanceOf(ProblemException);
+    expect((refusal as ProblemException).problem).toMatchObject({
+      status: 429,
+      code: 'quota.api-calls-exceeded',
+      title: 'Too Many Requests',
+      detail: 'The organization has used its monthly API call allowance.',
+    });
+    expect(headers.get('Retry-After')).toBe('280800');
+    expect([...headers.keys()]).toEqual(['Retry-After']);
+    expect(readQuota).toHaveBeenCalledExactlyOnceWith('organization-id');
+    expect(meter).not.toHaveBeenCalled();
+  });
+
+  it('admits and meters a token request while the allowance is not used up or unknown', async () => {
+    for (const quota of [{ exceeded: false, periodEndsAt: JANUARY_2027 }, null]) {
+      const { guard, meter } = guardAnswering(ALLOWED, ALLOWED, quota);
+
+      await expect(guard.canActivate(contextOf(tokenRequest(), new Map()))).resolves.toBe(true);
+      expect(meter).toHaveBeenCalledExactlyOnceWith('organization-id', 'token-id');
+    }
+  });
+
+  it('never checks the allowance for a session, a request without a credential or a refused token', async () => {
+    const admitted = guardAnswering(ALLOWED, ALLOWED, {
+      exceeded: true,
+      periodEndsAt: JANUARY_2027,
+    });
+    const session: object = {};
+    attachVerifiedCredential(session, {
+      kind: 'session',
+      id: 'session-id',
+      userId: 'user-id',
+      organizationId: 'organization-id',
+    });
+    await expect(admitted.guard.canActivate(contextOf(session, new Map()))).resolves.toBe(true);
+    await expect(
+      admitted.guard.canActivate(contextOf({ ip: '203.0.113.7' }, new Map())),
+    ).resolves.toBe(true);
+
+    const limited = guardAnswering({ allowed: false, retryAfterSeconds: 4 }, ALLOWED, {
+      exceeded: true,
+      periodEndsAt: JANUARY_2027,
+    });
+    const refusal: unknown = await limited.guard
+      .canActivate(contextOf(tokenRequest(), new Map()))
+      .catch((error: unknown) => error);
+
+    expect((refusal as ProblemException).problem.code).toBe('rate-limit.exceeded');
+    expect(admitted.readQuota).not.toHaveBeenCalled();
+    expect(limited.readQuota).not.toHaveBeenCalled();
   });
 });

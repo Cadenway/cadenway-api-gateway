@@ -56,6 +56,17 @@ Every error leaves as `application/problem+json` (RFC 9457): `type`, `title`, `s
   `id` is the `Nats-Msg-Id` and is reused on every retry. Every closed window is published (16 at a time); windows whose publication failed are capped at 60, and all unacknowledged windows at 5000. The broker connection opens in the background: the HTTP server never waits for NATS.
 - `API_USAGE_METERING_ENABLED` (default `false`) is the only reason the gateway connects to NATS.
 
+## Monthly API call allowance
+
+- Behind `API_CALLS_QUOTA_ENFORCED` (default `false`), `RateLimitGuard` checks each personal API
+  token request the per-minute limit admitted against `getBillingQuotaStatusInternal`, called as
+  the actor `system` (`api-gateway`) with the token's organization. Billing decides `exceeded`.
+- While it is `true`: `429 quota.api-calls-exceeded`, `Retry-After` = whole seconds until
+  `period.end` computed at the refusal, and the request is not metered. Sessions are never checked.
+- The status is kept per organization for 60 seconds (the contract's `max-age`), never past
+  `period.end`, with one Billing call per organization in flight. Any Billing failure admits and
+  meters the request (fail open), is kept 10 seconds and is logged once per outage.
+
 ## Decided, not built yet
 
 - `POST /v1/realtime/tickets` issues the single-use ticket of the realtime handshake;

@@ -245,6 +245,17 @@ describe('appConfigSchema', () => {
     ]);
   });
 
+  it('leaves the API call allowance unenforced by default and reads its switch', () => {
+    expect(loadConfig(appConfigSchema, validEnvironment({})).API_CALLS_QUOTA_ENFORCED).toBe(false);
+    expect(
+      loadConfig(appConfigSchema, validEnvironment({ API_CALLS_QUOTA_ENFORCED: 'true' }))
+        .API_CALLS_QUOTA_ENFORCED,
+    ).toBe(true);
+    expect(configIssues(validEnvironment({ API_CALLS_QUOTA_ENFORCED: 'yes' }))).toEqual([
+      expect.stringMatching(/^API_CALLS_QUOTA_ENFORCED: /u),
+    ]);
+  });
+
   it('refuses a NATS address that is not a nats or tls URL', () => {
     expect(configIssues(validEnvironment({ NATS_URL: 'http://localhost:4222' }))).toEqual([
       expect.stringMatching(/^NATS_URL: /u),

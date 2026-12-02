@@ -74,6 +74,7 @@ interface ResponsePolicy {
 
 const PRIVATE_NO_STORE = 'private, no-store';
 const CATALOG_CACHE = 'private, max-age=300';
+const QUOTA_STATUS_CACHE = 'private, max-age=60';
 const SUBSCRIPTION_ETAG = /^"[0-9]{1,16}"$/u;
 const SMALL_BODY_BYTES = 16 * 1024;
 const DETAILS_BODY_BYTES = 64 * 1024;
@@ -177,6 +178,13 @@ export class BillingServiceClient {
         policy('getBillingUsageInternal', 200, SMALL_BODY_BYTES),
       ],
       [
+        `GET ${r.getGetBillingQuotaStatusInternalUrl()}`,
+        {
+          ...policy('getBillingQuotaStatusInternal', 200, SMALL_BODY_BYTES),
+          cacheControl: QUOTA_STATUS_CACHE,
+        },
+      ],
+      [
         `GET ${r.getGetBillingSubscriptionDetailsInternalUrl()}`,
         policy('getBillingSubscriptionDetailsInternal', 200, DETAILS_BODY_BYTES, true),
       ],
@@ -258,6 +266,39 @@ export class BillingServiceClient {
       response,
       200,
       schemas.GetBillingUsageInternalResponse,
+    );
+  }
+
+  /**
+   * Reads whether an organization has used up a monthly allowance, as the gateway itself: the
+   * internal token carries the actor `{ type: 'system', id: 'api-gateway' }` and the given
+   * organization, whatever the context of the current request, as the operation requires. The
+   * answer must carry `Cache-Control: private, max-age=60`; a Billing release that does not serve
+   * the route yet becomes `503 upstream.unavailable` with `Retry-After`.
+   *
+   * @param {string} organizationId - Organization of the verified personal API token.
+   */
+  public async getQuotaStatus(
+    organizationId: string,
+  ): Promise<z.output<typeof schemas.GetBillingQuotaStatusInternalResponse>> {
+    const operation = 'getBillingQuotaStatusInternal';
+    const traceId = trace.getActiveSpan()?.spanContext().traceId;
+    const options: InternalRequestInit = {
+      claims: {
+        actor: { type: 'system', id: 'api-gateway' },
+        organizationId,
+        role: null,
+        scopes: [],
+        ...(traceId === undefined ? {} : { traceId }),
+      },
+    };
+    const response = await servedBy(operation, this.routes.getBillingQuotaStatusInternal(options));
+    return expectBody(
+      BILLING_SERVICE,
+      operation,
+      response,
+      200,
+      schemas.GetBillingQuotaStatusInternalResponse,
     );
   }
 

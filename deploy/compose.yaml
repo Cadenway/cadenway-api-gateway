@@ -43,6 +43,10 @@ services:
       NATS_URL: ${NATS_URL:-}
       NATS_USER: api-gateway
       NATS_PASSWORD: ${API_GATEWAY_NATS_PASSWORD:-}
+      # Monthly API call allowance of the personal API tokens (429 quota.api-calls-exceeded). Off
+      # until the environment sets API_CALLS_QUOTA_ENFORCED=true, once its billing-service serves
+      # getBillingQuotaStatusInternal; on, the gateway serves whenever Billing cannot answer.
+      API_CALLS_QUOTA_ENFORCED: ${API_CALLS_QUOTA_ENFORCED:-false}
     networks:
       - edge
       - internal

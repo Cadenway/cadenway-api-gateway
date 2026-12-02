@@ -288,6 +288,16 @@ Phase P2b of the integration plan and its security follow-ups, `@cadenway/contra
   instance with the same quota, logged once per outage: the routes stay available, and a
   credential is still limited per instance. Once a second, one request tries Redis again while
   the others keep counting in memory.
+- **Monthly API call allowance** (`getBillingQuotaStatusInternal`), behind
+  `API_CALLS_QUOTA_ENFORCED` (default `false`): once the per-minute limit admits a request of a
+  personal API token, `RateLimitGuard` reads whether Billing reports the allowance of the token's
+  organization used up, as the actor `system` of the gateway with that organization. The status
+  is kept per organization in the memory of the instance for 60 seconds (the contract's
+  `max-age`), never past `period.end`, with one Billing call shared by concurrent requests. While
+  `apiCalls.exceeded`, the request gets `429 quota.api-calls-exceeded` with `Retry-After`, the
+  whole seconds until `period.end` computed at the refusal, and is not metered. Any Billing failure
+  admits the request (fail open), is kept 10 seconds and is logged once per outage. Sessions are
+  never checked.
 - **Limits per client address** (decision 2 of the P2b security follow-ups), with the same `429`,
   `Retry-After` and Redis fallback; a request with a valid session or token keeps only the limit
   of its credential:
