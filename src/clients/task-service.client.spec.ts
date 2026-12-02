@@ -481,7 +481,35 @@ describe('Task import routes', () => {
   });
 
   it.each([
+    ['a token file name', `attachment; filename=import-${IMPORT_ID}.csv`],
+    ['other spacing and case', `Attachment ;filename = "import-${IMPORT_ID.toUpperCase()}.csv" `],
+    ['an extended file name', `attachment; filename*=UTF-8''import-${IMPORT_ID}.csv`],
+    [
+      'both file names',
+      `attachment; filename="import-${IMPORT_ID}.csv"; filename*=utf-8''import%2D${IMPORT_ID}.csv`,
+    ],
+  ])('accepts a report named with %s and names it canonically', async (_label, disposition) => {
+    const client = answering(
+      () =>
+        new Response('x', {
+          headers: { 'Content-Type': 'text/csv', 'Content-Disposition': disposition },
+        }),
+    );
+    const report = await asCamille(() => client.openImportReport(IMPORT_ID));
+    expect(report.contentDisposition).toBe(`attachment; filename="import-${IMPORT_ID}.csv"`);
+    for await (const chunk of report.content) expect(chunk.byteLength).toBe(1);
+  });
+
+  it.each([
     ['another file name', 'text/csv', 'attachment; filename="other.csv"'],
+    ['an inline disposition', 'text/csv', `inline; filename="import-${IMPORT_ID}.csv"`],
+    ['no file name', 'text/csv', 'attachment'],
+    [
+      'an extended file name of another import',
+      'text/csv',
+      `attachment; filename="import-${IMPORT_ID}.csv"; filename*=UTF-8''other.csv`,
+    ],
+    ['a malformed header', 'text/csv', `attachment; filename="import-${IMPORT_ID}.csv`],
     ['a JSON body', 'application/json', `attachment; filename="import-${IMPORT_ID}.csv"`],
   ])('refuses a report with %s as upstream.failed', async (_label, type, disposition) => {
     const client = answering(

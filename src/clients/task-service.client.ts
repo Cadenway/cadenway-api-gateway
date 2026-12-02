@@ -245,6 +245,7 @@ import {
 import { ProblemException } from '@cadenway/nest-common';
 import type { z } from 'zod';
 
+import { attachmentFileNames } from '../infrastructure/http/content-disposition.js';
 import { readCsvBody } from '../infrastructure/http/csv-body-stream.js';
 import {
   readTaskCsvExport,
@@ -598,7 +599,7 @@ const IMPORT_NOT_FOUND_CODES: readonly string[] = [
 /** An imported file's report as task-service streams it: its attachment name and CSV bytes. */
 export interface ImportReportFile {
   // #region Properties
-  /** `Content-Disposition` of the report, `attachment; filename="import-<importId>.csv"`. */
+  /** `Content-Disposition` of the report, always `attachment; filename="import-<importId>.csv"`. */
   readonly contentDisposition: string;
 
   /** The CSV bytes, byte order mark included; ending the iteration early cancels the body. */
@@ -3353,7 +3354,9 @@ export class TaskServiceClient {
    * Opens the CSV report of a completed import: `GET /internal/v1/imports/{importId}/report`.
    * task-service refuses before the first byte, so every problem is thrown before this resolves;
    * the body is then read as it comes, within the time left to the request. The status,
-   * `Content-Type` and the `Content-Disposition` naming this import are checked first.
+   * `Content-Type` and the `Content-Disposition` are checked first: an `attachment` whose every
+   * file name (`filename`, quoted or not, and `filename*`) is `import-<importId>.csv`, in any
+   * equivalent serialization. The report is then named in one canonical form.
    */
   public async openImportReport(importId: string, signal?: AbortSignal): Promise<ImportReportFile> {
     const operation = 'getImportReportInternal';
@@ -3367,19 +3370,21 @@ export class TaskServiceClient {
       operation,
       this.http.fetch(this.routes.getGetImportReportInternalUrl(importId), init),
     );
-    const contentDisposition = response.headers.get('Content-Disposition') ?? '';
+    const fileName = `import-${importId.toLowerCase()}.csv`;
+    const named = attachmentFileNames(response.headers.get('Content-Disposition'));
     if (
       response.status !== 200 ||
       response.body === null ||
-      contentDisposition.toLowerCase() !==
-        `attachment; filename="import-${importId.toLowerCase()}.csv"` ||
+      named === undefined ||
+      named.length === 0 ||
+      named.some((name: string) => name.toLowerCase() !== fileName) ||
       !IMPORT_REPORT_CONTENT_TYPE.test(response.headers.get('Content-Type')?.trim() ?? '')
     ) {
       void response.body?.cancel().catch(() => undefined);
       throw outsideContract(TASK_SERVICE, operation, 'an unexpected report response');
     }
     return {
-      contentDisposition,
+      contentDisposition: `attachment; filename="${fileName}"`,
       content: readCsvBody(response.body, TASK_SERVICE, operation),
     };
   }
