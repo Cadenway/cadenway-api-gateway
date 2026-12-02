@@ -42,16 +42,27 @@ This module exposes HTTP routes and publishes no TypeScript entry points to othe
   same upload, never outlive the reservation, carry `no-store` and send to a plain form destination;
   its URL and fields are never logged. The answer carries `Location: /v1/import-uploads/<uploadId>`
   and `Cache-Control: no-store`.
-- `Idempotency-Key` is validated and relayed on the reservation and the creation; a keyed call is
-  retried once after a connection error or a `503`, since task-service replays it, and Storage
-  replays the signing of the same reservation. `If-Match` is validated against the contract
-  pattern and relayed on the column remapping, the start and the cancellation, which are sent once.
+- `Idempotency-Key` is validated and relayed unchanged on the reservation and the creation; a
+  keyed call is retried once after a connection error or a `503`, since task-service replays it,
+  and Storage replays the signing of the same reservation. A request without a key reserves anew:
+  only a client key replays. `If-Match` is validated against the contract pattern and relayed on
+  the column remapping, the start and the cancellation, which are sent once.
+- Known limit: a reservation whose signing failed (Storage unavailable, a refused capability)
+  still counts against the caller's 5 unused reservations. A client that retries
+  `POST /v1/import-uploads` without an `Idempotency-Key` during a Storage outage can therefore
+  fill its 5 reservations and get `409 import.upload-limit-reached` until they lapse, one hour
+  after each was made. The gateway does not derive a key for it: two distinct keyless uploads with
+  the same name, type and size would then share one reservation and its single-use transfer. The
+  web application, the only client of these routes (personal API tokens are refused), always
+  sends a key and keeps it while the outcome is unknown, so it is not affected.
 - Every answer carries `ETag` from the import version, checked against task-service's strong
   `ETag`; the creation answers `Location: /v1/imports/<importId>`. Every answer, errors included,
   carries `Cache-Control: private, no-store`, but the signed upload.
-- The report is streamed, never buffered, as `text/csv; charset=utf-8` with task-service's
-  `Content-Disposition` (`import-<importId>.csv`, checked). Refusals come before the first byte;
-  a failure after it closes the connection.
+- The report is streamed, never buffered, as `text/csv; charset=utf-8`. task-service's
+  `Content-Disposition` is read per RFC 6266: an `attachment` whose every file name (`filename`,
+  quoted or not, and UTF-8 `filename*`) is `import-<importId>.csv`, in any equivalent
+  serialization; the answer then names the report `attachment; filename="import-<importId>.csv"`.
+  Refusals come before the first byte; a failure after it closes the connection.
 - While task-service does not serve an import route (`TASK_IMPORTS_ENABLED` off, or an older
   release answering `404 http.not-found`), or Storage does not serve the signing, the route
   answers `503 upstream.unavailable` with `Retry-After`. Only the client errors each operation
