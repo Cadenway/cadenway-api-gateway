@@ -50,7 +50,9 @@ security emails.
 organization.unavailable` of the removal reaches the browser as `503 upstream.unavailable` for
   identity-service, like every other `503`.
 - The link start fails closed with `503 upstream.unavailable` while `FEDERATED_LINK_CONTINUATION_URL`
-  is not configured, before any flow is created. On success it sets the browser binding in
+  is not configured, before any flow is created: the variable is optional, validated when set,
+  and requires `FEDERATED_CONTINUATION_URL` on the same origin, so a gateway that only continues
+  sign-ins still starts and creates no link receipt. On success it sets the browser binding in
   `__Host-cw_federated_flow` (`SameSite=Lax`, at most 10 minutes) and expires any previous receipt,
   as the federated sign-in start does; the binding never reaches JSON or a log line.
 - The link finish expires `__Host-cw_federated_receipt` on every outcome: a module middleware sets

@@ -62,8 +62,11 @@ injector. Route handlers declare the security of their public operation with
   `POST /v1/me/sign-in-providers/linking` of `sign-in-providers`) redirects to
   `FEDERATED_LINK_CONTINUATION_URL`, and an absent intent, which identity-service sends for every
   sign-in flow and which an older identity-service always sends, to `FEDERATED_CONTINUATION_URL`.
-  The configuration sets both or neither, on one origin, so a callback checks the sign-in
-  continuation before consuming the flow. The flow and receipt cookies are the shared helpers of
+  A callback checks the sign-in continuation before consuming the flow. The link continuation is
+  validated when set and then requires the sign-in one on the same origin; unset, no link flow
+  starts. A link receipt while it is unset (a flow started before a configuration change) goes to
+  the sign-in continuation, where the finish is refused with the stable
+  `422 auth.federated-sign-in-refused`, and is logged without the receipt. The flow and receipt cookies are the shared helpers of
   `src/presentation/http/session/federated-cookies.ts`, which the link start and finish use too. A
   link receipt that still reached the sign-in finish is refused there by identity-service.
 - Member activity ("Member activity" of `openapi/internal/identity-service.yaml`): the session

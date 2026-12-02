@@ -141,8 +141,20 @@ describe('appConfigSchema', () => {
     ).toEqual([expect.stringMatching(/^FEDERATED_LINK_CONTINUATION_URL: /u)]);
   });
 
+  it('keeps federated sign-in without the link continuation, which stays unset', () => {
+    const config = loadConfig(
+      appConfigSchema,
+      validEnvironment({
+        FEDERATED_CONTINUATION_URL: 'https://app.cadenway.test/auth/federated/continue',
+      }),
+    );
+    expect(config.FEDERATED_CONTINUATION_URL).toBe(
+      'https://app.cadenway.test/auth/federated/continue',
+    );
+    expect(config.FEDERATED_LINK_CONTINUATION_URL).toBeUndefined();
+  });
+
   it.each<Record<string, string>>([
-    { FEDERATED_CONTINUATION_URL: 'https://app.cadenway.test/auth/federated/continue' },
     {
       FEDERATED_LINK_CONTINUATION_URL:
         'https://app.cadenway.test/account/security/sign-in-providers/continue',
@@ -152,7 +164,7 @@ describe('appConfigSchema', () => {
       FEDERATED_LINK_CONTINUATION_URL:
         'https://cadenway.test/account/security/sign-in-providers/continue',
     },
-  ])('requires both continuations on the same origin once one is set', (variables) => {
+  ])('requires the sign-in continuation on the same origin for the link one', (variables) => {
     expect(configIssues(validEnvironment(variables))).toEqual([
       expect.stringMatching(/^FEDERATED_LINK_CONTINUATION_URL: /u),
     ]);

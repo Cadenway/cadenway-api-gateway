@@ -98,9 +98,9 @@ export interface AppConfig
    * @description
    * Fixed browser destination after the callback of a flow started to link a sign-in provider to
    * an account (a receipt of intent `link`): `<webapp origin>/account/security/sign-in-providers/continue`.
-   * Set together with `FEDERATED_CONTINUATION_URL`, on the same origin, or neither: the provider
-   * callback is shared, so a gateway that continues sign-ins must also continue links. Unset, the
-   * link start answers `503 upstream.unavailable` before any flow is created.
+   * Validated when set: it requires `FEDERATED_CONTINUATION_URL` on the same origin, since a link
+   * flow returns through the provider callback of the sign-in. Unset, the link start answers
+   * `503 upstream.unavailable` before any flow is created, so no link receipt exists.
    *
    * @type {string | undefined}
    * @readonly
@@ -401,21 +401,17 @@ export const appConfigSchema: z.ZodType<AppConfig> = z
     }
   })
   .superRefine((config, context) => {
-    // Sign-in and link flows share the provider callback: a gateway that continues one must
-    // continue the other, on the same Webapp origin.
-    const signIn = config.FEDERATED_CONTINUATION_URL;
+    // A link flow returns through the provider callback of the sign-in, which needs the sign-in
+    // continuation; both continuations belong to one Webapp origin. The sign-in continuation alone
+    // stays valid: the link start then answers 503, so no link flow exists.
     const link = config.FEDERATED_LINK_CONTINUATION_URL;
-    if (signIn === undefined && link === undefined) return;
-    if (
-      signIn === undefined ||
-      link === undefined ||
-      URL.parse(signIn)?.origin !== URL.parse(link)?.origin
-    ) {
+    if (link === undefined) return;
+    const signIn = config.FEDERATED_CONTINUATION_URL;
+    if (signIn === undefined || URL.parse(signIn)?.origin !== URL.parse(link)?.origin) {
       context.addIssue({
         code: 'custom',
         path: ['FEDERATED_LINK_CONTINUATION_URL'],
-        message:
-          'Set FEDERATED_LINK_CONTINUATION_URL together with FEDERATED_CONTINUATION_URL, on the same origin.',
+        message: 'Requires FEDERATED_CONTINUATION_URL on the same origin.',
       });
     }
   });

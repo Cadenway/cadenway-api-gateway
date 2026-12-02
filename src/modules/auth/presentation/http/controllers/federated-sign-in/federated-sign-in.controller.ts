@@ -14,6 +14,7 @@ import {
   Get,
   HttpCode,
   Inject,
+  Logger,
   Param,
   Post,
   Req,
@@ -94,6 +95,11 @@ function continueInWebapp(
 /** Public browser endpoints for the signed-out federated sign-in flow. */
 @Controller('v1/auth/sign-in/federated')
 export class FederatedSignInController {
+  // #region Properties
+  /** Logs a link receipt that no link continuation can take; never the receipt itself. */
+  private readonly logger: Logger = new Logger('FederatedSignIn');
+  // #endregion
+
   // #region Constructor
   /** Receives the Identity-backed use case and the fixed validated web application URL. */
   public constructor(
@@ -248,15 +254,22 @@ export class FederatedSignInController {
   /**
    * Selects the fixed Webapp continuation of a receipt by its `intent`: the link continuation
    * for `link`, the sign-in continuation otherwise, an absent intent included (the receipt of a
-   * sign-in flow, and every receipt of an identity-service that predates linking). The
-   * configuration sets both continuations or neither, and the callbacks checked the sign-in one
-   * before consuming the flow.
+   * sign-in flow, and every receipt of an identity-service that predates linking). The callbacks
+   * checked the sign-in continuation before consuming the flow. A link receipt while the link
+   * continuation is unset (a flow started before a configuration change) goes to the sign-in
+   * continuation, whose finish identity-service refuses with the stable
+   * `422 auth.federated-sign-in-refused`; it is logged without the receipt.
    */
   private continuationOf(receipt: FederatedReceipt): string {
-    if (receipt.intent !== 'link') return this.continuationUrl();
-    const location = this.config.FEDERATED_LINK_CONTINUATION_URL;
-    if (location === undefined) throw unavailable();
-    return location;
+    const signIn = this.continuationUrl();
+    if (receipt.intent !== 'link') return signIn;
+    const link = this.config.FEDERATED_LINK_CONTINUATION_URL;
+    if (link !== undefined) return link;
+    this.logger.warn(
+      { intent: receipt.intent },
+      'federated link receipt sent to the sign-in continuation: no link continuation is configured',
+    );
+    return signIn;
   }
   // #endregion
 }

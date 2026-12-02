@@ -20,8 +20,8 @@ services:
       ALLOWED_ORIGINS: ${PUBLIC_SCHEME:-https}://app.${DOMAIN},${PUBLIC_SCHEME:-https}://${DOMAIN}
       # Enable after the Webapp serves the continuation route on its configured origin.
       FEDERATED_CONTINUATION_URL: ${FEDERATED_CONTINUATION_URL:-}
-      # Set together with FEDERATED_CONTINUATION_URL, on the same origin, once the Webapp serves
-      # /account/security/sign-in-providers/continue: the gateway refuses to start with only one.
+      # Enable after the Webapp serves /account/security/sign-in-providers/continue. Optional: unset,
+      # linking answers 503. When set, it requires FEDERATED_CONTINUATION_URL on the same origin.
       FEDERATED_LINK_CONTINUATION_URL: ${FEDERATED_LINK_CONTINUATION_URL:-}
       INTERNAL_TOKEN_ISSUER: api-gateway
       INTERNAL_TOKEN_PRIVATE_JWK: ${API_GATEWAY_INTERNAL_TOKEN_PRIVATE_JWK}
