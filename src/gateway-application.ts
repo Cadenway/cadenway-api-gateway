@@ -12,7 +12,7 @@ import cookieParser from 'cookie-parser';
 import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 
-import { appModule } from './app.module.js';
+import { AppModule } from './app.module.js';
 import type { AppConfig } from './config/app-config.js';
 import { forwardClientAddress } from './presentation/http/middleware/client-address.middleware.js';
 import { noStore } from './presentation/http/middleware/no-store.middleware.js';
@@ -205,15 +205,14 @@ function noStorePrivateResource(
  * @param {Readonly<AppConfig>} config - Validated configuration of the gateway.
  * @param {CreateApplicationOptions['logDestination']} logDestination - Stream of the log lines;
  * the standard output when omitted. For tests.
- * @param {Type | DynamicModule} applicationModule - Root module; `appModule(config)` when omitted
- * (`AppModule`, with the NATS connection when usage metering is on). For the route tests, which
- * serve the same routes with the internal services faked.
+ * @param {Type | DynamicModule} applicationModule - Root module; `AppModule` when omitted. For the
+ * route tests, which serve the same routes with the internal services faked.
  * @returns {Promise<NestExpressApplication>} The application, not yet listening.
  */
 export async function createGatewayApplication(
   config: Readonly<AppConfig>,
   logDestination?: CreateApplicationOptions['logDestination'],
-  applicationModule: Type | DynamicModule = appModule(config),
+  applicationModule: Type | DynamicModule = AppModule,
 ): Promise<NestExpressApplication> {
   const cors = {
     origin: [...config.ALLOWED_ORIGINS],

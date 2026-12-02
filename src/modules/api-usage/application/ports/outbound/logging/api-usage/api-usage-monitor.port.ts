@@ -11,8 +11,8 @@ export interface ApiUsageMonitor {
    * Method windowDropped
    *
    * @description
-   * The oldest pending window was dropped because the instance already held the maximum number
-   * of pending windows: its calls will never reach Billing.
+   * The oldest window whose publication failed was dropped because the instance already held the
+   * maximum number of failed windows: its calls will never reach Billing.
    *
    * @param {number} calls - Calls of the dropped window.
    */
@@ -25,7 +25,7 @@ export interface ApiUsageMonitor {
    * A publication failed after the previous ones succeeded: the broker or the stream is
    * unavailable. Signalled once per outage, not once per attempt.
    *
-   * @param {number} pendingWindows - Windows waiting for an acknowledgement.
+   * @param {number} pendingWindows - Windows whose publication failed, kept for a later attempt.
    */
   publishingFailed(pendingWindows: number): void;
 
@@ -35,7 +35,7 @@ export interface ApiUsageMonitor {
    * @description
    * A publication succeeded after a failure.
    *
-   * @param {number} pendingWindows - Windows still waiting for an acknowledgement.
+   * @param {number} pendingWindows - Failed windows still waiting for a later attempt.
    */
   publishingRecovered(pendingWindows: number): void;
 

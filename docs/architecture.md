@@ -38,7 +38,7 @@ The gateway connects to NATS only while `API_USAGE_METERING_ENABLED` is `true`: 
 the usage event `api-usage.recorded.v1` through `@cadenway/nest-messaging` without an outbox,
 with `NATS_URL`, `NATS_USER: api-gateway` and `NATS_PASSWORD`, as cadenway-ops
 `docs/service-environment.md` lists. Metering off (the default), it opens no broker connection
-and starts without NATS. On a stop, once the listener is closed, the meter flushes its windows for
+and starts without NATS. Metering on, it still serves at once: the connection opens in the background and a record that cannot be published yet counts as a failed attempt. On a stop, once the listener is closed, the meter flushes its windows for
 at most 3 seconds before the connection drains (`src/modules/api-usage/MODULE.md`).
 
 ## Authentication

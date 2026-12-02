@@ -1,9 +1,7 @@
 import { HealthModule, redisIndicator, type HealthModuleOptions } from '@cadenway/nest-common';
 import { ResilientRedisClient } from '@cadenway/nest-common/redis';
-import { MessagingModule } from '@cadenway/nest-messaging';
-import { Module, type DynamicModule, type Type } from '@nestjs/common';
+import { Module, type Type } from '@nestjs/common';
 
-import type { AppConfig } from './config/app-config.js';
 import { RedisModule } from './infrastructure/redis/redis.module.js';
 import { FavoritesModule } from './modules/favorites/favorites.module.js';
 import { SavedViewsModule } from './modules/saved-views/saved-views.module.js';
@@ -135,8 +133,9 @@ export const SHUTDOWN_DELAY_MS: number = 3000;
  *   stop (see `SHUTDOWN_DELAY_MS`). Both are what the container healthcheck and the deployment
  *   probe.
  *
- * The broker connection is not part of this class: `appModule` adds it when usage metering is
- * on. Public HTTP capabilities under `src/modules/` register here as they are created.
+ * No broker connection is part of this module: while `API_USAGE_METERING_ENABLED` is on,
+ * `ApiUsageModule` (imported through `RateLimitModule`) opens NATS in the background once the
+ * gateway started, and readiness never depends on it. Public HTTP capabilities under `src/modules/` register here as they are created.
  */
 @Module({
   imports: [
@@ -153,53 +152,3 @@ export const SHUTDOWN_DELAY_MS: number = 3000;
   ],
 })
 export class AppModule {}
-
-/**
- * Constant API_USAGE_PUBLISH_TIMEOUT_MS
- *
- * @description
- * How long one publication of a usage record waits for the JetStream acknowledgement, in
- * milliseconds. Shorter than the 5 seconds of the kit so that the shutdown flush, bounded at 3
- * seconds, can still retry a record once.
- *
- * @type {number}
- */
-export const API_USAGE_PUBLISH_TIMEOUT_MS: number = 2000;
-
-/**
- * Function appModule
- *
- * @description
- * The root module `main.ts` serves: `AppModule`, plus the global `MessagingModule` of
- * `@cadenway/nest-messaging` when `API_USAGE_METERING_ENABLED` is `true`. The connection uses the
- * `api-gateway` NATS user of cadenway-ops (`NATS_USER`, `NATS_PASSWORD`), which may publish
- * `evt.api-usage.>` only; the gateway subscribes to nothing. While metering is on, the gateway
- * waits for NATS and checks that the `EVENTS` stream exists before it listens, as every backend
- * of the kit does; readiness does not follow NATS afterwards, because a broker outage only delays
- * the usage records (they stay pending in memory) and must not take the public API down. Metering
- * off, no NATS connection is opened and the gateway starts without a broker.
- *
- * @param {Readonly<AppConfig>} config - Validated configuration of the gateway.
- * @returns {DynamicModule} The root module.
- * @throws {Error} When metering is on without `NATS_URL`, which the configuration refuses first.
- */
-export function appModule(config: Readonly<AppConfig>): DynamicModule {
-  if (!config.API_USAGE_METERING_ENABLED) {
-    return { module: AppModule };
-  }
-  if (config.NATS_URL === undefined) {
-    throw new Error('NATS_URL is required while API_USAGE_METERING_ENABLED is true.');
-  }
-  return {
-    module: AppModule,
-    imports: [
-      MessagingModule.forRoot({
-        service: 'api-gateway',
-        servers: config.NATS_URL,
-        ...(config.NATS_USER === undefined ? {} : { user: config.NATS_USER }),
-        ...(config.NATS_PASSWORD === undefined ? {} : { password: config.NATS_PASSWORD }),
-        publishTimeoutMs: API_USAGE_PUBLISH_TIMEOUT_MS,
-      }),
-    ],
-  };
-}

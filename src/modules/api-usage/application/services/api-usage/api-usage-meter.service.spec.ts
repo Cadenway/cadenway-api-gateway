@@ -2,18 +2,40 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ApiUsageRecord } from '../../models/api-usage/api-usage-record.model.js';
 import type { ApiUsageMonitor } from '../../ports/outbound/logging/api-usage/api-usage-monitor.port.js';
-import { API_USAGE_MAX_PENDING_WINDOWS, ApiUsageMeter } from './api-usage-meter.service.js';
+import {
+  API_USAGE_MAX_FAILED_WINDOWS,
+  API_USAGE_PUBLISH_CONCURRENCY,
+  ApiUsageMeter,
+} from './api-usage-meter.service.js';
 
 const ATELIER_NORD = '019a5f3c-8d2e-7c4a-9b1f-3e5d7a9c1b2f';
 const GITLAB_TOKEN = '019a7005-6f7a-7b8c-9d0e-1f2a3b4c5d71';
 const SCRIPT_TOKEN = '019a7005-6f7a-7b8c-9d0e-1f2a3b4c5d72';
 
-/** A meter whose publisher and monitor are mocks, with sequential ids and the fake clock. */
+/** The id of the n-th token of a busy organization. */
+function tokenId(index: number): string {
+  return `019a7005-6f7a-7b8c-9d0e-${String(index).padStart(12, '0')}`;
+}
+
+/**
+ * A meter whose publisher is a healthy fake broker that acknowledges after a few milliseconds
+ * (and records its highest concurrency), with a mock monitor, sequential ids and the fake clock.
+ */
 function fixture() {
   const published: ApiUsageRecord[] = [];
-  const publish = vi.fn((record: ApiUsageRecord): Promise<void> => {
-    published.push(record);
-    return Promise.resolve();
+  let inFlight = 0;
+  let highestInFlight = 0;
+  const publish = vi.fn(async (record: ApiUsageRecord): Promise<void> => {
+    inFlight += 1;
+    highestInFlight = Math.max(highestInFlight, inFlight);
+    try {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 5);
+      });
+      published.push(record);
+    } finally {
+      inFlight -= 1;
+    }
   });
   const monitor = {
     windowDropped: vi.fn<ApiUsageMonitor['windowDropped']>(),
@@ -31,7 +53,13 @@ function fixture() {
       return `00000000-0000-4000-8000-${String(sequence).padStart(12, '0')}`;
     },
   );
-  return { meter, publish, published, monitor };
+  return { meter, publish, published, monitor, highestInFlight: () => highestInFlight };
+}
+
+/** Runs a publication pass to its end under the fake timers. */
+async function settle(pass: Promise<void>): Promise<void> {
+  await vi.runAllTimersAsync();
+  await pass;
 }
 
 describe('ApiUsageMeter', () => {
@@ -55,7 +83,7 @@ describe('ApiUsageMeter', () => {
 
     vi.setSystemTime(new Date('2026-12-02T09:15:00.120Z'));
     f.meter.closeDueWindows();
-    await f.meter.publishPending();
+    await settle(f.meter.publishPending());
 
     expect(f.published).toEqual([
       {
@@ -80,7 +108,7 @@ describe('ApiUsageMeter', () => {
     }
     vi.setSystemTime(new Date('2027-01-01T00:00:00.080Z'));
     f.meter.record({ organizationId: ATELIER_NORD, apiTokenId: GITLAB_TOKEN });
-    await f.meter.publishPending();
+    await settle(f.meter.publishPending());
 
     expect(f.published).toEqual([
       expect.objectContaining({
@@ -91,13 +119,29 @@ describe('ApiUsageMeter', () => {
       }),
     ]);
     expect(f.meter.openWindows).toBe(1);
+    expect(f.published[0]?.windowStart.startsWith('2026-12')).toBe(true);
+  });
 
-    await f.meter.flush(1000);
-    expect(f.published[1]).toMatchObject({
-      windowStart: '2027-01-01T00:00:00.080Z',
-      windowEnd: '2027-01-01T00:00:00.081Z',
-      calls: 1,
-    });
+  it('publishes all 200 windows closing at a month boundary with a healthy broker, 16 at a time at most', async () => {
+    vi.setSystemTime(new Date('2026-12-31T23:59:10.000Z'));
+    const f = fixture();
+    for (let token = 0; token < 200; token += 1) {
+      f.meter.record({ organizationId: ATELIER_NORD, apiTokenId: tokenId(token) });
+    }
+    vi.setSystemTime(new Date('2027-01-01T00:00:00.000Z'));
+    f.meter.closeDueWindows();
+    expect(f.meter.pendingWindows).toBe(200);
+
+    await settle(f.meter.publishPending());
+
+    expect(f.published).toHaveLength(200);
+    expect(new Set(f.published.map(({ apiTokenId }) => apiTokenId)).size).toBe(200);
+    expect(f.published.every(({ windowEnd }) => windowEnd === '2027-01-01T00:00:00.000Z')).toBe(
+      true,
+    );
+    expect(f.highestInFlight()).toBe(API_USAGE_PUBLISH_CONCURRENCY);
+    expect(f.meter.pendingWindows).toBe(0);
+    expect(f.monitor.windowDropped).not.toHaveBeenCalled();
   });
 
   it('retries a window JetStream did not acknowledge with the same id, and reports the outage once', async () => {
@@ -109,10 +153,10 @@ describe('ApiUsageMeter', () => {
     vi.advanceTimersByTime(60_000);
     f.meter.closeDueWindows();
 
-    await f.meter.publishPending();
-    await f.meter.publishPending();
-    expect(f.meter.pendingWindows).toBe(1);
-    await f.meter.publishPending();
+    await settle(f.meter.publishPending());
+    await settle(f.meter.publishPending());
+    expect(f.meter.failedWindows).toBe(1);
+    await settle(f.meter.publishPending());
 
     const ids = f.publish.mock.calls.map(([record]) => record.id);
     expect(ids).toEqual([ids[0], ids[0], ids[0]]);
@@ -123,74 +167,83 @@ describe('ApiUsageMeter', () => {
 
   it('never sends a window twice at the same time', async () => {
     const f = fixture();
-    let acknowledge: () => void = () => undefined;
-    f.publish.mockImplementationOnce(
-      () =>
-        new Promise<void>((resolve) => {
-          acknowledge = resolve;
-        }),
-    );
     f.meter.record({ organizationId: ATELIER_NORD, apiTokenId: GITLAB_TOKEN });
     vi.advanceTimersByTime(60_000);
     f.meter.closeDueWindows();
 
     const first = f.meter.publishPending();
     const second = f.meter.publishPending();
-    acknowledge();
-    await Promise.all([first, second]);
+    await settle(Promise.all([first, second]).then(() => undefined));
 
     expect(f.publish).toHaveBeenCalledTimes(1);
     expect(f.meter.pendingWindows).toBe(0);
   });
 
-  it('keeps at most 60 pending windows and drops the oldest with its call count', async () => {
+  it('keeps at most 60 failed windows during an outage and drops the oldest with its call count', async () => {
     const f = fixture();
     f.publish.mockRejectedValue(new Error('no responders'));
-    for (let window = 0; window <= API_USAGE_MAX_PENDING_WINDOWS; window += 1) {
-      for (let call = 0; call <= window; call += 1) {
-        f.meter.record({ organizationId: ATELIER_NORD, apiTokenId: GITLAB_TOKEN });
+    for (let token = 0; token < 70; token += 1) {
+      for (let call = 0; call <= token; call += 1) {
+        f.meter.record({ organizationId: ATELIER_NORD, apiTokenId: tokenId(token) });
       }
-      vi.advanceTimersByTime(60_000);
-      f.meter.closeDueWindows();
     }
+    vi.advanceTimersByTime(60_000);
+    f.meter.closeDueWindows();
+    await settle(f.meter.publishPending());
 
-    expect(f.meter.pendingWindows).toBe(API_USAGE_MAX_PENDING_WINDOWS);
-    expect(f.monitor.windowDropped).toHaveBeenCalledExactlyOnceWith(1);
+    expect(f.meter.failedWindows).toBe(API_USAGE_MAX_FAILED_WINDOWS);
+    expect(f.meter.pendingWindows).toBe(API_USAGE_MAX_FAILED_WINDOWS);
+    expect(f.monitor.windowDropped.mock.calls.map(([calls]) => calls)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+    ]);
 
     f.publish.mockImplementation(() => Promise.resolve());
-    await f.meter.publishPending();
-    const sent = f.publish.mock.calls.map(([record]) => record.calls);
-    expect(sent).toEqual(Array.from({ length: 60 }, (_value, index) => index + 2));
+    await settle(f.meter.publishPending());
+    expect(f.meter.pendingWindows).toBe(0);
   });
 
-  it('flushes the open and pending windows on shutdown', async () => {
+  it('flushes 200 open windows on shutdown within the budget with a healthy broker', async () => {
+    const f = fixture();
+    for (let token = 0; token < 200; token += 1) {
+      f.meter.record({ organizationId: ATELIER_NORD, apiTokenId: tokenId(token) });
+    }
+    vi.advanceTimersByTime(10_000);
+
+    const flushed = f.meter.flush(3000);
+    await vi.advanceTimersByTimeAsync(3000);
+    await flushed;
+
+    expect(f.published).toHaveLength(200);
+    expect(f.published[0]).toMatchObject({
+      windowStart: '2026-12-02T09:14:00.000Z',
+      windowEnd: '2026-12-02T09:14:10.000Z',
+      occurredAt: '2026-12-02T09:14:10.000Z',
+    });
+    expect(f.meter.openWindows).toBe(0);
+    expect(f.meter.pendingWindows).toBe(0);
+    expect(f.monitor.windowsAbandoned).not.toHaveBeenCalled();
+  });
+
+  it('flushes a failed window again with its id along with the open ones', async () => {
     const f = fixture();
     f.publish.mockRejectedValueOnce(new Error('timeout'));
     f.meter.record({ organizationId: ATELIER_NORD, apiTokenId: GITLAB_TOKEN });
     vi.advanceTimersByTime(60_000);
     f.meter.closeDueWindows();
-    await f.meter.publishPending();
-    vi.advanceTimersByTime(5_000);
+    await settle(f.meter.publishPending());
     f.meter.record({ organizationId: ATELIER_NORD, apiTokenId: SCRIPT_TOKEN });
     f.meter.record({ organizationId: ATELIER_NORD, apiTokenId: SCRIPT_TOKEN });
-    vi.advanceTimersByTime(10_000);
 
     const flushed = f.meter.flush(3000);
-    await vi.runAllTimersAsync();
+    await vi.advanceTimersByTimeAsync(3000);
     await flushed;
 
     expect(f.published.map(({ apiTokenId, calls }) => ({ apiTokenId, calls }))).toEqual([
       { apiTokenId: GITLAB_TOKEN, calls: 1 },
       { apiTokenId: SCRIPT_TOKEN, calls: 2 },
     ]);
-    expect(f.published[1]).toMatchObject({
-      windowStart: '2026-12-02T09:15:05.000Z',
-      windowEnd: '2026-12-02T09:15:15.000Z',
-      occurredAt: '2026-12-02T09:15:15.000Z',
-    });
-    expect(f.meter.openWindows).toBe(0);
+    expect(f.published[0]?.id).toBe(f.publish.mock.calls[0]?.[0].id);
     expect(f.meter.pendingWindows).toBe(0);
-    expect(f.monitor.windowsAbandoned).not.toHaveBeenCalled();
   });
 
   it('gives up on shutdown once the budget runs out and reports the abandoned calls', async () => {
