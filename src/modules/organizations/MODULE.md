@@ -51,3 +51,8 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
 - The creation answers `201` with `Location: /v1/organization` and the `ETag` of the organization;
   the other answers carry the `ETag` of their `version`. `If-Match` is relayed unchanged; a
   blank one answers `400 request.invalid` before any call.
+- The list of the organizations of the caller keeps `deletion` (`@cadenway/contracts` 0.56.0): on
+  the owner's entry of an organization whose deletion is pending, its id and `deleteAt`, so that
+  the picker offers to cancel it; `null` on the others; absent when organization-service leaves it
+  out. Choosing an organization whose deletion is pending answers `404 organization.not-found`
+  from identity-service, already relayed.

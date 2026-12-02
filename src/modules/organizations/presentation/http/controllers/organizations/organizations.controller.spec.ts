@@ -286,6 +286,43 @@ const CASES: readonly RouteCase[] = [
     },
   },
   {
+    name: 'GET /v1/organizations keeps the pending deletion of the owner entry and a null one',
+    method: 'get',
+    path: '/v1/organizations',
+    url: '/v1/organizations',
+    credential: 'session-without-organization',
+    arrange: ({ organization }) =>
+      organization.listMyOrganizations.mockResolvedValue({
+        items: [
+          {
+            ...MY_ATELIER_NORD,
+            deletion: {
+              id: '019a7a10-2b3c-7d4e-8f5a-6b7c8d9e0f11',
+              deleteAt: '2027-01-01T10:00:00Z',
+            },
+          },
+          { ...MY_ATELIER_NORD, id: '019a5f41-7c2e-7a3b-9d4f-6e8a0b2c4d61', deletion: null },
+        ],
+        nextCursor: null,
+      }),
+    status: 200,
+    check: (response) => {
+      expect(response.body).toEqual({
+        items: [
+          {
+            ...MY_ATELIER_NORD,
+            deletion: {
+              id: '019a7a10-2b3c-7d4e-8f5a-6b7c8d9e0f11',
+              deleteAt: '2027-01-01T10:00:00Z',
+            },
+          },
+          { ...MY_ATELIER_NORD, id: '019a5f41-7c2e-7a3b-9d4f-6e8a0b2c4d61', deletion: null },
+        ],
+        nextCursor: null,
+      });
+    },
+  },
+  {
     name: 'GET /v1/organizations refuses a limit above 100',
     method: 'get',
     path: '/v1/organizations',

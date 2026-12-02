@@ -5,7 +5,12 @@ import type {
   InvitationLinkCreation,
   InvitationLinkPreview,
   ListAuditLogInternalParams,
+  ListOwnedOrganizationDeletionsInternalParams,
   ListReceivedOwnershipTransfersInternalParams,
+  OrganizationDeletionRequest,
+  OrganizationDeletionScheduled,
+  OrganizationMemberCounts,
+  OwnedOrganizationDeletionPage,
   OwnershipTransfer,
   OwnershipTransferRequest,
   ReceivedOwnershipTransferPage,
@@ -60,12 +65,15 @@ import {
   AcceptOwnershipTransferInternalResponse,
   CreateInvitationLinkInternalResponse,
   GetInvitationLinkInternalResponse,
+  GetOrganizationDeletionImpactInternalResponse,
   GetOwnershipTransferInternalResponse,
   InspectInvitationLinkInternalResponse,
   ListAuditLogInternalResponse,
+  ListOwnedOrganizationDeletionsInternalResponse,
   ListReceivedOwnershipTransfersInternalResponse,
   RegenerateInvitationLinkInternalResponse,
   RequestOwnershipTransferInternalResponse,
+  ScheduleOrganizationDeletionInternalResponse,
 } from '@cadenway/contracts/validators/internal/organization-service';
 import {
   ProblemException,
@@ -1272,6 +1280,102 @@ export class OrganizationServiceClient {
         operation,
         ['ownership-transfer.not-found', 'user.not-found'],
         this.routes.declineOwnershipTransferInternal(userId, transferId, EMPTY_REQUEST, options),
+      ),
+      204,
+    );
+  }
+
+  /**
+   * Counts the members and guests who lose access when the organization of the context is
+   * deleted: `GET /internal/v1/organization/deletion-impact`, which checks the owner first. A
+   * read, retried once; the answer must carry `Cache-Control: private, no-store`.
+   */
+  public async getOrganizationDeletionImpact(): Promise<OrganizationMemberCounts> {
+    const operation = 'getOrganizationDeletionImpactInternal';
+    const response = await servedBy(
+      operation,
+      ['organization.not-found'],
+      this.routes.getOrganizationDeletionImpactInternal(),
+    );
+    const counts = expectBody(
+      operation,
+      response,
+      200,
+      GetOrganizationDeletionImpactInternalResponse,
+    );
+    expectPrivateNoStore(operation, response.headers);
+    return counts;
+  }
+
+  /**
+   * Schedules the deletion of the organization of the context:
+   * `POST /internal/v1/organization/deletion`, with the `Idempotency-Key` and the `If-Match` of
+   * the public request relayed unchanged. Never retried: a repeat after a lost answer would find
+   * the organization already out of every context, so the web application reads the pending
+   * deletions instead (the "Retries" of the public operation).
+   */
+  public async scheduleOrganizationDeletion(
+    request: OrganizationDeletionRequest,
+    idempotencyKey: string,
+    ifMatch: string | undefined,
+  ): Promise<OrganizationDeletionScheduled> {
+    const operation = 'scheduleOrganizationDeletionInternal';
+    const options: InternalRequestInit = {
+      idempotent: false,
+      headers: {
+        'Idempotency-Key': idempotencyKey,
+        ...(ifMatch === undefined ? {} : { 'If-Match': ifMatch }),
+      },
+    };
+    return expectBody(
+      operation,
+      await servedBy(
+        operation,
+        ['organization.not-found'],
+        this.routes.scheduleOrganizationDeletionInternal(request, options),
+      ),
+      202,
+      ScheduleOrganizationDeletionInternalResponse,
+    );
+  }
+
+  /**
+   * Lists the pending deletions of the organizations the user of the context owns:
+   * `GET /internal/v1/users/{userId}/organization-deletions`, signed for the user without an
+   * organization (`accountClaims`). A read, retried once.
+   */
+  public async listOwnedOrganizationDeletions(
+    userId: string,
+    page: ListOwnedOrganizationDeletionsInternalParams,
+  ): Promise<OwnedOrganizationDeletionPage> {
+    const operation = 'listOwnedOrganizationDeletionsInternal';
+    return expectBody(
+      operation,
+      await servedBy(
+        operation,
+        ['user.not-found'],
+        this.routes.listOwnedOrganizationDeletionsInternal(userId, page, accountClaims(operation)),
+      ),
+      200,
+      ListOwnedOrganizationDeletionsInternalResponse,
+    );
+  }
+
+  /**
+   * Cancels a pending deletion of an organization the user of the context owns:
+   * `POST /internal/v1/users/{userId}/organization-deletions/{deletionId}/cancellation`, signed
+   * for the user without an organization (`accountClaims`). Never retried: a repeat after a
+   * cancellation whose answer was lost answers `404 organization-deletion.not-found`.
+   */
+  public async cancelOrganizationDeletion(userId: string, deletionId: string): Promise<void> {
+    const operation = 'cancelOrganizationDeletionInternal';
+    const options: InternalRequestInit = { ...accountClaims(operation), idempotent: false };
+    expectStatus(
+      operation,
+      await servedBy(
+        operation,
+        ['organization-deletion.not-found', 'user.not-found'],
+        this.routes.cancelOrganizationDeletionInternal(userId, deletionId, EMPTY_REQUEST, options),
       ),
       204,
     );

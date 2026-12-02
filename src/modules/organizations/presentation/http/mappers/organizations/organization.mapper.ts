@@ -62,7 +62,9 @@ export function toOrganizationCreated(created: CreateOrganizationOutput): Organi
  * Function toMyOrganizationPage
  *
  * @description
- * Maps a page of the organizations of the caller to `MyOrganizationPage`, member by member.
+ * Maps a page of the organizations of the caller to `MyOrganizationPage`, member by member. The
+ * `deletion` of the owner's entry of an organization whose deletion is pending is kept, so that
+ * the picker offers to cancel it; a `null` one is kept, an absent one stays absent.
  *
  * @param {MyOrganizationPage} page - The page.
  * @returns {PublicMyOrganizationPage} The public page.
@@ -77,6 +79,14 @@ export function toMyOrganizationPage(page: MyOrganizationPage): PublicMyOrganiza
       memberCount: organization.memberCount,
       plan: organization.plan,
       joinedAt: organization.joinedAt,
+      ...(organization.deletion === undefined
+        ? {}
+        : {
+            deletion:
+              organization.deletion === null
+                ? null
+                : { id: organization.deletion.id, deleteAt: organization.deletion.deleteAt },
+          }),
     })),
     nextCursor: page.nextCursor,
   };

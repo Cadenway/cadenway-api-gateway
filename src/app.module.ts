@@ -21,6 +21,7 @@ import { AuditLogModule } from './modules/audit-log/audit-log.module.js';
 import { InvitationLinksModule } from './modules/invitation-links/invitation-links.module.js';
 import { InvitationsModule } from './modules/invitations/invitations.module.js';
 import { OwnershipTransfersModule } from './modules/ownership-transfers/ownership-transfers.module.js';
+import { OrganizationDeletionModule } from './modules/organization-deletion/organization-deletion.module.js';
 import { InboxModule } from './modules/inbox/inbox.module.js';
 import { ListsModule } from './modules/lists/lists.module.js';
 import { MembersModule } from './modules/members/members.module.js';
@@ -71,6 +72,7 @@ export const ROUTE_MODULES: readonly Type[] = [
   InvitationsModule,
   InvitationLinksModule,
   OwnershipTransfersModule,
+  OrganizationDeletionModule,
   AuditLogModule,
   ApiTokensModule,
   SpacesModule,

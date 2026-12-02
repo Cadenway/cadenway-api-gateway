@@ -120,10 +120,13 @@ const INVITATION_PATH = /^\/v1\/invitations\/[^/]+\/?$/iu;
 const DOCUMENTS_PATH = /^\/v1\/documents(?:\/[^/]+)?\/?$/iu;
 // All routes addressed by a task key, plus the bulk actions and current-organization collections.
 const ORGANIZATION_BOUND_PATH =
-  /^\/v1\/(?:tasks\/[^/]+(?:\/[^/]+)*|attachments\/largest|organization(?:\/(?:authentication-policy|audit-log(?:\/export)?|invitation-link(?:\/regenerate)?|ownership-transfer))?|archives\/(?:lists|tasks)|trash\/(?:empty|entries(?:\/[^/]+(?:\/restore)?)?))\/?$/iu;
+  /^\/v1\/(?:tasks\/[^/]+(?:\/[^/]+)*|attachments\/largest|organization(?:\/(?:authentication-policy|audit-log(?:\/export)?|invitation-link(?:\/regenerate)?|ownership-transfer|deletion(?:-impact)?))?|archives\/(?:lists|tasks)|trash\/(?:empty|entries(?:\/[^/]+(?:\/restore)?)?))\/?$/iu;
 // The transfers of ownership proposed to the caller, and the answers to one.
 const RECEIVED_OWNERSHIP_TRANSFERS_PATH =
   /^\/v1\/me\/ownership-transfers(?:\/[^/]+\/(?:accept|decline))?\/?$/iu;
+// The pending deletions of the organizations the caller owns, and the cancellation of one.
+const OWNED_ORGANIZATION_DELETIONS_PATH =
+  /^\/v1\/me\/organization-deletions(?:\/[^/]+\/cancellation)?\/?$/iu;
 const ONBOARDING_PATH = /^\/v1\/me\/onboarding(?:\/(?:checklist|finish))?\/?$/iu;
 const SEARCH_PATH = /^\/v1\/search\/?$/iu;
 // Every billing route but the Stripe webhook: errors stay private even where a success is cacheable
@@ -328,6 +331,7 @@ export async function createGatewayApplication(
       MEMBERS_PATH,
       INVITATION_PATH,
       RECEIVED_OWNERSHIP_TRANSFERS_PATH,
+      OWNED_ORGANIZATION_DELETIONS_PATH,
       ONBOARDING_PATH,
       SEARCH_PATH,
       BILLING_PRIVATE_PATH,
@@ -345,6 +349,7 @@ export async function createGatewayApplication(
       MEMBERS_PATH,
       INVITATION_PATH,
       RECEIVED_OWNERSHIP_TRANSFERS_PATH,
+      OWNED_ORGANIZATION_DELETIONS_PATH,
       DOCUMENTS_PATH,
       ONBOARDING_PATH,
       SEARCH_PATH,

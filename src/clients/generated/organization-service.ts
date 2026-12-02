@@ -194,6 +194,113 @@ export interface SearchMembership {
      * @maximum 9007199254740991
      */
   version: number;
+  /**
+     * Generation of the personal API tokens of the organization: `0` until a deletion of the
+     * organization is cancelled, then one more in the transaction of each cancellation.
+     * identity-service stores, with each new token, the generation of the proof that
+     * authorized its creation, and treats a token whose stored generation is lower than the
+     * current one as inactive. A release of organization-service from before the deletion
+     * leaves it out; a caller reads it as `0`. Other callers ignore it.
+     * @minimum 0
+     * @maximum 9007199254740991
+     */
+  apiTokenGeneration?: number;
+}
+
+/**
+ * The people of the organization who lose access when it is deleted, counted by
+ * organization-service from its own members in one read.
+ */
+export interface OrganizationMemberCounts {
+  /**
+     * Members that take a seat (the owner, the admins and the members).
+     * @minimum 1
+     */
+  members: number;
+  /**
+     * Guests, who take no seat.
+     * @minimum 0
+     */
+  guests: number;
+}
+
+export interface OrganizationDeletionRequest {
+  /**
+     * What the owner typed under "Saisissez « Atelier Nord » pour confirmer". Once its
+     * surrounding white space is removed, it must be exactly the current name of the
+     * organization, case and accents included; otherwise
+     * `422 organization.deletion-confirmation-mismatch`.
+     * @minLength 1
+     * @maxLength 200
+     */
+  confirmationName: string;
+}
+
+/**
+ * The deletion that `POST /v1/organization/deletion` scheduled.
+ */
+export interface OrganizationDeletionScheduled {
+  /**
+     * Id of the scheduled deletion, a UUID v7: the `deletionId` of
+     * `POST /v1/me/organization-deletions/{deletionId}/cancellation` and of the events.
+     */
+  id: string;
+  /**
+     * When the organization will be deleted for good, 30 days after the scheduling, unless
+     * the owner cancels it first.
+     */
+  deleteAt: string;
+}
+
+/**
+ * A pending deletion of an organization the caller owns, which the owner can still cancel
+ * ("Annuler la suppression").
+ */
+export interface OwnedOrganizationDeletion {
+  /** Id of the scheduled deletion, the `deletionId` of its cancellation. */
+  id: string;
+  /** The organization that will be deleted. */
+  organizationId: string;
+  name: string;
+  /** Address of the organization, kept for it until its final deletion. */
+  slug: string;
+  /** When the organization will be deleted for good unless the owner cancels it. */
+  deleteAt: string;
+}
+
+export interface OwnedOrganizationDeletionPage {
+  items: OwnedOrganizationDeletion[];
+  nextCursor: NextCursor | null;
+}
+
+/**
+ * What the last email of the owner shows of the organization.
+ */
+export type DeletedOrganizationOrganization = {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name: string;
+};
+
+/**
+ * The tombstone of an organization deleted for good; nothing else of it is kept.
+ */
+export interface DeletedOrganization {
+  organizationId: string;
+  /** When the final deletion committed, the `occurredAt` of its `organization.deleted.v1`. */
+  deletedAt: string;
+  /** The owner at the final deletion, the `ownerUserId` of its `organization.deleted.v1`. */
+  ownerUserId: string;
+  /** What the last email of the owner shows of the organization. */
+  organization: DeletedOrganizationOrganization;
+}
+
+export interface DeletedOrganizationPage {
+  /** @maxItems 100 */
+  items: DeletedOrganization[];
+  nextCursor: NextCursor | null;
 }
 
 /**
@@ -340,6 +447,17 @@ export interface OrganizationCreated {
   invitations: InvitationResult[];
 }
 
+/**
+ * The pending deletion of an organization, shown to its owner only ("Suppression
+ * programmée le 9 janvier").
+ */
+export interface OrganizationDeletionState {
+  /** Id of the scheduled deletion, the `deletionId` of its cancellation. */
+  id: string;
+  /** When the organization will be deleted for good unless the owner cancels it. */
+  deleteAt: string;
+}
+
 export interface MyOrganization {
   id: string;
   name: string;
@@ -350,6 +468,11 @@ export interface MyOrganization {
   /** Latest plan entitlement applied from Billing, or `free` before the first entitlement. */
   plan: string;
   joinedAt: string;
+  /**
+     * The pending deletion of the organization on the owner's entry; `null` otherwise. A
+     * release from before the deletion leaves it out.
+     */
+  deletion?: OrganizationDeletionState | null;
 }
 
 export interface MyOrganizationPage {
@@ -529,7 +652,7 @@ export interface ReceivedInvitationPage {
 }
 
 /**
- * Group of an audit action, for the filter of the log: `organization` (profile, logo, transfer of ownership),
+ * Group of an audit action, for the filter of the log: `organization` (profile, logo, transfer of ownership, deletion),
  * `members` (joins, role changes, removals), `invitations` (invitations sent, sent again or
  * revoked, and the invitation link) or `billing` (plan and quota facts of billing-service). Later versions add
  * categories (`x-extensible-enum`); a client shows an unknown one without a label.
@@ -541,6 +664,9 @@ export type AuditCategory = string;
  *
  * - `organization.created`, `organization.updated` (`details.changed` names the members of
  *   the profile that moved), `organization.logo-changed`;
+ * - `organization.deletion-scheduled` (`details.deleteAt`) and
+ *   `organization.deletion-cancelled`, by the owner, with the organization as target; the
+ *   final deletion erases the log, so no entry records it;
  * - `ownership-transfer.requested` and `ownership-transfer.cancelled` (`details.reason`), with
  *   the proposed owner as target, and `organization.ownership-transferred`, with the new
  *   owner as target and the previous owner in `details.previousOwnerUserId` and
@@ -686,9 +812,12 @@ export interface AuditDetails {
   allowedEmailDomain?: string | null;
   /**
      * Why a transfer of ownership ended without happening: `cancelled`, `replaced`,
-     * `declined` or `recipient-ineligible` today (`x-extensible-enum`).
+     * `declined`, `recipient-ineligible` or `organization-deletion-scheduled` (the owner
+     * scheduled the deletion of the organization) today (`x-extensible-enum`).
      */
   reason?: string;
+  /** When a scheduled deletion of the organization will happen, 30 days after it. */
+  deleteAt?: string;
   /**
      * Account of the previous owner of a transfer of ownership, by which organization-service
      * finds the entry when that account is deleted.
@@ -1240,6 +1369,42 @@ export type AccountDeletionReservationNotFoundResponse = Problem;
 export type AccountDeletionReservationConflictResponse = Problem;
 
 /**
+ * - `organization.deletion-scheduled`: a deletion of the organization is already pending;
+ *   `details.deleteAt` is when it happens;
+ * - `organization.deletion-replay-superseded`: the key replays a request whose deletion was
+ *   cancelled or carried out since; `details.deletionId` is that deletion;
+ * - `idempotency.request-in-progress`: the original request with this key is still running.
+ * Nothing changed.
+ */
+export type OrganizationDeletionConflictResponse = Problem;
+
+/**
+ * - `organization.deletion-confirmation-mismatch`: `confirmationName`, without its
+ *   surrounding white space, is not exactly the current name of the organization;
+ * - `idempotency.key-reused`: this key was already used with another body.
+ */
+export type OrganizationDeletionUnprocessableResponse = Problem;
+
+/**
+ * - `organization-deletion.not-found`: no pending deletion with this id belongs to an
+ *   organization the actor owns, or its `deleteAt` has passed;
+ * - `user.not-found`: the `userId` of the path is not the actor.
+ */
+export type OrganizationDeletionOrUserNotFoundResponse = Problem;
+
+/**
+ * `auth.issuer-not-allowed` for an issuer that does not erase tenant data,
+ * `auth.actor-not-allowed` for another actor type or ID or for a delegated role or scopes,
+ * or `auth.organization-not-allowed` for an organization-scoped token.
+ */
+export type DeletedOrganizationsAccessRefusedResponse = Problem;
+
+/**
+ * `organization.unavailable` when Organization cannot read the tombstones; no partial page is returned.
+ */
+export type DeletedOrganizationsUnavailableResponse = Problem;
+
+/**
  * `idempotency.request-in-progress` when the equivalent signing or owner reservation is running.
  */
 export type ProfileMediaReservationConflictResponse = Problem;
@@ -1582,6 +1747,14 @@ export type LimitParameter = number;
 export type OwnershipTransferIdempotencyKeyParameter = string;
 
 /**
+ * Required key of one request to delete the organization, chosen by the client (a UUID for
+ * example) and sent again, unchanged, when the same request is retried. See
+ * `POST /v1/organization/deletion`: the same key with an equivalent body replays the
+ * original answer for 24 hours while the deletion it scheduled is still pending.
+ */
+export type OrganizationDeletionIdempotencyKeyParameter = string;
+
+/**
  * Client-chosen key for replaying an equivalent request.
  */
 export type IdempotencyKeyParameter = string;
@@ -1612,6 +1785,17 @@ export type ListMyOrganizationsInternalParams = {
 };
 
 export type ListReceivedOwnershipTransfersInternalParams = {
+  /** Opaque cursor taken from the `nextCursor` of the previous page. */
+  cursor?: CursorParameter;
+  /**
+   * Page size.
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: LimitParameter;
+};
+
+export type ListOwnedOrganizationDeletionsInternalParams = {
   /** Opaque cursor taken from the `nextCursor` of the previous page. */
   cursor?: CursorParameter;
   /**
@@ -1779,6 +1963,17 @@ export type ListAccountMembershipsInternalParams = {
   limit?: LimitParameter;
 };
 
+export type ListDeletedOrganizationsInternalParams = {
+  /** Opaque authenticated cursor returned as `nextCursor` by the preceding page. */
+  cursor?: IdentityMembershipCursorParameter;
+  /**
+   * Page size.
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: LimitParameter;
+};
+
 export type HTTPStatusCode1xx = 100 | 101 | 102 | 103;
 export type HTTPStatusCode2xx = 200 | 201 | 202 | 203 | 204 | 205 | 206 | 207;
 export type HTTPStatusCode3xx = 300 | 301 | 302 | 303 | 304 | 305 | 307 | 308;
@@ -1868,8 +2063,9 @@ const getListMyOrganizationsInternalUrl = (params?: ListMyOrganizationsInternalP
 
 /**
  * Lists the organizations the actor is a member of, sorted by name without regard to case or
- * accents, then by id. Reads across organizations with a filter on the actor. Internal token:
- * actor `user`, no organization.
+ * accents, then by id. Reads across organizations with a filter on the actor. An
+ * organization whose deletion is pending is listed to its owner only, with `deletion`;
+ * `deletion` is `null` on every other entry. Internal token: actor `user`, no organization.
  * @summary List the organizations of the actor
  */
 const listMyOrganizationsInternal = async (params?: ListMyOrganizationsInternalParams, options?: RequestInit): Promise<listMyOrganizationsInternalResponse> => {
@@ -2353,6 +2549,182 @@ const declineOwnershipTransferInternal = async (userId: string,
 
   const data: declineOwnershipTransferInternalResponse['data'] = body ? JSON.parse(body) : undefined
   return { data, status: res.status, headers: res.headers } as declineOwnershipTransferInternalResponse
+}
+
+
+
+const getGetOrganizationDeletionImpactInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/organization/deletion-impact`
+}
+
+/**
+ * Counts, in one read of the tenant of the token, the members that take a seat (the owner,
+ * the admins and the members) and the guests, for `GET /v1/organization/deletion-impact`,
+ * which the gateway completes with task-service and billing-service. Owner only
+ * (`403 organization.role-forbidden`), checked from the members of organization-service:
+ * the gateway calls the two other services only after this answer. An actor who is not a
+ * member of the organization of the token answers `404 organization.not-found`. Emits
+ * nothing. Internal token: actor `user`, organization required.
+ * @summary Count the people who lose access when the organization of the token is deleted
+ */
+const getOrganizationDeletionImpactInternal = async ( options?: RequestInit): Promise<getOrganizationDeletionImpactInternalResponse> => {
+
+  const res = await fetchFn(getGetOrganizationDeletionImpactInternalUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getOrganizationDeletionImpactInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getOrganizationDeletionImpactInternalResponse
+}
+
+
+
+const getScheduleOrganizationDeletionInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/organization/deletion`
+}
+
+/**
+ * Schedules the deletion of the organization of the token in 30 days, as
+ * `POST /v1/organization/deletion` says, with its checks in this order: owner only
+ * (`403 organization.role-forbidden`); `Idempotency-Key`, required, with the replay rules
+ * of that route ("Retries"): a replay returns the stored `202` while its deletion is still
+ * pending, else `409 organization.deletion-replay-superseded`, and changes nothing;
+ * `If-Match` optional on the version of the organization (`412 request.version-mismatch`);
+ * `confirmationName`, without its surrounding white space, exactly the current name
+ * (`422 organization.deletion-confirmation-mismatch`); no pending deletion
+ * (`409 organization.deletion-scheduled` with `details.deleteAt`).
+ *
+ * Then, in one tenant transaction (see "Deletion of an organization" above): the deletion
+ * with `deleteAt` 30 days from now and a new id, the version of the organization moved by
+ * one, the pending transfer of ownership cancelled
+ * (`organization.ownership-transfer-cancelled.v1`, `reason: organization-deletion-scheduled`),
+ * the invitation link disabled, the pending invitations made unacceptable, the audit entry
+ * `organization.deletion-scheduled` with the client address, the replay record and
+ * `organization.deletion-scheduled.v1`. An actor who is not a member of the organization of
+ * the token answers `404 organization.not-found`. The gateway has checked the recent
+ * authentication of the session with identity-service before the call; this route does not
+ * check it again. Internal token: actor `user`, organization required.
+ * @summary Schedule the deletion of the organization of the token
+ */
+const scheduleOrganizationDeletionInternal = async (organizationDeletionRequest: OrganizationDeletionRequest, options?: RequestInit): Promise<scheduleOrganizationDeletionInternalResponse> => {
+
+  const res = await fetchFn(getScheduleOrganizationDeletionInternalUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(organizationDeletionRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: scheduleOrganizationDeletionInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as scheduleOrganizationDeletionInternalResponse
+}
+
+
+
+const getListOwnedOrganizationDeletionsInternalUrl = (userId: string,
+    params?: ListOwnedOrganizationDeletionsInternalParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/internal/v1/users/${userId}/organization-deletions?${stringifiedParams}` : `/internal/v1/users/${userId}/organization-deletions`
+}
+
+/**
+ * Lists the pending deletions, `deleteAt` not reached, of the organizations whose owner is
+ * the actor, sorted by `deleteAt` then by id. Reads across organizations with an explicit
+ * filter on the actor, outside a tenant transaction. A `userId` other than the actor
+ * answers `404 user.not-found`. Internal token: actor `user`, no organization.
+ * @summary List the pending deletions of the organizations the actor owns
+ */
+const listOwnedOrganizationDeletionsInternal = async (userId: string,
+    params?: ListOwnedOrganizationDeletionsInternalParams, options?: RequestInit): Promise<listOwnedOrganizationDeletionsInternalResponse> => {
+
+  const res = await fetchFn(getListOwnedOrganizationDeletionsInternalUrl(userId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listOwnedOrganizationDeletionsInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listOwnedOrganizationDeletionsInternalResponse
+}
+
+
+
+const getCancelOrganizationDeletionInternalUrl = (userId: string,
+    deletionId: string,) => {
+
+
+
+
+  return `/internal/v1/users/${userId}/organization-deletions/${deletionId}/cancellation`
+}
+
+/**
+ * Cancels a pending deletion whose organization the actor owns, in the tenant transaction
+ * of that organization, serialized with the final deletion on the row of the deletion. A
+ * deletion that does not exist, of an organization the actor does not own, already
+ * cancelled, or whose `deleteAt` has passed answers `404 organization-deletion.not-found`.
+ * Then, in the same transaction: the deletion ends, the version of the organization moves
+ * by one, the audit entry `organization.deletion-cancelled` is recorded with the client
+ * address, and `organization.deletion-cancelled.v1` is appended. Needs no recent
+ * authentication. A `userId` other than the actor answers `404 user.not-found`. Internal
+ * token: actor `user`, no organization.
+ * @summary Cancel the pending deletion of an organization the actor owns
+ */
+const cancelOrganizationDeletionInternal = async (userId: string,
+    deletionId: string,
+    emptyRequest: EmptyRequest, options?: RequestInit): Promise<cancelOrganizationDeletionInternalResponse> => {
+
+  const res = await fetchFn(getCancelOrganizationDeletionInternalUrl(userId,deletionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(emptyRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: cancelOrganizationDeletionInternalResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as cancelOrganizationDeletionInternalResponse
 }
 
 
@@ -3403,7 +3775,9 @@ const getListSearchOrganizationsInternalUrl = (params?: ListSearchOrganizationsI
  * the issuer. The internal token has no organization claim. Identity carries no delegated
  * role or scopes. Every response carries `Cache-Control: private, no-store`.
  * Returns only organization IDs. Both callers sign each owner's export request with the
- * organization of that export.
+ * organization of that export. An organization deleted for good is left out; one whose
+ * deletion is pending is still listed, its access being cut by the membership proof (see
+ * "Deletion of an organization").
  *
  * The first page fixes an upper organization ID in its read snapshot. Independent pages
  * read ascending immutable IDs up to that inclusive upper bound. The opaque cursor binds
@@ -3454,7 +3828,10 @@ const getListBillingOrganizationsInternalUrl = (params?: ListBillingOrganization
  * Requires issuer `billing-service`, actor `{ type: 'system', id: 'billing-service' }`,
  * and a null organization claim in the verified internal token. Every response carries
  * `Cache-Control: private, no-store`. Only organization IDs are returned. IDs may use
- * historical UUID versions. Billing signs a separate token for each tenant export.
+ * historical UUID versions. Billing signs a separate token for each tenant export. An
+ * organization deleted for good is left out, one whose deletion is pending is still listed
+ * (see "Deletion of an
+ * organization").
  *
  * The first page fixes an inclusive upper organization ID in its read snapshot. Each page
  * reads its own snapshot in ascending immutable UUID order above the last returned ID and
@@ -3714,8 +4091,11 @@ const getGetSearchMembershipInternalUrl = () => {
  *
  * Returns the active membership's ID, version and role in one current tenant snapshot.
  * The membership ID changes after removal and rejoining. The version is the version of
- * that membership, independent of the organization's version. An unknown organization or
- * absent active membership yields the same `404 organization.not-found`. Search uses this
+ * that membership, independent of the organization's version. An unknown organization,
+ * an organization whose deletion is pending or done, or an absent active membership yields
+ * the same `404 organization.not-found`. `apiTokenGeneration` counts the cancellations of a deletion of the
+ * organization: identity-service treats a personal API token of the organization stored
+ * with a lower generation as inactive (see "Deletion of an organization"). Search uses this
  * proof to check that Task evaluates candidate access against the same membership identity
  * and version. Identity uses the current role and compares the membership ID before exposing
  * a session's selected organization. Task checks the current membership before applying
@@ -3874,7 +4254,8 @@ const getReserveAccountDeletionInternalUrl = (userId: string,
  * transaction, serialized with operations that give the account ownership or a new
  * membership: the acceptance of an invitation, of an invitation link and of a transfer of
  * ownership (see "Account deletion reservations" above). A confirmed owner keeps their
- * account. A reserved account cannot become an owner or gain a new membership. A pending
+ * account; an organization whose deletion is pending still counts as owned until its final
+ * deletion. A reserved account cannot become an owner or gain a new membership. A pending
  * invitation or transfer of ownership to the account does not prevent the reservation; it
  * can no longer be accepted. The reservation persists through retry and until
  * the account deletion event is applied. Expiration or absence of an HTTP response does
@@ -3907,7 +4288,71 @@ const reserveAccountDeletionInternal = async (userId: string,
 
 
 
-return { createOrganizationInternal, getCreateOrganizationInternalUrl, listMyOrganizationsInternal, getListMyOrganizationsInternalUrl, getOrganizationInternal, getGetOrganizationInternalUrl, updateOrganizationInternal, getUpdateOrganizationInternalUrl, reserveOrganizationLogoUploadInternal, getReserveOrganizationLogoUploadInternalUrl, getOrganizationLogoUploadStateInternal, getGetOrganizationLogoUploadStateInternalUrl, setOrganizationLogoInternal, getSetOrganizationLogoInternalUrl, deleteOrganizationLogoInternal, getDeleteOrganizationLogoInternalUrl, getOwnershipTransferInternal, getGetOwnershipTransferInternalUrl, requestOwnershipTransferInternal, getRequestOwnershipTransferInternalUrl, cancelOwnershipTransferInternal, getCancelOwnershipTransferInternalUrl, listReceivedOwnershipTransfersInternal, getListReceivedOwnershipTransfersInternalUrl, acceptOwnershipTransferInternal, getAcceptOwnershipTransferInternalUrl, declineOwnershipTransferInternal, getDeclineOwnershipTransferInternalUrl, listAuditLogInternal, getListAuditLogInternalUrl, exportAuditLogInternal, getExportAuditLogInternalUrl, listMembersInternal, getListMembersInternalUrl, queryListMembersInternal, getQueryListMembersInternalUrl, lookupMemberNamesInternal, getLookupMemberNamesInternalUrl, checkAutomationRecipientInternal, getCheckAutomationRecipientInternalUrl, getMemberInternal, getGetMemberInternalUrl, changeMemberRoleInternal, getChangeMemberRoleInternalUrl, removeMemberInternal, getRemoveMemberInternalUrl, inviteMembersInternal, getInviteMembersInternalUrl, listInvitationsInternal, getListInvitationsInternalUrl, inviteMembersKeyedInternal, getInviteMembersKeyedInternalUrl, getInvitationInternal, getGetInvitationInternalUrl, revokeInvitationInternal, getRevokeInvitationInternalUrl, resendInvitationInternal, getResendInvitationInternalUrl, listReceivedInvitationsInternal, getListReceivedInvitationsInternalUrl, acceptInvitationInternal, getAcceptInvitationInternalUrl, refuseInvitationInternal, getRefuseInvitationInternalUrl, getInvitationLinkInternal, getGetInvitationLinkInternalUrl, createInvitationLinkInternal, getCreateInvitationLinkInternalUrl, disableInvitationLinkInternal, getDisableInvitationLinkInternalUrl, regenerateInvitationLinkInternal, getRegenerateInvitationLinkInternalUrl, inspectInvitationLinkInternal, getInspectInvitationLinkInternalUrl, acceptInvitationLinkInternal, getAcceptInvitationLinkInternalUrl, listSearchOrganizationsInternal, getListSearchOrganizationsInternalUrl, listBillingOrganizationsInternal, getListBillingOrganizationsInternalUrl, listBillingMembershipsInternal, getListBillingMembershipsInternalUrl, getBillingActiveSeatCountInternal, getGetBillingActiveSeatCountInternalUrl, listQuotaNotificationRecipientsInternal, getListQuotaNotificationRecipientsInternalUrl, lookupQuotaNotificationRecipientsInternal, getLookupQuotaNotificationRecipientsInternalUrl, getSearchMembershipInternal, getGetSearchMembershipInternalUrl, listIdentityMembershipsInternal, getListIdentityMembershipsInternalUrl, listAccountMembershipsInternal, getListAccountMembershipsInternalUrl, reserveAccountDeletionInternal, getReserveAccountDeletionInternalUrl };
+const getListDeletedOrganizationsInternalUrl = (params?: ListDeletedOrganizationsInternalParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/internal/v1/deleted-organizations?${stringifiedParams}` : `/internal/v1/deleted-organizations`
+}
+
+/**
+ * Lists the tombstones of the organizations deleted for good (`organization.deleted.v1`),
+ * in the order of their deletion (`deletedAt`, then id), for a consumer that recovers missed
+ * events or rebuilds a projection: it records each organization as deleted, erases what it
+ * still holds of it and ignores any later event of it. organization-service writes each
+ * tombstone in the transaction that ends the deletion and appends its
+ * `organization.deleted.v1`, so every committed deletion is here, and nothing that did not
+ * commit. A tombstone holds the organization id, its deletion time, its owner at that time
+ * (`ownerUserId`) and its name, nothing else, so that a consumer that discovers a deletion here
+ * completes its final side effects as from `organization.deleted.v1` (notification-service
+ * sends the last email of the owner); it is never removed. An organization whose deletion is only scheduled is not listed: it may still be
+ * cancelled.
+ *
+ * Requires a `system` actor whose id is the issuer, one of `identity-service`,
+ * `task-service`, `storage-service`, `document-service`, `notification-service`,
+ * `automation-service`, `integration-service`, `search-service`, `billing-service` and
+ * `realtime-gateway`, and no organization, delegated role or scopes in the token
+ * (`403 auth.organization-not-allowed` for an organization-scoped token). Every response
+ * carries `Cache-Control: private, no-store`.
+ *
+ * The opaque, authenticated cursor binds this operation and the last returned tombstone;
+ * the next page starts strictly after it, so a deletion committed meanwhile appears on a
+ * later page. An invalid cursor answers `400 request.invalid`. Only `nextCursor: null` marks
+ * the end of the tombstones known at the time of the read. A consumer subscribes to
+ * `organization.deleted.v1` before its first page, so that a deletion that commits during
+ * the scan, including one whose `deletedAt` sorts before the cursor, reaches it as an event.
+ * Emits nothing.
+ * @summary List the organizations deleted for good
+ */
+const listDeletedOrganizationsInternal = async (params?: ListDeletedOrganizationsInternalParams, options?: RequestInit): Promise<listDeletedOrganizationsInternalResponse> => {
+
+  const res = await fetchFn(getListDeletedOrganizationsInternalUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listDeletedOrganizationsInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listDeletedOrganizationsInternalResponse
+}
+
+
+
+return { createOrganizationInternal, getCreateOrganizationInternalUrl, listMyOrganizationsInternal, getListMyOrganizationsInternalUrl, getOrganizationInternal, getGetOrganizationInternalUrl, updateOrganizationInternal, getUpdateOrganizationInternalUrl, reserveOrganizationLogoUploadInternal, getReserveOrganizationLogoUploadInternalUrl, getOrganizationLogoUploadStateInternal, getGetOrganizationLogoUploadStateInternalUrl, setOrganizationLogoInternal, getSetOrganizationLogoInternalUrl, deleteOrganizationLogoInternal, getDeleteOrganizationLogoInternalUrl, getOwnershipTransferInternal, getGetOwnershipTransferInternalUrl, requestOwnershipTransferInternal, getRequestOwnershipTransferInternalUrl, cancelOwnershipTransferInternal, getCancelOwnershipTransferInternalUrl, listReceivedOwnershipTransfersInternal, getListReceivedOwnershipTransfersInternalUrl, acceptOwnershipTransferInternal, getAcceptOwnershipTransferInternalUrl, declineOwnershipTransferInternal, getDeclineOwnershipTransferInternalUrl, getOrganizationDeletionImpactInternal, getGetOrganizationDeletionImpactInternalUrl, scheduleOrganizationDeletionInternal, getScheduleOrganizationDeletionInternalUrl, listOwnedOrganizationDeletionsInternal, getListOwnedOrganizationDeletionsInternalUrl, cancelOrganizationDeletionInternal, getCancelOrganizationDeletionInternalUrl, listAuditLogInternal, getListAuditLogInternalUrl, exportAuditLogInternal, getExportAuditLogInternalUrl, listMembersInternal, getListMembersInternalUrl, queryListMembersInternal, getQueryListMembersInternalUrl, lookupMemberNamesInternal, getLookupMemberNamesInternalUrl, checkAutomationRecipientInternal, getCheckAutomationRecipientInternalUrl, getMemberInternal, getGetMemberInternalUrl, changeMemberRoleInternal, getChangeMemberRoleInternalUrl, removeMemberInternal, getRemoveMemberInternalUrl, inviteMembersInternal, getInviteMembersInternalUrl, listInvitationsInternal, getListInvitationsInternalUrl, inviteMembersKeyedInternal, getInviteMembersKeyedInternalUrl, getInvitationInternal, getGetInvitationInternalUrl, revokeInvitationInternal, getRevokeInvitationInternalUrl, resendInvitationInternal, getResendInvitationInternalUrl, listReceivedInvitationsInternal, getListReceivedInvitationsInternalUrl, acceptInvitationInternal, getAcceptInvitationInternalUrl, refuseInvitationInternal, getRefuseInvitationInternalUrl, getInvitationLinkInternal, getGetInvitationLinkInternalUrl, createInvitationLinkInternal, getCreateInvitationLinkInternalUrl, disableInvitationLinkInternal, getDisableInvitationLinkInternalUrl, regenerateInvitationLinkInternal, getRegenerateInvitationLinkInternalUrl, inspectInvitationLinkInternal, getInspectInvitationLinkInternalUrl, acceptInvitationLinkInternal, getAcceptInvitationLinkInternalUrl, listSearchOrganizationsInternal, getListSearchOrganizationsInternalUrl, listBillingOrganizationsInternal, getListBillingOrganizationsInternalUrl, listBillingMembershipsInternal, getListBillingMembershipsInternalUrl, getBillingActiveSeatCountInternal, getGetBillingActiveSeatCountInternalUrl, listQuotaNotificationRecipientsInternal, getListQuotaNotificationRecipientsInternalUrl, lookupQuotaNotificationRecipientsInternal, getLookupQuotaNotificationRecipientsInternalUrl, getSearchMembershipInternal, getGetSearchMembershipInternalUrl, listIdentityMembershipsInternal, getListIdentityMembershipsInternalUrl, listAccountMembershipsInternal, getListAccountMembershipsInternalUrl, reserveAccountDeletionInternal, getReserveAccountDeletionInternalUrl, listDeletedOrganizationsInternal, getListDeletedOrganizationsInternalUrl };
 };
 
 export type createOrganizationInternalResponse201 = {
@@ -4478,6 +4923,161 @@ export type declineOwnershipTransferInternalResponseError = (declineOwnershipTra
 };
 
 export type declineOwnershipTransferInternalResponse = (declineOwnershipTransferInternalResponseSuccess | declineOwnershipTransferInternalResponseError)
+
+
+export type getOrganizationDeletionImpactInternalResponse200 = {
+  data: OrganizationMemberCounts
+  status: 200
+}
+
+export type getOrganizationDeletionImpactInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type getOrganizationDeletionImpactInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type getOrganizationDeletionImpactInternalResponse403 = {
+  data: RoleForbiddenResponse
+  status: 403
+}
+
+export type getOrganizationDeletionImpactInternalResponse404 = {
+  data: OrganizationNotFoundResponse
+  status: 404
+}
+
+export type getOrganizationDeletionImpactInternalResponseSuccess = (getOrganizationDeletionImpactInternalResponse200) & {
+  headers: Headers;
+};
+export type getOrganizationDeletionImpactInternalResponseError = (getOrganizationDeletionImpactInternalResponse400 | getOrganizationDeletionImpactInternalResponse401 | getOrganizationDeletionImpactInternalResponse403 | getOrganizationDeletionImpactInternalResponse404) & {
+  headers: Headers;
+};
+
+export type getOrganizationDeletionImpactInternalResponse = (getOrganizationDeletionImpactInternalResponseSuccess | getOrganizationDeletionImpactInternalResponseError)
+
+
+export type scheduleOrganizationDeletionInternalResponse202 = {
+  data: OrganizationDeletionScheduled
+  status: 202
+}
+
+export type scheduleOrganizationDeletionInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type scheduleOrganizationDeletionInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type scheduleOrganizationDeletionInternalResponse403 = {
+  data: RoleForbiddenResponse
+  status: 403
+}
+
+export type scheduleOrganizationDeletionInternalResponse404 = {
+  data: OrganizationNotFoundResponse
+  status: 404
+}
+
+export type scheduleOrganizationDeletionInternalResponse409 = {
+  data: OrganizationDeletionConflictResponse
+  status: 409
+}
+
+export type scheduleOrganizationDeletionInternalResponse412 = {
+  data: VersionMismatchResponse
+  status: 412
+}
+
+export type scheduleOrganizationDeletionInternalResponse422 = {
+  data: OrganizationDeletionUnprocessableResponse
+  status: 422
+}
+
+export type scheduleOrganizationDeletionInternalResponseSuccess = (scheduleOrganizationDeletionInternalResponse202) & {
+  headers: Headers;
+};
+export type scheduleOrganizationDeletionInternalResponseError = (scheduleOrganizationDeletionInternalResponse400 | scheduleOrganizationDeletionInternalResponse401 | scheduleOrganizationDeletionInternalResponse403 | scheduleOrganizationDeletionInternalResponse404 | scheduleOrganizationDeletionInternalResponse409 | scheduleOrganizationDeletionInternalResponse412 | scheduleOrganizationDeletionInternalResponse422) & {
+  headers: Headers;
+};
+
+export type scheduleOrganizationDeletionInternalResponse = (scheduleOrganizationDeletionInternalResponseSuccess | scheduleOrganizationDeletionInternalResponseError)
+
+
+export type listOwnedOrganizationDeletionsInternalResponse200 = {
+  data: OwnedOrganizationDeletionPage
+  status: 200
+}
+
+export type listOwnedOrganizationDeletionsInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listOwnedOrganizationDeletionsInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type listOwnedOrganizationDeletionsInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type listOwnedOrganizationDeletionsInternalResponse404 = {
+  data: UserNotFoundResponse
+  status: 404
+}
+
+export type listOwnedOrganizationDeletionsInternalResponseSuccess = (listOwnedOrganizationDeletionsInternalResponse200) & {
+  headers: Headers;
+};
+export type listOwnedOrganizationDeletionsInternalResponseError = (listOwnedOrganizationDeletionsInternalResponse400 | listOwnedOrganizationDeletionsInternalResponse401 | listOwnedOrganizationDeletionsInternalResponse403 | listOwnedOrganizationDeletionsInternalResponse404) & {
+  headers: Headers;
+};
+
+export type listOwnedOrganizationDeletionsInternalResponse = (listOwnedOrganizationDeletionsInternalResponseSuccess | listOwnedOrganizationDeletionsInternalResponseError)
+
+
+export type cancelOrganizationDeletionInternalResponse204 = {
+  data: void
+  status: 204
+}
+
+export type cancelOrganizationDeletionInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type cancelOrganizationDeletionInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type cancelOrganizationDeletionInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type cancelOrganizationDeletionInternalResponse404 = {
+  data: OrganizationDeletionOrUserNotFoundResponse
+  status: 404
+}
+
+export type cancelOrganizationDeletionInternalResponseSuccess = (cancelOrganizationDeletionInternalResponse204) & {
+  headers: Headers;
+};
+export type cancelOrganizationDeletionInternalResponseError = (cancelOrganizationDeletionInternalResponse400 | cancelOrganizationDeletionInternalResponse401 | cancelOrganizationDeletionInternalResponse403 | cancelOrganizationDeletionInternalResponse404) & {
+  headers: Headers;
+};
+
+export type cancelOrganizationDeletionInternalResponse = (cancelOrganizationDeletionInternalResponseSuccess | cancelOrganizationDeletionInternalResponseError)
 
 
 export type listAuditLogInternalResponse200 = {
@@ -5853,3 +6453,38 @@ export type reserveAccountDeletionInternalResponseError = (reserveAccountDeletio
 };
 
 export type reserveAccountDeletionInternalResponse = (reserveAccountDeletionInternalResponseSuccess | reserveAccountDeletionInternalResponseError)
+
+
+export type listDeletedOrganizationsInternalResponse200 = {
+  data: DeletedOrganizationPage
+  status: 200
+}
+
+export type listDeletedOrganizationsInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listDeletedOrganizationsInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type listDeletedOrganizationsInternalResponse403 = {
+  data: DeletedOrganizationsAccessRefusedResponse
+  status: 403
+}
+
+export type listDeletedOrganizationsInternalResponse503 = {
+  data: DeletedOrganizationsUnavailableResponse
+  status: 503
+}
+
+export type listDeletedOrganizationsInternalResponseSuccess = (listDeletedOrganizationsInternalResponse200) & {
+  headers: Headers;
+};
+export type listDeletedOrganizationsInternalResponseError = (listDeletedOrganizationsInternalResponse400 | listDeletedOrganizationsInternalResponse401 | listDeletedOrganizationsInternalResponse403 | listDeletedOrganizationsInternalResponse503) & {
+  headers: Headers;
+};
+
+export type listDeletedOrganizationsInternalResponse = (listDeletedOrganizationsInternalResponseSuccess | listDeletedOrganizationsInternalResponseError)

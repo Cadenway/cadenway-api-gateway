@@ -109,6 +109,16 @@ export const PROBLEM_TITLES: ReadonlyMap<string, string> = new Map<string, strin
     'ownership-transfer.recipient-ineligible',
     'Seuls un administrateur ou un membre peuvent devenir propriétaire.',
   ],
+  ['organization.deletion-scheduled', 'La suppression de cette organisation est déjà programmée.'],
+  [
+    'organization.deletion-replay-superseded',
+    'Cette suppression a changé entre-temps : rechargez la page.',
+  ],
+  [
+    'organization.deletion-confirmation-mismatch',
+    'Saisissez le nom exact de l’organisation pour confirmer.',
+  ],
+  ['organization-deletion.not-found', 'Cette suppression n’est plus annulable.'],
   [
     'audit-log.export-row-limit-reached',
     'Le journal dépasse la limite d’export : réduisez la période.',
