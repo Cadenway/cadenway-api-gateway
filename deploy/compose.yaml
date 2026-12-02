@@ -32,6 +32,14 @@ services:
       AUTOMATION_SERVICE_URL: ${AUTOMATION_SERVICE_URL}
       INTEGRATION_SERVICE_URL: ${INTEGRATION_SERVICE_URL}
       SEARCH_SERVICE_URL: ${SEARCH_SERVICE_URL}
+      # Metering of the personal API token calls for Billing (api-usage.recorded.v1). Off until the
+      # environment sets API_USAGE_METERING_ENABLED=true, once its NATS grants the api-gateway user
+      # (publish evt.api-usage.>) and holds API_GATEWAY_NATS_PASSWORD; off, the gateway opens no
+      # NATS connection and ignores the three NATS entries.
+      API_USAGE_METERING_ENABLED: ${API_USAGE_METERING_ENABLED:-false}
+      NATS_URL: ${NATS_URL:-}
+      NATS_USER: api-gateway
+      NATS_PASSWORD: ${API_GATEWAY_NATS_PASSWORD:-}
     networks:
       - edge
       - internal

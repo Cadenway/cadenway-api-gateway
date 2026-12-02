@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { attachVerifiedCredential } from '../../../../../../presentation/http/session/request-session.js';
 import { CountAnonymousRequest } from '../../../../application/use-cases/commands/addresses/count-anonymous-request/count-anonymous-request.use-case.js';
 import { CountRequest } from '../../../../application/use-cases/commands/requests/count-request/count-request.use-case.js';
+import { MeterApiCall } from '../../../../application/use-cases/commands/requests/meter-api-call/meter-api-call.use-case.js';
 import type { RequestAllowance } from '../../../../application/models/requests/request-allowance.model.js';
 import { RateLimitGuard } from './rate-limit.guard.js';
 
@@ -48,7 +49,7 @@ function contextOf(request: object, headers: Map<string, string>): ExecutionCont
  *
  * @param {RequestAllowance} credential - What the counter of the credentials answers.
  * @param {RequestAllowance} anonymous - What the counter of the requests without one answers.
- * @returns {{ guard: RateLimitGuard; consume: ReturnType<typeof vi.fn>; consumeAnonymous: ReturnType<typeof vi.fn> }} The guard and the mocks.
+ * @returns {{ guard: RateLimitGuard; consume: ReturnType<typeof vi.fn>; consumeAnonymous: ReturnType<typeof vi.fn>; meter: ReturnType<typeof vi.fn> }} The guard and the mocks.
  */
 function guardAnswering(
   credential: RequestAllowance,
@@ -57,17 +58,20 @@ function guardAnswering(
   guard: RateLimitGuard;
   consume: ReturnType<typeof vi.fn>;
   consumeAnonymous: ReturnType<typeof vi.fn>;
+  meter: ReturnType<typeof vi.fn>;
 } {
   const consume = vi.fn(() => Promise.resolve(credential));
   const consumeAnonymous = vi.fn(() => Promise.resolve(anonymous));
+  const meter = vi.fn();
   const guard: RateLimitGuard = new RateLimitGuard(
     new CountRequest({ consume, peek: vi.fn() }),
     new CountAnonymousRequest(
       { consume: consumeAnonymous, peek: vi.fn() },
       { pseudonymize: (address: string): string => `pseudonym-of-${address}` },
     ),
+    new MeterApiCall({ count: meter }),
   );
-  return { guard, consume, consumeAnonymous };
+  return { guard, consume, consumeAnonymous, meter };
 }
 
 describe('RateLimitGuard', () => {
@@ -143,5 +147,42 @@ describe('RateLimitGuard', () => {
     });
     expect(headers.get('Retry-After')).toBe('42');
     expect([...headers.keys()]).toEqual(['Retry-After']);
+  });
+
+  it('meters an admitted request of a personal API token for its organization', async () => {
+    const { guard, meter } = guardAnswering(ALLOWED);
+    const request: object = {};
+    attachVerifiedCredential(request, {
+      kind: 'api-token',
+      id: 'token-id',
+      userId: 'user-id',
+      organizationId: 'organization-id',
+    });
+
+    await expect(guard.canActivate(contextOf(request, new Map()))).resolves.toBe(true);
+    expect(meter).toHaveBeenCalledExactlyOnceWith('organization-id', 'token-id');
+  });
+
+  it('never meters a refused token request, a session or a request without a credential', async () => {
+    const refused = guardAnswering({ allowed: false, retryAfterSeconds: 9 });
+    const token: object = {};
+    attachVerifiedCredential(token, {
+      kind: 'api-token',
+      id: 'token-id',
+      userId: 'user-id',
+      organizationId: 'organization-id',
+    });
+    await expect(refused.guard.canActivate(contextOf(token, new Map()))).rejects.toBeInstanceOf(
+      ProblemException,
+    );
+
+    const admitted = guardAnswering(ALLOWED);
+    const session: object = {};
+    attachVerifiedCredential(session, { kind: 'session', id: 'session-id', userId: 'user-id' });
+    await admitted.guard.canActivate(contextOf(session, new Map()));
+    await admitted.guard.canActivate(contextOf({ ip: '203.0.113.7' }, new Map()));
+
+    expect(refused.meter).not.toHaveBeenCalled();
+    expect(admitted.meter).not.toHaveBeenCalled();
   });
 });

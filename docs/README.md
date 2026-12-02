@@ -15,7 +15,8 @@ internal contracts (phases P2a, P2b, P3a and P3b-1 of the integration plan). It 
 personal API token by introspecting them on every request, enforces the security requirement and
 the organization scope of each operation, and limits each session or token to 600 requests per
 minute on Redis, each client address to 60 requests without a credential and 10 failed bearer
-tokens per minute. The broker connection with the usage event comes in phase P5. The target
+tokens per minute. Behind `API_USAGE_METERING_ENABLED` it meters the personal API token calls and
+publishes them to NATS as `api-usage.recorded.v1` (phase P5). The target
 architecture in this guide is what the rest must follow.
 
 ## Read the guides

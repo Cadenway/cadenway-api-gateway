@@ -13,6 +13,7 @@ import {
 import type { RequestAllowance } from '../../../../application/models/requests/request-allowance.model.js';
 import { CountAnonymousRequest } from '../../../../application/use-cases/commands/addresses/count-anonymous-request/count-anonymous-request.use-case.js';
 import { CountRequest } from '../../../../application/use-cases/commands/requests/count-request/count-request.use-case.js';
+import { MeterApiCall } from '../../../../application/use-cases/commands/requests/meter-api-call/meter-api-call.use-case.js';
 
 /**
  * Class RateLimitGuard
@@ -31,6 +32,10 @@ import { CountRequest } from '../../../../application/use-cases/commands/request
  *
  * Beyond, it answers `429 rate-limit.exceeded` with `Retry-After`, the whole seconds until the
  * window ends; the contracts declare no `RateLimit` header, so none is sent.
+ *
+ * A request of a personal API token it admits is then metered for the monthly API allowance of
+ * the token's organization (`MeterApiCall`), whatever the route answers next. A session, a
+ * request refused by the credential guard and a request refused here are never metered.
  */
 @Injectable()
 export class RateLimitGuard implements CanActivate {
@@ -56,6 +61,17 @@ export class RateLimitGuard implements CanActivate {
    * @readonly
    */
   private readonly anonymousCounter: CountAnonymousRequest;
+
+  /**
+   * Property apiCallMeter
+   *
+   * @description
+   * Meters the admitted requests of personal API tokens.
+   *
+   * @type {MeterApiCall}
+   * @readonly
+   */
+  private readonly apiCallMeter: MeterApiCall;
   // #endregion
 
   // #region Constructor
@@ -67,14 +83,17 @@ export class RateLimitGuard implements CanActivate {
    *
    * @param {CountRequest} counter - Counts the requests of a credential.
    * @param {CountAnonymousRequest} anonymousCounter - Counts the requests without a credential.
+   * @param {MeterApiCall} apiCallMeter - Meters the admitted requests of personal API tokens.
    * @constructor
    */
   public constructor(
     @Inject(CountRequest) counter: CountRequest,
     @Inject(CountAnonymousRequest) anonymousCounter: CountAnonymousRequest,
+    @Inject(MeterApiCall) apiCallMeter: MeterApiCall,
   ) {
     this.counter = counter;
     this.anonymousCounter = anonymousCounter;
+    this.apiCallMeter = apiCallMeter;
   }
   // #endregion
 
@@ -83,7 +102,8 @@ export class RateLimitGuard implements CanActivate {
    * Method canActivate
    *
    * @description
-   * Counts the request against its credential, or against its client address without one.
+   * Counts the request against its credential, or against its client address without one, and
+   * meters an admitted request of a personal API token.
    *
    * @param {ExecutionContext} context - Execution context of the request.
    * @returns {Promise<boolean>} `true` when the request may continue.
@@ -107,6 +127,12 @@ export class RateLimitGuard implements CanActivate {
       throw credential === undefined
         ? anonymousRateLimitExceededProblem()
         : rateLimitExceededProblem();
+    }
+    if (credential?.kind === 'api-token' && credential.organizationId !== undefined) {
+      this.apiCallMeter.execute({
+        organizationId: credential.organizationId,
+        apiTokenId: credential.id,
+      });
     }
     return true;
   }

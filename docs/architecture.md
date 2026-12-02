@@ -34,10 +34,12 @@ Readiness answers 503 from the first moment of a stop, and the gateway keeps ser
 agent stops the old container as soon as the new one is healthy, and Traefik may need up to its
 2 second provider throttle to route to the new one.
 
-The gateway has no broker connection yet. As cadenway-ops `docs/service-environment.md` lists,
-it gets `NATS_URL`, `NATS_USER: api-gateway` and `NATS_PASSWORD` once it publishes its usage
-event `api-usage.recorded.v1` (phase P5 of the integration plan), through
-`@cadenway/nest-messaging` without an outbox.
+The gateway connects to NATS only while `API_USAGE_METERING_ENABLED` is `true`: it then publishes
+the usage event `api-usage.recorded.v1` through `@cadenway/nest-messaging` without an outbox,
+with `NATS_URL`, `NATS_USER: api-gateway` and `NATS_PASSWORD`, as cadenway-ops
+`docs/service-environment.md` lists. Metering off (the default), it opens no broker connection
+and starts without NATS. On a stop, once the listener is closed, the meter flushes its windows for
+at most 3 seconds before the connection drains (`src/modules/api-usage/MODULE.md`).
 
 ## Authentication
 
@@ -48,6 +50,7 @@ event `api-usage.recorded.v1` (phase P5 of the integration plan), through
 | `src/clients/clients.module.ts`      | One technical client per called service, bound to a separate `InternalHttpClient`                                                                                                                                                                                                                         |
 | `src/modules/auth/`                  | `CredentialGuard` (the session cookie or the personal API token, introspected on every request; the security requirement and organization scope of each operation; the organization context), `CsrfGuard`, the cross-site checks and the introspection ports                                              |
 | `src/modules/rate-limit/`            | `RateLimitGuard`: 600 requests per minute per session or personal API token, 60 per minute per client address without a credential; the 10 failed bearer authentications per minute per client address the credential guard reads; counted on Redis with rate-limiter-flexible, addresses as keyed hashes |
+| `src/modules/api-usage/`             | The meter of the personal API token calls the rate limit admitted: in-memory windows per organization and token, published as `api-usage.recorded.v1` when `API_USAGE_METERING_ENABLED` is on                                                                                                             |
 | `src/problems/`                      | The French titles of the public problems, the translation of internal errors, `Retry-After`, the check of internal answers against their contract                                                                                                                                                         |
 | `src/modules/auth-routes/`           | The routes under `/v1/auth` (sign-up, sign-in and its two-step challenge, sign-out, password reset, re-authentication) and their `IdentityAuth` port                                                                                                                                                      |
 | `src/modules/me/`                    | The routes under `/v1/me` (the account, its profile, password, address and deletion) and their `IdentityUsers` port                                                                                                                                                                                       |

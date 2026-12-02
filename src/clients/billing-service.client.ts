@@ -89,7 +89,7 @@ type Routes = ReturnType<typeof getBillingServiceInternalRoutes>;
 
 /**
  * Awaits a call to an internal route a billing-service release may not serve yet. None of the
- * routes added by `@cadenway/contracts` 0.52 declares a `404`, so any `404` (the kit answers
+ * routes added by `@cadenway/contracts` 0.52 and 0.53 declares a `404`, so any `404` (the kit answers
  * `404 http.not-found` for a route it does not know) means the route is not served: it becomes
  * `503 upstream.unavailable` with `Retry-After`, and nothing ran on Billing.
  */
@@ -173,6 +173,10 @@ export class BillingServiceClient {
         policy('getBillingSubscriptionInternal', 200, SMALL_BODY_BYTES),
       ],
       [
+        `GET ${r.getGetBillingUsageInternalUrl()}`,
+        policy('getBillingUsageInternal', 200, SMALL_BODY_BYTES),
+      ],
+      [
         `GET ${r.getGetBillingSubscriptionDetailsInternalUrl()}`,
         policy('getBillingSubscriptionDetailsInternal', 200, DETAILS_BODY_BYTES, true),
       ],
@@ -237,6 +241,23 @@ export class BillingServiceClient {
       response,
       200,
       schemas.GetBillingSubscriptionInternalResponse,
+    );
+  }
+
+  /**
+   * Reads the monthly API call and automation run counters of the current organization. A
+   * Billing release that does not serve the route yet (any `404`, which the operation does not
+   * declare) becomes `503 upstream.unavailable` with `Retry-After`.
+   */
+  public async getUsage(): Promise<z.output<typeof schemas.GetBillingUsageInternalResponse>> {
+    const operation = 'getBillingUsageInternal';
+    const response = await servedBy(operation, this.routes.getBillingUsageInternal());
+    return expectBody(
+      BILLING_SERVICE,
+      operation,
+      response,
+      200,
+      schemas.GetBillingUsageInternalResponse,
     );
   }
 

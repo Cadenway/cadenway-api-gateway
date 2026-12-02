@@ -31,6 +31,9 @@ a write included, and honors `If-Organization-Match`:
   require `Idempotency-Key`. `POST /v1/billing/portal` takes none: each call creates a new
   Stripe Billing Portal session.
 - `GET /v1/billing/invoices` relays the opaque cursor.
+- `GET /v1/billing/usage` (`getBillingUsage`) relays the monthly API call and automation run
+  counters of `getBillingUsageInternal`. Billing declares no client error the route relays: a
+  Billing failure answers `503` (a declared code without details, otherwise `upstream.failed`).
 
 Unsafe methods pass the session CSRF check (allowed `Origin`, JSON body) of the credential guard;
 the bodiless `DELETE`s need no media type.
@@ -51,7 +54,8 @@ The public route relays only the client errors its operation declares, with thei
 and `422 idempotency.key-reused`. Dependency failures keep a declared `503` code without upstream
 details; anything else is `503 upstream.failed`.
 
-A Billing release that does not serve one of the routes added by `@cadenway/contracts` 0.52 yet
+A Billing release that does not serve one of the routes added by `@cadenway/contracts` 0.52 or
+0.53 (`getBillingUsageInternal`) yet
 answers `404`: the route answers `503 upstream.unavailable` (`details.service: billing-service`)
 with `Retry-After: 10`, and nothing ran.
 

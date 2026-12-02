@@ -302,6 +302,47 @@ describe('BillingServiceClient', () => {
       });
     });
 
+    it('reads the monthly usage counters once retried and turns an unserved route into a retryable 503', async () => {
+      const usage = {
+        period: { start: '2026-12-01T00:00:00Z', end: '2027-01-01T00:00:00Z' },
+        apiCalls: {
+          used: 48210,
+          allowance: { kind: 'limited', limit: 500000 },
+          measuredSince: '2026-12-01T00:00:00Z',
+        },
+        automationRuns: {
+          used: 1250,
+          allowance: { kind: 'limited', limit: 10000 },
+          measuredSince: '2026-12-01T00:00:00Z',
+        },
+      };
+      answer = Response.json(usage, { headers });
+      await expect(runWithOrganizationContext(context, () => client.getUsage())).resolves.toEqual(
+        usage,
+      );
+      expect(calls[0]?.url).toBe('http://billing-service.test/internal/v1/billing/usage');
+
+      calls = [];
+      answer = unavailable();
+      await expect(
+        runWithOrganizationContext(context, () => client.getUsage()),
+      ).rejects.toMatchObject({ problem: { status: 503, code: 'billing.unavailable' } });
+      expect(calls).toHaveLength(2);
+
+      answer = Response.json(
+        { type: 'about:blank', title: 'Not Found', status: 404, code: 'http.not-found' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+      const failure = await runWithOrganizationContext(context, () => client.getUsage()).catch(
+        (error: unknown) => error,
+      );
+      expect(failure).toBeInstanceOf(RetryableProblemException);
+      expect(failure).toMatchObject({
+        retryAfterSeconds: 10,
+        problem: { status: 503, code: 'upstream.unavailable' },
+      });
+    });
+
     it('turns a route the serving release lacks into a retryable 503', async () => {
       answer = Response.json(
         { type: 'about:blank', title: 'Not Found', status: 404, code: 'http.not-found' },

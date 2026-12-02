@@ -298,6 +298,7 @@ export class CredentialGuard implements CanActivate {
       kind: 'api-token',
       id: token.apiTokenId,
       userId: token.userId,
+      organizationId: token.organizationId,
     });
   }
 

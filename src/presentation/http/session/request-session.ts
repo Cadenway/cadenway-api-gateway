@@ -40,6 +40,19 @@ export interface RequestCredential {
    * @readonly
    */
   readonly userId: string;
+
+  /**
+   * Property organizationId
+   *
+   * @description
+   * Organization a personal API token acts in, the one it was created in, from the
+   * introspection: the organization whose monthly API allowance the request uses. Absent for a
+   * session, whose selected organization travels in the organization context of the request.
+   *
+   * @type {string | undefined}
+   * @readonly
+   */
+  readonly organizationId?: string;
   // #endregion
 }
 
@@ -108,7 +121,14 @@ export function attachVerifiedCredential(request: object, credential: RequestCre
   }
   VERIFIED_CREDENTIALS.set(
     request,
-    Object.freeze({ kind: credential.kind, id: credential.id, userId: credential.userId }),
+    Object.freeze({
+      kind: credential.kind,
+      id: credential.id,
+      userId: credential.userId,
+      ...(credential.organizationId === undefined
+        ? {}
+        : { organizationId: credential.organizationId }),
+    }),
   );
 }
 

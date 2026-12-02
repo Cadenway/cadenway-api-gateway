@@ -34,6 +34,7 @@ else; the connection belongs to the technical `RedisModule`.
 | public/requests/webhook-rate-limit-guard | billing, webhooks                                                                                                                                                                                                                                                                                                                                                                                                        |
 | public/addresses/count-webhook-request   | webhooks                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | public/addresses/count-intake-request    | tasks                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| public/requests/meter-api-call           | auth, auth-routes, me, sessions, two-step-verification, organizations, members, invitations, invitation-links, ownership-transfers, audit-log, api-tokens, spaces, lists, tasks, access, archives, trash, comments, watchers, dependencies, task-templates, saved-views, favorites, notification-preferences, inbox, reminders, realtime-tickets, profile-media, documents, search, billing, automations                 |
 | public/requests/count-request            | auth-routes, me, sessions, two-step-verification, organizations, members, invitations, invitation-links, ownership-transfers, audit-log, api-tokens, spaces, lists, tasks, access, archives, trash, comments, watchers, dependencies, task-templates, saved-views, favorites, realtime-tickets                                                                                                                           |
 | public/addresses/count-anonymous-request | auth-routes, me, sessions, two-step-verification, organizations, members, invitations, invitation-links, ownership-transfers, audit-log, api-tokens, spaces, lists, tasks, access, archives, trash, comments, watchers, dependencies, task-templates, saved-views, favorites, realtime-tickets                                                                                                                           |
 | public/addresses/admit-introspection     | auth                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -47,6 +48,12 @@ the operations behind the `BearerFailureLimit` port of `auth`, which verifies be
 
 ## Decisions
 
+- **Metering.** Once `RateLimitGuard` admits a request of a personal API token, it meters it for
+  the monthly API allowance of the token's organization through the `ApiCallMeter` port, bound
+  to `RecordApiCall` of `api-usage` (`MeterApiCall` is exported for the same reason as
+  `CountRequest`). Sessions, requests without a credential and refused requests are never
+  metered; metering never fails a request and does nothing while `API_USAGE_METERING_ENABLED` is
+  off.
 - **Order.** The credential guard runs first: a request it refuses (`401`, `403`) is not counted
   by `RateLimitGuard`. A request with a verified session or token is counted on that credential
   only, whatever its address.

@@ -46,11 +46,18 @@ Every error leaves as `application/problem+json` (RFC 9457): `type`, `title`, `s
 - The error filter comes from `@cadenway/nest-common`; an internal problem document is translated to
   the public contract, never forwarded.
 
+## API usage metering
+
+- `RateLimitGuard` meters each personal API token request it admits (`src/modules/api-usage/`);
+  sessions and requests refused by authentication or by the rate limit are not metered.
+- Windows per organization and token, one minute at most and never across a UTC month, are
+  published as `api-usage.recorded.v1` through `EventPublisher.publishEnvelope` of the main entry
+  point of `@cadenway/nest-messaging`, without an outbox: this gateway has no database. The record
+  `id` is the `Nats-Msg-Id` and is reused on every retry; at most 60 windows stay pending.
+- `API_USAGE_METERING_ENABLED` (default `false`) is the only reason the gateway connects to NATS.
+
 ## Decided, not built yet
 
-- API usage for the billing meter is published periodically as `api-usage.recorded`, through the
-  main entry point of `@cadenway/nest-messaging` and without an outbox: this gateway has no
-  database. The event starts in cadenway-api-contracts.
 - `POST /v1/realtime/tickets` issues the single-use ticket of the realtime handshake;
   cadenway-identity-service stores it hashed and the realtime gateway redeems it there. The route
   starts in cadenway-api-contracts.

@@ -12,7 +12,7 @@ import cookieParser from 'cookie-parser';
 import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 
-import { AppModule } from './app.module.js';
+import { appModule } from './app.module.js';
 import type { AppConfig } from './config/app-config.js';
 import { forwardClientAddress } from './presentation/http/middleware/client-address.middleware.js';
 import { noStore } from './presentation/http/middleware/no-store.middleware.js';
@@ -129,7 +129,7 @@ const SEARCH_PATH = /^\/v1\/search\/?$/iu;
 // Every billing route but the Stripe webhook: errors stay private even where a success is cacheable
 // (the plan catalog sets its own `private, max-age=300`).
 const BILLING_PRIVATE_PATH =
-  /^\/v1\/billing\/(?:subscription(?:\/(?:details|seats|scheduled-seat-change|scheduled-plan-change))?|checkout|invoices|portal|plans|sales-requests)\/?$/iu;
+  /^\/v1\/billing\/(?:subscription(?:\/(?:details|seats|scheduled-seat-change|scheduled-plan-change))?|usage|checkout|invoices|portal|plans|sales-requests)\/?$/iu;
 const FEDERATED_AUTH_PATH =
   /^\/v1\/auth\/sign-in\/federated\/(?:start|finish|saml\/callback|providers\/[^/]+\/callback)\/?$/iu;
 const SAML_CALLBACK_PATH = /^\/v1\/auth\/sign-in\/federated\/saml\/callback\/?$/iu;
@@ -205,14 +205,15 @@ function noStorePrivateResource(
  * @param {Readonly<AppConfig>} config - Validated configuration of the gateway.
  * @param {CreateApplicationOptions['logDestination']} logDestination - Stream of the log lines;
  * the standard output when omitted. For tests.
- * @param {Type | DynamicModule} applicationModule - Root module; `AppModule` when omitted. For the
- * route tests, which serve the same routes with the internal services faked.
+ * @param {Type | DynamicModule} applicationModule - Root module; `appModule(config)` when omitted
+ * (`AppModule`, with the NATS connection when usage metering is on). For the route tests, which
+ * serve the same routes with the internal services faked.
  * @returns {Promise<NestExpressApplication>} The application, not yet listening.
  */
 export async function createGatewayApplication(
   config: Readonly<AppConfig>,
   logDestination?: CreateApplicationOptions['logDestination'],
-  applicationModule: Type | DynamicModule = AppModule,
+  applicationModule: Type | DynamicModule = appModule(config),
 ): Promise<NestExpressApplication> {
   const cors = {
     origin: [...config.ALLOWED_ORIGINS],
