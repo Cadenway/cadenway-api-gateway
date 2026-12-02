@@ -363,6 +363,7 @@ export class OrganizationsController {
     security: [{ sessionCookie: [] }],
     organization: true,
     organizationPrecondition: true,
+    memberActivity: false,
   })
   public async getCurrentOrganization(): Promise<Organization> {
     return toOrganization(await this.relay(READ_PROBLEMS, () => this.reading.execute()));

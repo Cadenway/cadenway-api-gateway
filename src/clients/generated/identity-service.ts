@@ -534,6 +534,17 @@ export interface IntrospectionRequest {
      * @maxLength 256
      */
   token: string;
+  /**
+     * `true` when the request the gateway authenticates is a member activity request: a
+     * request of the web application to a public route that acts on the current
+     * organization (one the gateway declares with an organization), other than those
+     * listed as never counting in "Member activity". The gateway sets it from the route it
+     * matched, before the route runs, and leaves it out (`false`) for every other
+     * request. identity-service records the activity of the membership only when it is
+     * `true`; it changes nothing else in the answer. An identity-service that does not know
+     * it yet ignores it.
+     */
+  recordActivity?: boolean;
 }
 
 /**
@@ -2752,6 +2763,15 @@ const getIntrospectTokenUrl = () => {
  * verification gives `withheldOrganization` and no organization (see "Withheld
  * organization"); the inactivity of the policy of that organization still applies to the
  * session. Calling it twice has the same effect as once, so the call can be retried.
+ *
+ * With `recordActivity: true`, which the gateway sets on member activity requests only, an
+ * active answer that gives the session an organization context also records the activity
+ * of its membership in that organization, for the last activity of the member list: at
+ * most once per membership and five-minute UTC window, in the same transaction as the
+ * session's own activity, with `user.activity-recorded.v1` (`asyncapi/identity-service.yaml`)
+ * in the outbox (see "Member activity"). A window already recorded writes nothing for the
+ * membership. Without the marker, nothing is recorded for the membership.
+ * `POST /internal/v1/api-tokens/introspect` records no member activity.
  * Internal token: actor `system`, no organization.
  * @summary Introspect a session token
  */
@@ -4412,9 +4432,7 @@ const getCreateApiTokenInternalUrl = () => {
  * of the session already withholds such an organization, so the `404` means the membership
  * was removed, or the deletion of the organization scheduled, between the introspection and
  * the creation: the gateway answers it as `403 organization.not-selected`. It answers
- * `503 organization.unavailable` as `503 upstream.unavailable` for identity-service. The
- * gateway currently answers this `404` as `503 upstream.failed`; it adopts the translation
- * after this release.
+ * `503 organization.unavailable` as `503 upstream.unavailable` for identity-service.
  *
  * Requires a recent authentication of `sessionId`, the session of the public request: a
  * session without one in the last 10 minutes, or a request without `sessionId`, answers
@@ -4546,7 +4564,8 @@ const getIntrospectApiTokenUrl = () => {
  * for the role of its user, who has none, the token stays active but acts on nothing:
  * `withheldOrganization` names the organization and `scopes` is empty (see "Withheld
  * organization"). An active answer records the last use of the token, at most once a
- * minute. The call can be retried. Separate from `POST /internal/v1/tokens/introspect`, whose
+ * minute, but no activity of the member (`user.activity-recorded.v1` counts sessions only).
+ * The call can be retried. Separate from `POST /internal/v1/tokens/introspect`, whose
  * active answer always names a session and an expiry: a personal token has neither a session
  * nor, with `never`, an expiry. Internal token: actor `system`, no organization.
  * @summary Introspect a personal API token

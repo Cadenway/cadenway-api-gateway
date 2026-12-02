@@ -90,6 +90,7 @@ export class OnboardingController {
     security: [{ sessionCookie: [] }, { apiToken: ['tasks:read'] }],
     organization: true,
     organizationPrecondition: true,
+    memberActivity: false,
   })
   public async get(
     @Req() request: Request,
@@ -110,6 +111,7 @@ export class OnboardingController {
     security: [{ sessionCookie: [] }, { apiToken: ['tasks:write'] }],
     organization: true,
     organizationPrecondition: true,
+    memberActivity: false,
   })
   public async update(
     @Req() request: Request,
@@ -140,6 +142,7 @@ export class OnboardingController {
     security: [{ sessionCookie: [] }, { apiToken: ['tasks:write'] }],
     organization: true,
     organizationPrecondition: true,
+    memberActivity: false,
   })
   public async updateChecklist(
     @Req() request: Request,
@@ -172,6 +175,7 @@ export class OnboardingController {
     security: [{ sessionCookie: [] }, { apiToken: ['tasks:write'] }],
     organization: true,
     organizationPrecondition: true,
+    memberActivity: false,
   })
   public async finish(
     @Req() request: Request,

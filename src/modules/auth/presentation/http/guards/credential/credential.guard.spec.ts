@@ -5,9 +5,11 @@ import {
   ATELIER_NORD_ID,
   CAMILLE,
   CAMILLE_ORGANIZATION_SESSION,
+  CAMILLE_ORGANIZATION_TOKEN,
   CAMILLE_SESSION,
   createFakeIdentity,
   MEMBERS_API_TOKEN,
+  MEMBERS_TOKEN,
   type FakeIdentity,
   type IntrospectedApiToken,
   type IntrospectedSession,
@@ -390,6 +392,113 @@ describe('CredentialGuard and the organization withheld for want of two-step ver
       });
 
       expect(application.organization.listMembers).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('the member activity marker of the session introspection', () => {
+    /**
+     * Sends a request with an unknown session cookie, which every route refuses with
+     * `401 auth.session-expired` after the introspection, so that the marker is read whatever the
+     * route then needs.
+     *
+     * @param method - Method of the route.
+     * @param path - Path of the route, as the spec writes it.
+     * @returns The response.
+     */
+    function withUnknownSession(method: RouteCase['method'], path: string): Promise<unknown> {
+      return runRouteCase(application, identity, {
+        name: `${method} ${path}`,
+        method,
+        path,
+        url: path,
+        credential: { cookie: 'unknown-session' },
+        ...(method === 'get' ? {} : { body: {} }),
+        status: 401,
+        code: 'auth.session-expired',
+      });
+    }
+
+    it.each([
+      ['get', '/v1/members'],
+      ['get', '/v1/spaces'],
+      ['get', '/v1/organization/audit-log'],
+      ['patch', '/v1/organization'],
+    ] as const)('marks %s %s, an organization route that counts', async (method, path) => {
+      await withUnknownSession(method, path);
+
+      expect(identity.introspect).toHaveBeenCalledExactlyOnceWith('unknown-session', true);
+    });
+
+    it.each([
+      ['get', '/v1/organization'],
+      ['post', '/v1/realtime/tickets'],
+      ['get', '/v1/api-tokens'],
+      ['post', '/v1/api-tokens'],
+      ['get', '/v1/me/onboarding'],
+      ['get', '/v1/me/home'],
+    ] as const)(
+      'leaves the marker out on %s %s, an organization route the contract excludes',
+      async (method, path) => {
+        await withUnknownSession(method, path);
+
+        expect(identity.introspect).toHaveBeenCalledExactlyOnceWith('unknown-session', false);
+      },
+    );
+
+    it.each([
+      ['get', '/v1/me'],
+      ['get', '/v1/sessions'],
+      ['get', '/v1/organizations'],
+      ['put', '/v1/session/organization'],
+    ] as const)(
+      'leaves the marker out on %s %s, a route without an organization',
+      async (method, path) => {
+        await withUnknownSession(method, path);
+
+        expect(identity.introspect).toHaveBeenCalledExactlyOnceWith('unknown-session', false);
+      },
+    );
+
+    it('marks the introspection of a session served on GET /v1/members', async () => {
+      application.organization.listMembers.mockResolvedValue({
+        items: [CAMILLE_MEMBER],
+        nextCursor: null,
+        total: 1,
+        counts: { owner: 1, admin: 0, member: 0, guest: 0 },
+      });
+      identity.lookupStatusMessages.mockResolvedValue([]);
+
+      await runRouteCase(application, identity, {
+        name: 'session served',
+        method: 'get',
+        path: '/v1/members',
+        url: '/v1/members',
+        status: 200,
+      });
+
+      expect(identity.introspect).toHaveBeenCalledExactlyOnceWith(CAMILLE_ORGANIZATION_TOKEN, true);
+    });
+
+    it('never marks anything for a personal API token, which introspects no session', async () => {
+      application.organization.listMembers.mockResolvedValue({
+        items: [CAMILLE_MEMBER],
+        nextCursor: null,
+        total: 1,
+        counts: { owner: 1, admin: 0, member: 0, guest: 0 },
+      });
+      identity.lookupStatusMessages.mockResolvedValue([]);
+
+      await runRouteCase(application, identity, {
+        name: 'token served',
+        method: 'get',
+        path: '/v1/members',
+        url: '/v1/members',
+        credential: 'members-token',
+        status: 200,
+      });
+
+      expect(identity.introspect).not.toHaveBeenCalled();
+      expect(identity.introspectApiToken).toHaveBeenCalledExactlyOnceWith(MEMBERS_TOKEN);
     });
   });
 

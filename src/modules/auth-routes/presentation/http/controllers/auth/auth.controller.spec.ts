@@ -920,7 +920,7 @@ describe('routes of /v1/auth', () => {
       expect(response.status).toBe(204);
       expect(response.text).toBe('');
       expect(response.headers['set-cookie']).toEqual(cleared);
-      expect(identity.introspect).toHaveBeenCalledWith(CAMILLE_TOKEN);
+      expect(identity.introspect).toHaveBeenCalledWith(CAMILLE_TOKEN, false);
       expect(identity.revokeSession).toHaveBeenCalledWith(CAMILLE_SESSION.sessionId);
     });
 

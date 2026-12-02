@@ -38,6 +38,10 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
 - `twoStepVerificationEnabled` (column "Deux étapes") is passed on as organization-service sends
   it: present for the owner and the admins, absent for anyone else. The gateway decides nothing
   about who sees it.
+- `lastActiveAt` (column "Activité") is passed on the same way, `null` included: present for the
+  owner and the admins, absent for anyone else, as organization-service sends it. The gateway
+  only marks the requests that count (see "Member activity" in the auth module) and never
+  computes the value.
 - `statusMessage` and `statusMessageVersion` ("Message de statut") come from identity-service,
   read after organization-service answered, with the `userId` of the members of that answer only
   (`MemberStatusMessagesService`): identity-service does not check the memberships, so no account

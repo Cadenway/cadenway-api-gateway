@@ -42,6 +42,7 @@ import {
 import {
   acceptsSession,
   apiTokenScopesOf,
+  countsAsMemberActivity,
   credentialIsOptional,
   needsCredential,
   OPERATION_SECURITY,
@@ -86,7 +87,11 @@ import {
  *    the current organization of the session for want of two-step verification
  *    (`withheldOrganization`; `organization.not-selected` for a code the public contracts do not
  *    declare), checked first, and `403 organization.not-selected` when the session has none; the operations that need no organization (the account, the choice of an
- *    organization) run without one, so that the person can set two-step verification up.
+ *    organization) run without one, so that the person can set two-step verification up. The
+ *    introspection of a member activity request (`countsAsMemberActivity` of the matched
+ *    operation: one on the current organization that does not opt out) carries
+ *    `recordActivity: true`, so that identity-service records the last activity of the member;
+ *    any other introspection, and every personal API token, carries no marker.
  * 4. A verified credential gives the request its organization context with
  *    `setRequestOrganizationContext` of `@cadenway/nest-common`, from the introspection only: the
  *    user, and the organization, role and scopes identity-service returned, never an organization
@@ -336,7 +341,9 @@ export class CredentialGuard implements CanActivate {
     }
     const session: VerifiedSession | null =
       cookie.kind === 'token'
-        ? await this.introspectAdmitted(context, () => this.sessions.execute(cookie.token))
+        ? await this.introspectAdmitted(context, () =>
+            this.sessions.execute(cookie.token, countsAsMemberActivity(operation)),
+          )
         : null;
     if (session === null) {
       if (optional) {

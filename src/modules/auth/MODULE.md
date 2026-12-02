@@ -58,6 +58,15 @@ injector. Route handlers declare the security of their public operation with
   delegate to Identity. The SAML form needs a `SameSite=None` flow cookie. Both callbacks redirect to
   the configured Webapp continuation with a short-lived `SameSite=Lax` receipt. Only successful
   redemption sets the usual session cookie. A two-step challenge follows the existing sign-in flow.
+- Member activity ("Member activity" of `openapi/internal/identity-service.yaml`): the session
+  introspection carries `recordActivity: true` when the matched operation acts on the current
+  organization (`organization: true`) and does not opt out with `memberActivity: false`, and
+  leaves the marker out otherwise. The opt-outs are the organization routes the contract
+  excludes: `POST /v1/realtime/tickets`, `GET /v1/organization`, `/v1/api-tokens…` and the
+  routes below `/v1/me` (onboarding, favorites, my tasks and home). `operation-security.validation.spec.ts` derives them
+  from the specs, so a new route counts unless the contract excludes it. A personal API token is
+  never marked. identity-service decides whether a window is recorded (only when the active
+  answer gives the session that organization); the gateway decides nothing more.
 - The organization and role of a request come from the introspection only, into the internal
   token; the gateway never decides a role rule.
 - Operations that opt in with `organizationPrecondition` compare an optional

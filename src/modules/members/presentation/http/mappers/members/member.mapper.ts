@@ -14,7 +14,8 @@ import type { StatusMessage } from '../../../../application/models/status-messag
  * Maps a member to `Member` of `openapi/public/members.yaml`, member by member, so that a member
  * organization-service adds later never reaches the applications before the public contract
  * declares it. `twoStepVerificationEnabled` is passed on as organization-service sends it: present
- * for the owner and the admins, absent for anyone else. `statusMessage` and `statusMessageVersion`
+ * for the owner and the admins, absent for anyone else; `lastActiveAt` likewise, `null` included.
+ * `statusMessage` and `statusMessageVersion`
  * are passed on together, rebuilt member by member, when the read found the account at
  * identity-service; both are absent otherwise, and from a role change.
  *
@@ -33,6 +34,7 @@ export function toMember(member: Member): PublicMember {
     ...(member.twoStepVerificationEnabled === undefined
       ? {}
       : { twoStepVerificationEnabled: member.twoStepVerificationEnabled }),
+    ...(member.lastActiveAt === undefined ? {} : { lastActiveAt: member.lastActiveAt }),
     ...toStatusMessageMembers(member),
   };
 }
