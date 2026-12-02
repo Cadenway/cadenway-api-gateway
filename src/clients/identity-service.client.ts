@@ -27,6 +27,9 @@ import type {
   FederatedSamlCallback,
   FederatedSignInFinish,
   FederatedSignInStart,
+  EnabledSignInProviders,
+  LinkedSignInProvider,
+  LinkedSignInProviders,
   ListApiTokensInternalParams,
   ListUserSessionsInternalParams,
   OpenSessionPage,
@@ -56,6 +59,9 @@ import type {
   SignInChallenge,
   SignInMethods,
   SignInMethodsRequest,
+  SignInProviderLinkFinishInternal,
+  SignInProviderLinkStartInternal,
+  SignInProviderUnlinkInternal,
   SignUpRequest,
   SignUpVerification,
   StartAvatarUpload,
@@ -80,6 +86,7 @@ import {
   CreateApiTokenInternalResponse,
   DiscoverSignInMethodsInternalResponse,
   FinishFederatedSignInInternalResponse,
+  FinishSignInProviderLinkInternalResponse,
   GetAuthenticationPolicyInternalResponse,
   GetAvatarReferenceInternalResponse,
   GetAvatarUploadStateInternalResponse,
@@ -93,6 +100,8 @@ import {
   IntrospectTokenResponse,
   IssueRealtimeTicketInternalResponse,
   ListApiTokensInternalResponse,
+  ListEnabledSignInProvidersInternalResponse,
+  ListLinkedSignInProvidersInternalResponse,
   ListUserSessionsInternalResponse,
   LookupStatusMessagesInternalResponse,
   GetRecentAuthenticationInternalResponse,
@@ -112,16 +121,18 @@ import {
   StartAuthenticatorAppSetupInternalResponse,
   StartFederatedSignInInternalResponse,
   StartSecurityKeyRegistrationInternalResponse,
+  StartSignInProviderLinkInternalResponse,
   SwitchSessionOrganizationResponse,
   UpdateAuthenticationPolicyInternalResponse,
   UpdateUserResponse,
   VerifySignUpInternalResponse,
 } from '@cadenway/contracts/validators/internal/identity-service';
-import type {
-  InternalActorType,
-  InternalHttpClient,
-  InternalRequestInit,
-  InternalTokenClaims,
+import {
+  ProblemException,
+  type InternalActorType,
+  type InternalHttpClient,
+  type InternalRequestInit,
+  type InternalTokenClaims,
 } from '@cadenway/nest-common';
 import { trace } from '@opentelemetry/api';
 import type { z } from 'zod';
@@ -131,6 +142,7 @@ import {
   expectBody as expectBodyOf,
   expectStatus as expectStatusOf,
   outsideContract,
+  routeNotServed,
   type GeneratedResponse,
 } from '../problems/upstream-answer.js';
 import { accountClaims } from '../infrastructure/http/account-claims.js';
@@ -376,6 +388,46 @@ function signInOf(
     };
   }
   return { outcome: 'signed-in', session: expectBody(operation, response, 200, signedIn) };
+}
+
+/** Seconds a caller waits before retrying a sign-in provider route identity-service does not serve yet. */
+const SIGN_IN_PROVIDERS_UNSERVED_RETRY_AFTER_SECONDS = 30;
+
+/** The `404` codes the sign-in provider routes of identity-service declare; any other one means not served. */
+const SIGN_IN_PROVIDER_NOT_FOUND_CODES: readonly string[] = [
+  'user.not-found',
+  'session.not-found',
+  'sign-in-provider.not-found',
+];
+
+/**
+ * Awaits a call to a sign-in provider route of identity-service. The gateway ships before
+ * identity-service serves these routes ("Rollout" of the contract): until then identity-service
+ * answers a `404` with none of the codes the routes declare (`http.not-found`), nothing ran, and
+ * the call becomes `503 upstream.unavailable` with a retry delay. A declared `404` and every other
+ * outcome are those of `answered`.
+ */
+async function signInProvidersServed<TResponse>(
+  operation: string,
+  pending: Promise<TResponse>,
+): Promise<TResponse> {
+  try {
+    return await answered(operation, pending);
+  } catch (error) {
+    if (
+      error instanceof ProblemException &&
+      error.problem.status === 404 &&
+      !SIGN_IN_PROVIDER_NOT_FOUND_CODES.includes(error.problem.code)
+    ) {
+      throw routeNotServed(
+        IDENTITY_SERVICE,
+        operation,
+        SIGN_IN_PROVIDERS_UNSERVED_RETRY_AFTER_SECONDS,
+        error,
+      );
+    }
+    throw error;
+  }
 }
 
 /**
@@ -1688,6 +1740,107 @@ export class IdentityServiceClient {
       await answered(
         'removeSecurityKeyInternal',
         this.routes.removeSecurityKeyInternal(userId, securityKeyId, change),
+      ),
+      204,
+    );
+  }
+
+  /**
+   * `GET /internal/v1/auth/sign-in-providers` as the actor `anonymous`: the social providers this
+   * deployment configures. Retried once (`GET`); `503 upstream.unavailable` while not served.
+   */
+  public async listEnabledSignInProviders(): Promise<EnabledSignInProviders> {
+    const operation = 'listEnabledSignInProvidersInternal';
+    return expectBody(
+      operation,
+      await signInProvidersServed(
+        operation,
+        this.routes.listEnabledSignInProvidersInternal(callerClaims('anonymous')),
+      ),
+      200,
+      ListEnabledSignInProvidersInternalResponse,
+    );
+  }
+
+  /**
+   * `GET /internal/v1/users/{userId}/sign-in-providers` as the verified user, without an
+   * organization: the linked providers and whether the account has a password. Retried once.
+   */
+  public async listLinkedSignInProviders(userId: string): Promise<LinkedSignInProviders> {
+    const operation = 'listLinkedSignInProvidersInternal';
+    return expectBody(
+      operation,
+      await signInProvidersServed(
+        operation,
+        this.routes.listLinkedSignInProvidersInternal(userId, accountClaims(operation)),
+      ),
+      200,
+      ListLinkedSignInProvidersInternalResponse,
+    );
+  }
+
+  /**
+   * `POST /internal/v1/users/{userId}/sign-in-providers/linking` as the verified user, without an
+   * organization: a federated flow of intent `link` bound to the session. Not retried: a new flow
+   * replaces the previous one.
+   */
+  public async startSignInProviderLink(
+    userId: string,
+    start: SignInProviderLinkStartInternal,
+  ): Promise<FederatedFlowStarted> {
+    const operation = 'startSignInProviderLinkInternal';
+    return expectBody(
+      operation,
+      await signInProvidersServed(
+        operation,
+        this.routes.startSignInProviderLinkInternal(userId, start, accountClaims(operation)),
+      ),
+      200,
+      StartSignInProviderLinkInternalResponse,
+    );
+  }
+
+  /**
+   * `POST /internal/v1/users/{userId}/sign-in-providers/linking/finish` as the verified user,
+   * without an organization. The receipt travels in the body only. Not retried: the receipt is
+   * consumed once.
+   */
+  public async finishSignInProviderLink(
+    userId: string,
+    finish: SignInProviderLinkFinishInternal,
+  ): Promise<LinkedSignInProvider> {
+    const operation = 'finishSignInProviderLinkInternal';
+    return expectBody(
+      operation,
+      await signInProvidersServed(
+        operation,
+        this.routes.finishSignInProviderLinkInternal(userId, finish, accountClaims(operation)),
+      ),
+      201,
+      FinishSignInProviderLinkInternalResponse,
+    );
+  }
+
+  /**
+   * `POST /internal/v1/users/{userId}/sign-in-providers/{provider}/unlink` as the verified user,
+   * without an organization. Not retried.
+   */
+  public async unlinkSignInProvider(
+    userId: string,
+    provider: LinkedSignInProvider['provider'],
+    unlink: SignInProviderUnlinkInternal,
+  ): Promise<void> {
+    const operation = 'unlinkSignInProviderInternal';
+    expectStatus(
+      operation,
+      await signInProvidersServed(
+        operation,
+        this.routes.unlinkSignInProviderInternal(
+          userId,
+          provider,
+          unlink,
+          accountClaims(operation),
+        ),
       ),
       204,
     );

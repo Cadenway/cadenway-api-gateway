@@ -135,6 +135,8 @@ const BILLING_PRIVATE_PATH =
   /^\/v1\/billing\/(?:subscription(?:\/(?:details|seats|scheduled-seat-change|scheduled-plan-change))?|usage|checkout|invoices|portal|plans|sales-requests)\/?$/iu;
 const FEDERATED_AUTH_PATH =
   /^\/v1\/auth\/sign-in\/federated\/(?:start|finish|saml\/callback|providers\/[^/]+\/callback)\/?$/iu;
+// The start and finish of the link of a sign-in provider: private, errors and parser errors included.
+const SIGN_IN_PROVIDER_LINK_PATH = /^\/v1\/me\/sign-in-providers\/linking(?:\/finish)?\/?$/iu;
 const SAML_CALLBACK_PATH = /^\/v1\/auth\/sign-in\/federated\/saml\/callback\/?$/iu;
 const FEDERATED_CALLBACK_PATH = /\/callback\/?$/iu;
 const AUTOMATIONS_PATH = /^\/v1\/(?:automations(?:\/[^/]+)?|automation-runs)\/?$/iu;
@@ -341,6 +343,7 @@ export async function createGatewayApplication(
       BILLING_PRIVATE_PATH,
       AUTOMATIONS_PATH,
       IMPORTS_PATH,
+      SIGN_IN_PROVIDER_LINK_PATH,
     ],
     (_request: Request, response: Response, next: NextFunction): void => {
       response.setHeader('Cache-Control', 'private, no-store');
@@ -361,6 +364,7 @@ export async function createGatewayApplication(
       BILLING_PRIVATE_PATH,
       AUTOMATIONS_PATH,
       IMPORTS_PATH,
+      SIGN_IN_PROVIDER_LINK_PATH,
     ],
     (error: unknown, _request: Request, response: Response, next: NextFunction): void => {
       response.setHeader('Cache-Control', 'private, no-store');

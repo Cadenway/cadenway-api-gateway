@@ -93,6 +93,21 @@ export interface AppConfig
   readonly FEDERATED_CONTINUATION_URL?: string | undefined;
 
   /**
+   * Property FEDERATED_LINK_CONTINUATION_URL
+   *
+   * @description
+   * Fixed browser destination after the callback of a flow started to link a sign-in provider to
+   * an account (a receipt of intent `link`): `<webapp origin>/account/security/sign-in-providers/continue`.
+   * Set together with `FEDERATED_CONTINUATION_URL`, on the same origin, or neither: the provider
+   * callback is shared, so a gateway that continues sign-ins must also continue links. Unset, the
+   * link start answers `503 upstream.unavailable` before any flow is created.
+   *
+   * @type {string | undefined}
+   * @readonly
+   */
+  readonly FEDERATED_LINK_CONTINUATION_URL?: string | undefined;
+
+  /**
    * Property IDENTITY_SERVICE_URL
    *
    * @description
@@ -264,6 +279,36 @@ const allowedOriginsSchema: z.ZodType<readonly string[]> = z
   );
 
 /**
+ * The fixed Webapp path of each federated continuation variable: the sign-in continuation and
+ * the continuation of a flow that links a sign-in provider.
+ */
+const CONTINUATION_PATHS: readonly (readonly [
+  'FEDERATED_CONTINUATION_URL' | 'FEDERATED_LINK_CONTINUATION_URL',
+  string,
+])[] = [
+  ['FEDERATED_CONTINUATION_URL', '/auth/federated/continue'],
+  ['FEDERATED_LINK_CONTINUATION_URL', '/account/security/sign-in-providers/continue'],
+];
+
+/**
+ * Tells whether a continuation URL is exactly `<origin><path>` on an allowed origin, over HTTPS
+ * or on an HTTP loopback host, with no query, fragment or other spelling.
+ */
+function isContinuationUrl(value: string, path: string, origins: readonly string[]): boolean {
+  const url = URL.parse(value);
+  if (url === null) return false;
+  const loopback =
+    ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ||
+    url.hostname.endsWith('.localhost');
+  return (
+    origins.includes(url.origin) &&
+    (url.protocol === 'https:' || loopback) &&
+    url.href === `${url.origin}${path}` &&
+    value === url.href
+  );
+}
+
+/**
  * Constant appConfigSchema
  *
  * @description
@@ -307,6 +352,10 @@ export const appConfigSchema: z.ZodType<AppConfig> = z
       (value: unknown) => (value === '' ? undefined : value),
       z.url({ protocol: /^https?$/u }).optional(),
     ),
+    FEDERATED_LINK_CONTINUATION_URL: z.preprocess(
+      (value: unknown) => (value === '' ? undefined : value),
+      z.url({ protocol: /^https?$/u }).optional(),
+    ),
     IDENTITY_SERVICE_URL: serviceUrlSchema,
     ORGANIZATION_SERVICE_URL: serviceUrlSchema,
     BILLING_SERVICE_URL: serviceUrlSchema,
@@ -340,23 +389,33 @@ export const appConfigSchema: z.ZodType<AppConfig> = z
     }
   })
   .superRefine((config, context) => {
-    if (config.FEDERATED_CONTINUATION_URL === undefined) return;
-    const url = URL.parse(config.FEDERATED_CONTINUATION_URL);
-    const loopback =
-      url !== null &&
-      (['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ||
-        url.hostname.endsWith('.localhost'));
+    for (const [variable, path] of CONTINUATION_PATHS) {
+      const value = config[variable];
+      if (value !== undefined && !isContinuationUrl(value, path, config.ALLOWED_ORIGINS)) {
+        context.addIssue({
+          code: 'custom',
+          path: [variable],
+          message: 'Expected the fixed federation continuation path on an allowed Webapp origin.',
+        });
+      }
+    }
+  })
+  .superRefine((config, context) => {
+    // Sign-in and link flows share the provider callback: a gateway that continues one must
+    // continue the other, on the same Webapp origin.
+    const signIn = config.FEDERATED_CONTINUATION_URL;
+    const link = config.FEDERATED_LINK_CONTINUATION_URL;
+    if (signIn === undefined && link === undefined) return;
     if (
-      url === null ||
-      !config.ALLOWED_ORIGINS.includes(url.origin) ||
-      (url.protocol !== 'https:' && !loopback) ||
-      url.href !== `${url.origin}/auth/federated/continue` ||
-      config.FEDERATED_CONTINUATION_URL !== url.href
+      signIn === undefined ||
+      link === undefined ||
+      URL.parse(signIn)?.origin !== URL.parse(link)?.origin
     ) {
       context.addIssue({
         code: 'custom',
-        path: ['FEDERATED_CONTINUATION_URL'],
-        message: 'Expected the fixed federation continuation path on an allowed Webapp origin.',
+        path: ['FEDERATED_LINK_CONTINUATION_URL'],
+        message:
+          'Set FEDERATED_LINK_CONTINUATION_URL together with FEDERATED_CONTINUATION_URL, on the same origin.',
       });
     }
   });

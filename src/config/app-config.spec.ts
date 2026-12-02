@@ -87,16 +87,27 @@ describe('appConfigSchema', () => {
     expect(config.FEDERATED_CONTINUATION_URL).toBeUndefined();
   });
 
-  it('allows the fixed continuation on the local Webapp origin', () => {
+  it('allows the fixed sign-in and link continuations on the local Webapp origin', () => {
     const url = 'http://app.cadenway.localhost/auth/federated/continue';
+    const link = 'http://app.cadenway.localhost/account/security/sign-in-providers/continue';
     const config = loadConfig(
       appConfigSchema,
       validEnvironment({
         ALLOWED_ORIGINS: 'http://app.cadenway.localhost',
         FEDERATED_CONTINUATION_URL: url,
+        FEDERATED_LINK_CONTINUATION_URL: link,
       }),
     );
     expect(config.FEDERATED_CONTINUATION_URL).toBe(url);
+    expect(config.FEDERATED_LINK_CONTINUATION_URL).toBe(link);
+  });
+
+  it('leaves the link continuation disabled with federated sign-in when Compose passes empty values', () => {
+    const config = loadConfig(
+      appConfigSchema,
+      validEnvironment({ FEDERATED_CONTINUATION_URL: '', FEDERATED_LINK_CONTINUATION_URL: '' }),
+    );
+    expect(config.FEDERATED_LINK_CONTINUATION_URL).toBeUndefined();
   });
 
   it.each([
@@ -104,8 +115,46 @@ describe('appConfigSchema', () => {
     'https://app.cadenway.test/auth/federated/continue?next=/',
     'https://app.cadenway.test/other',
   ])('refuses an unmatched or noncanonical federation continuation', (url) => {
-    expect(configIssues(validEnvironment({ FEDERATED_CONTINUATION_URL: url }))).toEqual([
-      expect.stringMatching(/^FEDERATED_CONTINUATION_URL: /u),
+    expect(
+      configIssues(
+        validEnvironment({
+          FEDERATED_CONTINUATION_URL: url,
+          FEDERATED_LINK_CONTINUATION_URL:
+            'https://app.cadenway.test/account/security/sign-in-providers/continue',
+        }),
+      ),
+    ).toContainEqual(expect.stringMatching(/^FEDERATED_CONTINUATION_URL: /u));
+  });
+
+  it.each([
+    'https://app.cadenway.test/auth/federated/continue',
+    'https://app.cadenway.test/account/security/sign-in-providers/continue/',
+    'https://app.cadenway.test/en/account/security/sign-in-providers/continue',
+  ])('refuses a link continuation off its fixed path: %s', (link) => {
+    expect(
+      configIssues(
+        validEnvironment({
+          FEDERATED_CONTINUATION_URL: 'https://app.cadenway.test/auth/federated/continue',
+          FEDERATED_LINK_CONTINUATION_URL: link,
+        }),
+      ),
+    ).toEqual([expect.stringMatching(/^FEDERATED_LINK_CONTINUATION_URL: /u)]);
+  });
+
+  it.each<Record<string, string>>([
+    { FEDERATED_CONTINUATION_URL: 'https://app.cadenway.test/auth/federated/continue' },
+    {
+      FEDERATED_LINK_CONTINUATION_URL:
+        'https://app.cadenway.test/account/security/sign-in-providers/continue',
+    },
+    {
+      FEDERATED_CONTINUATION_URL: 'https://app.cadenway.test/auth/federated/continue',
+      FEDERATED_LINK_CONTINUATION_URL:
+        'https://cadenway.test/account/security/sign-in-providers/continue',
+    },
+  ])('requires both continuations on the same origin once one is set', (variables) => {
+    expect(configIssues(validEnvironment(variables))).toEqual([
+      expect.stringMatching(/^FEDERATED_LINK_CONTINUATION_URL: /u),
     ]);
   });
 

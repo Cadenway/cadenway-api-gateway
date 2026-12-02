@@ -1860,4 +1860,185 @@ describe('IdentityServiceClient', () => {
       ).rejects.toMatchObject({ problem: { status: 404, code: 'http.not-found' } });
     });
   });
+
+  describe('sign-in providers', () => {
+    const BASE = 'http://identity-service.test:3010/internal/v1';
+    const SESSION_ID = CAMILLE_SESSION.sessionId;
+    const BROWSER = { ipAddress: '192.0.2.14', userAgent: 'Example Browser' };
+    const RECEIPT = 'ExampleOnlyFederatedReceiptToken000000000000';
+    const LINK = {
+      provider: 'github',
+      accountLabel: '@cmartin',
+      enabled: true,
+      linkedAt: '2026-11-09T13:24:00Z',
+      lastUsedAt: null,
+    };
+    const inOrganization: OrganizationContext = {
+      organizationId: ATELIER_NORD_ID,
+      actor: { type: 'user', id: CAMILLE.id },
+      role: 'owner',
+      scopes: ['members:read'],
+    };
+    const notFound = (code: string): Response =>
+      json(
+        404,
+        { type: 'about:blank', title: 'Not Found', status: 404, code },
+        'application/problem+json',
+      );
+
+    it('lists the enabled providers as the actor anonymous', async () => {
+      answer.mockReturnValueOnce(json(200, { providers: [{ provider: 'github' }] }));
+
+      await expect(client.listEnabledSignInProviders()).resolves.toEqual({
+        providers: [{ provider: 'github' }],
+      });
+      expect(calls[0]).toMatchObject({
+        method: 'GET',
+        url: `${BASE}/auth/sign-in-providers`,
+        principal: { actor: { type: 'anonymous', id: null }, organizationId: null },
+      });
+    });
+
+    it('calls the account routes as the user, without the organization of the session', async () => {
+      answer
+        .mockReturnValueOnce(json(200, { items: [LINK], hasPassword: true }))
+        .mockReturnValueOnce(
+          json(200, {
+            authorizationUrl: 'https://github.com/login/oauth/authorize',
+            browserBinding: 'ExampleOnlyFederatedBrowserBinding0000000000',
+            expiresAt: '2026-11-09T13:34:00Z',
+          }),
+        )
+        .mockReturnValueOnce(json(201, LINK))
+        .mockReturnValueOnce(new Response(null, { status: 204 }));
+
+      await runWithOrganizationContext(inOrganization, async () => {
+        await expect(client.listLinkedSignInProviders(CAMILLE.id)).resolves.toEqual({
+          items: [LINK],
+          hasPassword: true,
+        });
+        await expect(
+          client.startSignInProviderLink(CAMILLE.id, { sessionId: SESSION_ID, provider: 'github' }),
+        ).resolves.toMatchObject({ authorizationUrl: 'https://github.com/login/oauth/authorize' });
+        await expect(
+          client.finishSignInProviderLink(CAMILLE.id, {
+            sessionId: SESSION_ID,
+            receipt: RECEIPT,
+            client: BROWSER,
+          }),
+        ).resolves.toEqual(LINK);
+        await client.unlinkSignInProvider(CAMILLE.id, 'github', {
+          sessionId: SESSION_ID,
+          client: BROWSER,
+        });
+      });
+
+      const principal = {
+        actor: { type: 'user', id: CAMILLE.id },
+        organizationId: null,
+        role: null,
+        scopes: ['members:read'],
+      };
+      expect(calls).toMatchObject([
+        { method: 'GET', url: `${BASE}/users/${CAMILLE.id}/sign-in-providers`, principal },
+        {
+          method: 'POST',
+          url: `${BASE}/users/${CAMILLE.id}/sign-in-providers/linking`,
+          body: { sessionId: SESSION_ID, provider: 'github' },
+          principal,
+        },
+        {
+          method: 'POST',
+          url: `${BASE}/users/${CAMILLE.id}/sign-in-providers/linking/finish`,
+          body: { sessionId: SESSION_ID, receipt: RECEIPT, client: BROWSER },
+          principal,
+        },
+        {
+          method: 'POST',
+          url: `${BASE}/users/${CAMILLE.id}/sign-in-providers/github/unlink`,
+          body: { sessionId: SESSION_ID, client: BROWSER },
+          principal,
+        },
+      ]);
+    });
+
+    it.each([
+      ['listEnabledSignInProviders', () => client.listEnabledSignInProviders()],
+      [
+        'startSignInProviderLink',
+        () =>
+          runWithOrganizationContext(inOrganization, () =>
+            client.startSignInProviderLink(CAMILLE.id, {
+              sessionId: SESSION_ID,
+              provider: 'github',
+            }),
+          ),
+      ],
+      [
+        'finishSignInProviderLink',
+        () =>
+          runWithOrganizationContext(inOrganization, () =>
+            client.finishSignInProviderLink(CAMILLE.id, {
+              sessionId: SESSION_ID,
+              receipt: RECEIPT,
+              client: BROWSER,
+            }),
+          ),
+      ],
+    ] as const)(
+      '%s answers 503 upstream.unavailable with a retry delay while identity-service does not serve it',
+      async (_name, call) => {
+        answer.mockReturnValue(notFound('http.not-found'));
+
+        const rejection: unknown = await call().then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+
+        expect(rejection).toBeInstanceOf(ProblemException);
+        expect(rejection).toMatchObject({
+          problem: {
+            status: 503,
+            code: 'upstream.unavailable',
+            details: { service: IDENTITY_SERVICE },
+          },
+          retryAfterSeconds: 30,
+        });
+        expect(calls).toHaveLength(1);
+      },
+    );
+
+    it.each(['user.not-found', 'session.not-found', 'sign-in-provider.not-found'])(
+      'keeps the declared 404 %s for the route to translate',
+      async (code) => {
+        answer.mockReturnValue(notFound(code));
+
+        await expect(
+          runWithOrganizationContext(inOrganization, () =>
+            client.unlinkSignInProvider(CAMILLE.id, 'gitlab', {
+              sessionId: SESSION_ID,
+              client: BROWSER,
+            }),
+          ),
+        ).rejects.toMatchObject({ problem: { status: 404, code } });
+      },
+    );
+
+    it.each([
+      [{ receipt: RECEIPT, expiresAt: '2026-11-09T13:26:00Z' }, undefined],
+      [{ receipt: RECEIPT, intent: 'link', expiresAt: '2026-11-09T13:26:00Z' }, 'link'],
+    ] as const)('passes the intent of an OAuth receipt on as it is', async (receipt, intent) => {
+      answer.mockReturnValueOnce(json(200, receipt));
+
+      const issued = await client.completeOAuthSignIn({
+        provider: 'github',
+        state: 'ExampleOnlyFederatedState000000000000000000',
+        browserBinding: 'ExampleOnlyFederatedBrowserBinding0000000000',
+        response: { outcome: 'authorized', code: 'example-code' },
+      });
+
+      expect(issued.intent).toBe(intent);
+      expect('intent' in issued).toBe(intent !== undefined);
+    });
+  });
 });

@@ -6,5 +6,11 @@ export interface FederatedReceipt {
 
   /** Expiration as an ISO 8601 instant. */
   readonly expiresAt: string;
+
+  /**
+   * Intent of the flow, fixed at its start: `link` for a flow started to link a provider to an
+   * account. identity-service omits it for a sign-in flow, and an absent member means `sign-in`.
+   */
+  readonly intent?: 'sign-in' | 'link' | undefined;
   // #endregion
 }

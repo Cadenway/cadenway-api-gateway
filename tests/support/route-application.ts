@@ -107,6 +107,7 @@ export function createFakeCounter(): FakeCounter {
  * @param counter - The fake of the counters of the credentials; one that allows everything when
  * omitted.
  * @param task - The fake of task-service; one answering the contract examples when omitted.
+ * @param environment - Variables of the configuration to replace, such as the federated continuations.
  * @returns The application and its log lines.
  */
 export async function createRouteApplication(
@@ -114,6 +115,7 @@ export async function createRouteApplication(
   organization: FakeOrganization = createFakeOrganization(),
   counter: FakeCounter = createFakeCounter(),
   task: FakeTask = createFakeTask(),
+  environment: Readonly<Record<string, string>> = {},
 ): Promise<RouteApplication> {
   const logLines: string[] = [];
   const sink: Writable = new Writable({
@@ -129,7 +131,11 @@ export async function createRouteApplication(
   const anonymousCounter: FakeCounter = createFakeCounter();
   const bearerFailureCounter: FakeCounter = createFakeCounter();
   const introspectionCounter = createFakeCounter();
-  const app: NestExpressApplication = await createGatewayApplication(testConfig(), sink, root);
+  const app: NestExpressApplication = await createGatewayApplication(
+    testConfig(environment),
+    sink,
+    root,
+  );
   Object.assign(app.get(IdentityServiceClient), fake);
   Object.assign(app.get(OrganizationServiceClient), organization);
   Object.assign(app.get(TaskServiceClient), task);
