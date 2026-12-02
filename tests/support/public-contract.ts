@@ -46,6 +46,7 @@ export const PUBLIC_SPEC_NAMES: readonly string[] = [
   'access.yaml',
   'archives.yaml',
   'trash.yaml',
+  'imports.yaml',
 ];
 
 /**

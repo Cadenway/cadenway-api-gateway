@@ -261,6 +261,248 @@ describe('Task notification visibility', () => {
   });
 });
 
+describe('Task import routes', () => {
+  const IMPORT = responseExample('post', '/v1/imports', 201) as Record<string, unknown>;
+  const IMPORT_ID = String(IMPORT.id);
+  const UPLOAD_ID = '019a7010-4b5c-7d6e-8f7a-9b0c1d2e3f50';
+  const DECLARATION = {
+    source: 'trello',
+    fileName: 'produit.json',
+    contentType: 'application/json',
+    sizeBytes: 2457600,
+  };
+  const RESERVATION = { uploadId: UPLOAD_ID, ...DECLARATION, expiresAt: '2026-11-08T10:15:00Z' };
+  const problem = (status: number, code: string): Response =>
+    Response.json(
+      { type: 'about:blank', title: 'Problem', status, code },
+      { status, headers: { 'Content-Type': 'application/problem+json' } },
+    );
+  let signer: InternalTokenSigner;
+  let sent: { method: string; url: string; headers: Headers; body: unknown }[];
+
+  beforeAll(async () => {
+    const keys = generateSigningKeys();
+    signer = await InternalTokenSigner.create({
+      issuer: GATEWAY_ISSUER,
+      privateJwk: JSON.parse(keys.privateJwk) as Ed25519PrivateJwk,
+    });
+  });
+
+  beforeEach(() => {
+    sent = [];
+  });
+
+  /** A client whose task-service answers the calls in order, recording each request. */
+  function answering(...answers: (() => Response)[]): TaskServiceClient {
+    return new TaskServiceClient(
+      new InternalHttpClient({
+        service: TASK_SERVICE,
+        baseUrl: BASE_URL,
+        signer,
+        fetch: async (input, init) => {
+          const request = new Request(input, init);
+          const text = await request.text();
+          sent.push({
+            method: request.method,
+            url: request.url.replace(BASE_URL, ''),
+            headers: request.headers,
+            body: text === '' ? undefined : (JSON.parse(text) as unknown),
+          });
+          const next = answers.shift();
+          if (next === undefined) throw new Error('No more answers.');
+          return next();
+        },
+      }),
+    );
+  }
+
+  /** The import answered with its strong ETag. */
+  const importAnswer =
+    (status: number, body: unknown = IMPORT, etag = '"1"'): (() => Response) =>
+    () =>
+      Response.json(body, {
+        status,
+        headers: { ETag: etag, Location: `/internal/v1/imports/${IMPORT_ID}` },
+      });
+
+  const asCamille = <TResult>(call: () => Promise<TResult>): Promise<TResult> =>
+    runWithOrganizationContext(CAMILLE_IN_ATELIER_NORD, call);
+
+  it('reserves an upload with the Idempotency-Key and retries a keyed reservation once', async () => {
+    const client = answering(
+      () => problem(503, 'service.unavailable'),
+      () =>
+        Response.json(RESERVATION, {
+          status: 201,
+          headers: { Location: `/internal/v1/import-uploads/${UPLOAD_ID}` },
+        }),
+    );
+    await expect(
+      asCamille(() => client.reserveImportUpload(DECLARATION, 'key-1')),
+    ).resolves.toEqual(RESERVATION);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatchObject({
+      method: 'POST',
+      url: '/internal/v1/import-uploads',
+      body: DECLARATION,
+    });
+    expect(sent[1]?.headers.get('Idempotency-Key')).toBe('key-1');
+  });
+
+  it('sends an unkeyed reservation once', async () => {
+    const client = answering(() => problem(503, 'service.unavailable'));
+    await expect(
+      asCamille(() => client.reserveImportUpload(DECLARATION, undefined)),
+    ).rejects.toMatchObject({ problem: { status: 503 } });
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each([
+    ['another size', { ...RESERVATION, sizeBytes: 1 }, `/internal/v1/import-uploads/${UPLOAD_ID}`],
+    ['another Location', RESERVATION, '/internal/v1/import-uploads/other'],
+  ])('refuses a reservation with %s as upstream.failed', async (_label, body, location) => {
+    const client = answering(() =>
+      Response.json(body, { status: 201, headers: { Location: location } }),
+    );
+    await expect(
+      asCamille(() => client.reserveImportUpload(DECLARATION, undefined)),
+    ).rejects.toMatchObject({ problem: { status: 503, code: 'upstream.failed' } });
+  });
+
+  it('creates an import and checks its Location, ETag and space', async () => {
+    const creation = {
+      uploadId: UPLOAD_ID,
+      spaceId: String(IMPORT.spaceId),
+      timeZone: 'Europe/Paris',
+    };
+    await expect(
+      asCamille(() => answering(importAnswer(201)).createImport(creation, 'key-2')),
+    ).resolves.toMatchObject({ id: IMPORT_ID, version: 1 });
+    expect(sent[0]?.headers.get('Idempotency-Key')).toBe('key-2');
+    await expect(
+      asCamille(() => answering(importAnswer(201, IMPORT, '"2"')).createImport(creation, 'key-2')),
+    ).rejects.toMatchObject({ problem: { code: 'upstream.failed' } });
+    await expect(
+      asCamille(() =>
+        answering(importAnswer(201)).createImport(
+          { ...creation, spaceId: '019a7000-1a2b-7c3d-8e4f-5a6b7c8d9e01' },
+          undefined,
+        ),
+      ),
+    ).rejects.toMatchObject({ problem: { code: 'upstream.failed' } });
+  });
+
+  it('answers an import route task-service does not serve as 503 upstream.unavailable', async () => {
+    await expect(
+      asCamille(() => answering(() => problem(404, 'http.not-found')).getImport(IMPORT_ID)),
+    ).rejects.toMatchObject({
+      problem: { status: 503, code: 'upstream.unavailable', details: { service: 'task-service' } },
+    });
+    await expect(
+      asCamille(() => answering(() => problem(404, 'import.not-found')).getImport(IMPORT_ID)),
+    ).rejects.toMatchObject({ problem: { status: 404, code: 'import.not-found' } });
+  });
+
+  it('refuses another import than the one requested', async () => {
+    await expect(
+      asCamille(() =>
+        answering(importAnswer(200)).getImport('019a7010-5c6d-7e8f-9a0b-1c2d3e4f5a61'),
+      ),
+    ).rejects.toMatchObject({ problem: { code: 'upstream.failed' } });
+  });
+
+  it('lists imports with the query relayed', async () => {
+    const page = { items: [IMPORT], nextCursor: null };
+    await expect(
+      asCamille(() =>
+        answering(() => Response.json(page)).listImports({ cursor: 'next', limit: 20 }),
+      ),
+    ).resolves.toEqual(page);
+    expect(sent[0]?.url).toBe('/internal/v1/imports?cursor=next&limit=20');
+  });
+
+  it.each([
+    [
+      'remapImportColumns',
+      (client: TaskServiceClient) =>
+        client.remapImportColumns(
+          IMPORT_ID,
+          { columnMapping: [{ index: 0, field: 'name' }] },
+          '"3"',
+        ),
+      202,
+      'columns',
+    ],
+    [
+      'startImport',
+      (client: TaskServiceClient) => client.startImport(IMPORT_ID, { statusMapping: [] }, '"3"'),
+      202,
+      'start',
+    ],
+    [
+      'cancelImport',
+      (client: TaskServiceClient) => client.cancelImport(IMPORT_ID, '"3"'),
+      200,
+      'cancel',
+    ],
+  ] as const)('%s relays If-Match and is never retried', async (_name, send, status, segment) => {
+    await expect(asCamille(() => send(answering(importAnswer(status))))).resolves.toMatchObject({
+      id: IMPORT_ID,
+    });
+    expect(sent[0]).toMatchObject({
+      method: 'POST',
+      url: `/internal/v1/imports/${IMPORT_ID}/${segment}`,
+    });
+    expect(sent[0]?.headers.get('If-Match')).toBe('"3"');
+    sent = [];
+    await expect(
+      asCamille(() => send(answering(() => problem(503, 'service.unavailable')))),
+    ).rejects.toMatchObject({ problem: { status: 503 } });
+    expect(sent).toHaveLength(1);
+  });
+
+  it('streams the report after checking its headers', async () => {
+    const csv = '﻿sourceRef;line;outcome;code;taskKey\n"Abc12345";;created;;PRO-4\n';
+    const client = answering(
+      () =>
+        new Response(csv, {
+          headers: {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="import-${IMPORT_ID}.csv"`,
+          },
+        }),
+    );
+    const report = await asCamille(() => client.openImportReport(IMPORT_ID.toUpperCase()));
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of report.content) chunks.push(chunk);
+    expect(Buffer.concat(chunks).toString('utf8')).toBe(csv);
+    expect(report.contentDisposition).toBe(`attachment; filename="import-${IMPORT_ID}.csv"`);
+    expect(sent[0]?.url).toBe(`/internal/v1/imports/${IMPORT_ID.toUpperCase()}/report`);
+  });
+
+  it.each([
+    ['another file name', 'text/csv', 'attachment; filename="other.csv"'],
+    ['a JSON body', 'application/json', `attachment; filename="import-${IMPORT_ID}.csv"`],
+  ])('refuses a report with %s as upstream.failed', async (_label, type, disposition) => {
+    const client = answering(
+      () =>
+        new Response('x', {
+          headers: { 'Content-Type': type, 'Content-Disposition': disposition },
+        }),
+    );
+    await expect(asCamille(() => client.openImportReport(IMPORT_ID))).rejects.toMatchObject({
+      problem: { code: 'upstream.failed' },
+    });
+  });
+
+  it('relays the refusal of a report before any byte', async () => {
+    const client = answering(() => problem(409, 'import.report-unavailable'));
+    await expect(asCamille(() => client.openImportReport(IMPORT_ID))).rejects.toMatchObject({
+      problem: { status: 409, code: 'import.report-unavailable' },
+    });
+  });
+});
+
 it('closes the internal comments request when the aggregate cancels it', async () => {
   const keys = generateSigningKeys();
   const signer = await InternalTokenSigner.create({

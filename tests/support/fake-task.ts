@@ -87,12 +87,14 @@ import {
   UpdateListInternalResponse,
   UpdateSpaceInternalResponse,
   UpdateTaskInternalResponse,
+  CreateImportInternalResponse,
+  ReserveImportUploadInternalResponse,
 } from '@cadenway/contracts/validators/internal/task-service';
 import { ProblemException, type ProblemStatus } from '@cadenway/nest-common';
 import { vi, type Mock } from 'vitest';
 import type { z } from 'zod';
 
-import type { TaskServiceClient } from '../../src/clients/task-service.client.js';
+import type { ImportReportFile, TaskServiceClient } from '../../src/clients/task-service.client.js';
 import { responseExample, type SpecMethod } from './public-contract.js';
 
 /**
@@ -639,5 +641,69 @@ export function createFakeTask(): FakeTask {
     ),
     emptyTrash: vi.fn(task(EmptyTrashInternalResponse, 'post', '/v1/trash/empty', 202)),
     getOrganizationCounts: vi.fn(() => Promise.resolve({ spaces: 6, tasks: 1284 })),
+    reserveImportUpload: vi.fn(() => Promise.resolve(importUploadReservation())),
+    createImport: vi.fn(() => Promise.resolve(importExample())),
+    listImports: vi.fn(() => Promise.resolve({ items: [importExample()], nextCursor: null })),
+    getImport: vi.fn(() => Promise.resolve(importExample())),
+    remapImportColumns: vi.fn(() => Promise.resolve(importExample())),
+    startImport: vi.fn(() => Promise.resolve(importExample())),
+    cancelImport: vi.fn(() => Promise.resolve(importExample())),
+    openImportReport: vi.fn(() => Promise.resolve(importReportFile())),
+  };
+}
+
+/** Id of the import of the contract example. */
+export const IMPORT_ID = '019a7010-5c6d-7e8f-9a0b-1c2d3e4f5a60';
+
+/** Id of the upload reservation of the contract example. */
+export const IMPORT_UPLOAD_ID = '019a7010-4b5c-7d6e-8f7a-9b0c1d2e3f50';
+
+/** The report of the `trello` example of `GET /v1/imports/{importId}/report`. */
+export const IMPORT_REPORT_CSV =
+  '﻿sourceRef;line;outcome;code;taskKey\n"Abc12345";;created;;PRO-4\n"KdP0qL2x";;adjusted;member-unmatched;PRO-5\n"Zx81mN0a";;skipped;archived;\n';
+
+/**
+ * The import of the contract example of `POST /v1/imports`, in `analyzing`, as task-service
+ * answers it.
+ *
+ * @returns The import.
+ */
+export function importExample(): z.output<typeof CreateImportInternalResponse> {
+  return internalExample(CreateImportInternalResponse, 'post', '/v1/imports', 201);
+}
+
+/**
+ * The reservation task-service answers for the declaration of the contract example of
+ * `POST /v1/import-uploads`.
+ *
+ * @returns The reservation.
+ */
+export function importUploadReservation(): z.output<typeof ReserveImportUploadInternalResponse> {
+  return ReserveImportUploadInternalResponse.parse({
+    uploadId: IMPORT_UPLOAD_ID,
+    source: 'trello',
+    fileName: 'produit.json',
+    contentType: 'application/json',
+    sizeBytes: 2457600,
+    expiresAt: '2026-11-08T10:15:00Z',
+  });
+}
+
+/**
+ * The report of the example import as task-service streams it, in two chunks.
+ *
+ * @param csv - The CSV text; the `trello` example by default.
+ * @returns The report.
+ */
+export function importReportFile(csv: string = IMPORT_REPORT_CSV): ImportReportFile {
+  const bytes = new TextEncoder().encode(csv);
+  const middle = Math.floor(bytes.length / 2);
+  return {
+    contentDisposition: `attachment; filename="import-${IMPORT_ID}.csv"`,
+    content: (async function* chunks(): AsyncGenerator<Uint8Array> {
+      yield bytes.subarray(0, middle);
+      await Promise.resolve();
+      yield bytes.subarray(middle);
+    })(),
   };
 }

@@ -29,6 +29,10 @@ const OPERATION_TITLED_EXAMPLES: ReadonlyMap<string, string> = new Map<string, s
     'billing.yaml#/components/responses/SubscriptionPreconditionFailed/content/application~1problem+json/examples/versionMismatch/value',
     'updateBillingSeats',
   ],
+  [
+    'imports.yaml#/components/responses/SpaceWriteForbidden/content/application~1problem+json/example',
+    'createImport',
+  ],
 ]);
 
 /**

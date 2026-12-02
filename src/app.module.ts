@@ -37,6 +37,7 @@ import { SiteModule } from './modules/site/site.module.js';
 import { SpacesModule } from './modules/spaces/spaces.module.js';
 import { TasksModule } from './modules/tasks/tasks.module.js';
 import { TrashModule } from './modules/trash/trash.module.js';
+import { ImportsModule } from './modules/imports/imports.module.js';
 import { TwoStepVerificationModule } from './modules/two-step-verification/two-step-verification.module.js';
 import { WebhooksModule } from './modules/webhooks/webhooks.module.js';
 
@@ -87,6 +88,7 @@ export const ROUTE_MODULES: readonly Type[] = [
   AccessModule,
   ArchivesModule,
   TrashModule,
+  ImportsModule,
 ];
 
 /**
@@ -127,7 +129,7 @@ export const SHUTDOWN_DELAY_MS: number = 3000;
  *   (`organizations.yaml`), `MembersModule` and `InvitationsModule` (`members.yaml`),
  *   `ApiTokensModule` (`api-tokens.yaml`), `SpacesModule`, `ListsModule` and `TasksModule`
  *   (`spaces.yaml`, `lists.yaml`, `tasks.yaml`), `AccessModule` (`access.yaml`), `ArchivesModule`
- *   (`archives.yaml`) and `TrashModule` (`trash.yaml`). Each applies the credential guard of `auth` and the
+ *   (`archives.yaml`), `TrashModule` (`trash.yaml`) and `ImportsModule` (`imports.yaml`). Each applies the credential guard of `auth` and the
  *   rate limit of `rate-limit`.
  * - `RedisModule` opens the Redis connection of the rate-limit counters.
  * - `HealthModule` serves `GET /health/live`, which checks nothing, and `GET /health/ready`, which

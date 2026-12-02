@@ -228,9 +228,24 @@ import {
   SubmitPublicIntakeFormInternalHeader,
   SubmitPublicIntakeFormInternalResponse,
   GetOrganizationCountsInternalResponse,
+  ReserveImportUploadInternalBody,
+  ReserveImportUploadInternalResponse,
+  CreateImportInternalBody,
+  CreateImportInternalResponse,
+  ListImportsInternalQueryParams,
+  ListImportsInternalResponse,
+  GetImportInternalResponse,
+  RemapImportColumnsInternalBody,
+  RemapImportColumnsInternalResponse,
+  StartImportInternalBody,
+  StartImportInternalResponse,
+  CancelImportInternalBody,
+  CancelImportInternalResponse,
 } from '@cadenway/contracts/validators/internal/task-service';
+import { ProblemException } from '@cadenway/nest-common';
 import type { z } from 'zod';
 
+import { readCsvBody } from '../infrastructure/http/csv-body-stream.js';
 import {
   readTaskCsvExport,
   TASK_CSV_NDJSON,
@@ -241,6 +256,7 @@ import {
   expectBody,
   expectStatus,
   outsideContract,
+  routeNotServed,
   type GeneratedResponse,
 } from '../problems/upstream-answer.js';
 import { getTaskServiceInternalRoutes } from './generated/task-service.js';
@@ -562,6 +578,88 @@ function requireIntakeNoStore(operation: string, headers: Headers): void {
   }
 }
 
+/** Seconds a caller waits before retrying an import route that task-service does not serve yet. */
+const IMPORTS_UNSERVED_RETRY_AFTER_SECONDS = 10;
+
+/** Longest time the body of an import report may take, capped by the request budget. */
+const IMPORT_REPORT_TIMEOUT_MS = 30_000;
+
+/** The `Content-Type` of an import report: UTF-8 CSV. */
+const IMPORT_REPORT_CONTENT_TYPE = /^text\/csv(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?$/iu;
+
+/** The `404` codes the import routes of task-service declare; any other one means not served. */
+const IMPORT_NOT_FOUND_CODES: readonly string[] = [
+  'organization.not-found',
+  'import.not-found',
+  'import.upload-not-found',
+  'space.not-found',
+];
+
+/** An imported file's report as task-service streams it: its attachment name and CSV bytes. */
+export interface ImportReportFile {
+  // #region Properties
+  /** `Content-Disposition` of the report, `attachment; filename="import-<importId>.csv"`. */
+  readonly contentDisposition: string;
+
+  /** The CSV bytes, byte order mark included; ending the iteration early cancels the body. */
+  readonly content: AsyncIterable<Uint8Array>;
+  // #endregion
+}
+
+/**
+ * Awaits a call to an import route of task-service. While `TASK_IMPORTS_ENABLED` is off, or
+ * before a release serves the route, task-service answers `404 http.not-found`: the route is not
+ * served, nothing ran, and the call becomes `503 upstream.unavailable` with a retry delay. A
+ * declared `404` and every other outcome are those of `answered`.
+ */
+async function importServed<TResponse>(
+  operation: string,
+  pending: Promise<TResponse>,
+): Promise<TResponse> {
+  try {
+    return await answered(TASK_SERVICE, operation, pending);
+  } catch (error) {
+    if (
+      error instanceof ProblemException &&
+      error.problem.status === 404 &&
+      !IMPORT_NOT_FOUND_CODES.includes(error.problem.code)
+    ) {
+      throw routeNotServed(TASK_SERVICE, operation, IMPORTS_UNSERVED_RETRY_AFTER_SECONDS, error);
+    }
+    throw error;
+  }
+}
+
+/** Validates an import answer and requires its strong `ETag` to carry the import version. */
+function importAnswer<TSchema extends z.ZodType<{ readonly version: number }>>(
+  operation: string,
+  answer: GeneratedAnswer,
+  status: number,
+  schema: TSchema,
+): z.output<TSchema> {
+  const imported = expectBody(TASK_SERVICE, operation, answer, status, schema);
+  if (versionOf(operation, answer) !== imported.version) {
+    throw outsideContract(
+      TASK_SERVICE,
+      operation,
+      'an ETag that disagrees with the import version',
+    );
+  }
+  return imported;
+}
+
+/** Checks that an answer is about the import the route named. */
+function sameImport<TImport extends { readonly id: string }>(
+  operation: string,
+  importId: string,
+  imported: TImport,
+): TImport {
+  if (imported.id.toLowerCase() !== importId.toLowerCase()) {
+    throw outsideContract(TASK_SERVICE, operation, 'another import than the one requested');
+  }
+  return imported;
+}
+
 /**
  * Class TaskServiceClient
  *
@@ -590,6 +688,10 @@ function requireIntakeNoStore(operation: string, headers: Headers): void {
  *   `If-Match` would answer `412 request.version-mismatch`.
  * - `If-Match` and `Idempotency-Key` are relayed unchanged; task-service checks the version and
  *   replays a creation.
+ * - The import routes retry a reservation or a creation only with an `Idempotency-Key`, send the
+ *   column remapping, the start and the cancellation once, and answer a route task-service does
+ *   not serve (`404 http.not-found` while its imports are off) `503 upstream.unavailable` with a
+ *   retry delay. The report is streamed under the request budget.
  * - The access checks of a list and a task (`GET /internal/v1/lists/{listId}/access` and
  *   `GET /internal/v1/tasks/{taskKey}/access`) have no method here: task-service accepts them from
  *   the issuer `realtime-gateway` only and answers the gateway `403 auth.issuer-not-allowed`.
@@ -3086,6 +3188,200 @@ export class TaskServiceClient {
       throw outsideContract(TASK_SERVICE, operation, 'an inconsistent provisioning response');
     }
     return { body: state, version };
+  }
+
+  /**
+   * Reserves the upload of an import file for the actor: `POST /internal/v1/import-uploads`, with
+   * the `Idempotency-Key` relayed. Retried once only with a key, which task-service replays with
+   * the original id and expiry. The reservation must repeat the declaration and name its own
+   * `Location`.
+   */
+  public async reserveImportUpload(
+    declaration: unknown,
+    key: string | undefined,
+  ): Promise<z.output<typeof ReserveImportUploadInternalResponse>> {
+    const operation = 'reserveImportUploadInternal';
+    const request = toRequest(operation, ReserveImportUploadInternalBody, declaration);
+    const answer: GeneratedAnswer = await importServed(
+      operation,
+      this.routes.reserveImportUploadInternal(request, withHeaders('Idempotency-Key', key)),
+    );
+    const reservation = expectBody(
+      TASK_SERVICE,
+      operation,
+      answer,
+      201,
+      ReserveImportUploadInternalResponse,
+    );
+    if (
+      reservation.source !== request.source ||
+      reservation.contentType !== request.contentType ||
+      reservation.sizeBytes !== request.sizeBytes ||
+      (answer.headers.get('Location') ?? '').toLowerCase() !==
+        `/internal/v1/import-uploads/${reservation.uploadId}`.toLowerCase()
+    ) {
+      throw outsideContract(TASK_SERVICE, operation, 'a reservation of another declaration');
+    }
+    return reservation;
+  }
+
+  /**
+   * Creates an import from a reserved upload: `POST /internal/v1/imports`, with the
+   * `Idempotency-Key` relayed (retried once only with one). Checks its `Location`, `ETag` and space.
+   */
+  public async createImport(
+    creation: unknown,
+    key: string | undefined,
+  ): Promise<z.output<typeof CreateImportInternalResponse>> {
+    const operation = 'createImportInternal';
+    const request = toRequest(operation, CreateImportInternalBody, creation);
+    const answer: GeneratedAnswer = await importServed(
+      operation,
+      this.routes.createImportInternal(request, withHeaders('Idempotency-Key', key)),
+    );
+    const created = importAnswer(operation, answer, 201, CreateImportInternalResponse);
+    if (
+      created.spaceId.toLowerCase() !== request.spaceId.toLowerCase() ||
+      (answer.headers.get('Location') ?? '').toLowerCase() !==
+        `/internal/v1/imports/${created.id}`.toLowerCase()
+    ) {
+      throw outsideContract(TASK_SERVICE, operation, 'an inconsistent import Location or space');
+    }
+    return created;
+  }
+
+  /** Lists one page of the actor's imports: `GET /internal/v1/imports`, retried once. */
+  public listImports(query: unknown): Promise<z.output<typeof ListImportsInternalResponse>> {
+    const operation = 'listImportsInternal';
+    return importServed(
+      operation,
+      this.routes.listImportsInternal(toRequest(operation, ListImportsInternalQueryParams, query)),
+    ).then((answer: GeneratedResponse) =>
+      expectBody(TASK_SERVICE, operation, answer, 200, ListImportsInternalResponse),
+    );
+  }
+
+  /** Reads one of the actor's imports and its `ETag`: `GET /internal/v1/imports/{importId}`. */
+  public async getImport(importId: string): Promise<z.output<typeof GetImportInternalResponse>> {
+    const operation = 'getImportInternal';
+    const answer: GeneratedAnswer = await importServed(
+      operation,
+      this.routes.getImportInternal(importId),
+    );
+    return sameImport(
+      operation,
+      importId,
+      importAnswer(operation, answer, 200, GetImportInternalResponse),
+    );
+  }
+
+  /**
+   * Sends a ready import back to its analysis with other column fields:
+   * `POST /internal/v1/imports/{importId}/columns`, once, with `If-Match` relayed.
+   */
+  public async remapImportColumns(
+    importId: string,
+    columns: unknown,
+    ifMatch: string | undefined,
+  ): Promise<z.output<typeof RemapImportColumnsInternalResponse>> {
+    const operation = 'remapImportColumnsInternal';
+    const answer: GeneratedAnswer = await importServed(
+      operation,
+      this.routes.remapImportColumnsInternal(
+        importId,
+        toRequest(operation, RemapImportColumnsInternalBody, columns),
+        sentOnce(withHeaders('If-Match', ifMatch)),
+      ),
+    );
+    return sameImport(
+      operation,
+      importId,
+      importAnswer(operation, answer, 202, RemapImportColumnsInternalResponse),
+    );
+  }
+
+  /**
+   * Starts a ready import with its mapping: `POST /internal/v1/imports/{importId}/start`, once,
+   * with `If-Match` relayed.
+   */
+  public async startImport(
+    importId: string,
+    mapping: unknown,
+    ifMatch: string | undefined,
+  ): Promise<z.output<typeof StartImportInternalResponse>> {
+    const operation = 'startImportInternal';
+    const answer: GeneratedAnswer = await importServed(
+      operation,
+      this.routes.startImportInternal(
+        importId,
+        toRequest(operation, StartImportInternalBody, mapping),
+        sentOnce(withHeaders('If-Match', ifMatch)),
+      ),
+    );
+    return sameImport(
+      operation,
+      importId,
+      importAnswer(operation, answer, 202, StartImportInternalResponse),
+    );
+  }
+
+  /**
+   * Cancels an import before it writes: `POST /internal/v1/imports/{importId}/cancel` with the
+   * empty object, once, with `If-Match` relayed.
+   */
+  public async cancelImport(
+    importId: string,
+    ifMatch: string | undefined,
+  ): Promise<z.output<typeof CancelImportInternalResponse>> {
+    const operation = 'cancelImportInternal';
+    const answer: GeneratedAnswer = await importServed(
+      operation,
+      this.routes.cancelImportInternal(
+        importId,
+        toRequest(operation, CancelImportInternalBody, EMPTY_REQUEST),
+        sentOnce(withHeaders('If-Match', ifMatch)),
+      ),
+    );
+    return sameImport(
+      operation,
+      importId,
+      importAnswer(operation, answer, 200, CancelImportInternalResponse),
+    );
+  }
+
+  /**
+   * Opens the CSV report of a completed import: `GET /internal/v1/imports/{importId}/report`.
+   * task-service refuses before the first byte, so every problem is thrown before this resolves;
+   * the body is then read as it comes, within the time left to the request. The status,
+   * `Content-Type` and the `Content-Disposition` naming this import are checked first.
+   */
+  public async openImportReport(importId: string, signal?: AbortSignal): Promise<ImportReportFile> {
+    const operation = 'getImportReportInternal';
+    const init: InternalRequestInit = {
+      method: 'GET',
+      headers: { Accept: 'text/csv' },
+      streamTimeoutMs: IMPORT_REPORT_TIMEOUT_MS,
+      ...(signal === undefined ? {} : { signal }),
+    };
+    const response: Response = await importServed(
+      operation,
+      this.http.fetch(this.routes.getGetImportReportInternalUrl(importId), init),
+    );
+    const contentDisposition = response.headers.get('Content-Disposition') ?? '';
+    if (
+      response.status !== 200 ||
+      response.body === null ||
+      contentDisposition.toLowerCase() !==
+        `attachment; filename="import-${importId.toLowerCase()}.csv"` ||
+      !IMPORT_REPORT_CONTENT_TYPE.test(response.headers.get('Content-Type')?.trim() ?? '')
+    ) {
+      void response.body?.cancel().catch(() => undefined);
+      throw outsideContract(TASK_SERVICE, operation, 'an unexpected report response');
+    }
+    return {
+      contentDisposition,
+      content: readCsvBody(response.body, TASK_SERVICE, operation),
+    };
   }
 
   /** Lists the active fields of a visible space. */

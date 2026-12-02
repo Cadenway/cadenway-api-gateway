@@ -86,6 +86,7 @@ import type { z } from 'zod';
 
 import { currentClientAddress } from '../infrastructure/http/client-address-context.js';
 import { accountClaims } from '../infrastructure/http/account-claims.js';
+import { readCsvBody } from '../infrastructure/http/csv-body-stream.js';
 
 import {
   answered as answeredBy,
@@ -257,43 +258,6 @@ async function servedBy<TResponse>(
 function expectPrivateNoStore(operation: string, headers: Headers): void {
   if (headers.get('Cache-Control')?.trim().toLowerCase() !== PRIVATE_NO_STORE) {
     throw outsideContract(ORGANIZATION_SERVICE, operation, 'missing private no-store');
-  }
-}
-
-/**
- * Function readCsvBody
- *
- * @description
- * Reads a CSV body chunk by chunk and cancels it when the reader stops early (a client that went
- * away, a failed write).
- *
- * @param {ReadableStream<Uint8Array>} body - The upstream body.
- * @returns {AsyncGenerator<Uint8Array>} The chunks.
- */
-async function* readCsvBody(body: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
-  const reader = body.getReader();
-  let done = false;
-  try {
-    for (;;) {
-      let chunk: ReadableStreamReadResult<Uint8Array>;
-      try {
-        chunk = await reader.read();
-      } catch {
-        throw outsideContract(
-          ORGANIZATION_SERVICE,
-          'exportAuditLogInternal',
-          'an interrupted export',
-        );
-      }
-      if (chunk.done) {
-        done = true;
-        return;
-      }
-      yield chunk.value;
-    }
-  } finally {
-    if (!done) void reader.cancel().catch(() => undefined);
-    reader.releaseLock();
   }
 }
 
@@ -1026,7 +990,7 @@ export class OrganizationServiceClient {
       void response.body?.cancel().catch(() => undefined);
       throw outsideContract(ORGANIZATION_SERVICE, operation, 'an unexpected export response');
     }
-    return { filename, content: readCsvBody(response.body) };
+    return { filename, content: readCsvBody(response.body, ORGANIZATION_SERVICE, operation) };
   }
 
   /**
