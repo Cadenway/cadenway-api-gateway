@@ -553,7 +553,10 @@ export type AuditCategory = string;
  *   `details.allowedEmailDomain`), `invitation-link.regenerated`, `invitation-link.disabled`,
  *   each with the link as target and never its token;
  * - `subscription.changed` (`details.plan`, no target), `quota.threshold-reached`
- *   (`details.metric`, `details.thresholdPercent`);
+ *   (`details.metric`, `details.thresholdPercent`, and `details.periodStart` for a monthly
+ *   allowance), with the metric as target: seats and storage come from
+ *   `quota.threshold-reached.v1`, the monthly API calls and automation runs from
+ *   `quota.threshold-reached.v2`;
  * - from `subscription.changed.v2` of billing-service, with the owner as actor when the
  *   change was made in the application: `subscription.seats-changed`
  *   (`details.seatQuantity`), `subscription.seat-change-scheduled`
@@ -603,8 +606,8 @@ export interface AuditTarget {
   type: string;
   /**
      * Id of the organization, the membership, the invitation or the invitation link (never
-     * its token), or the metric of a quota (`seats`, `storage`); `null` when the target has
-     * none.
+     * its token), or the metric of a quota (`seats`, `storage`, `api-calls`,
+     * `automation-runs`); `null` when the target has none.
      * @maxLength 100
      * @nullable
      */
@@ -642,7 +645,12 @@ export interface AuditDetails {
   changed?: string[];
   /** The plan after the change, `free`, `team` or `enterprise` today. */
   plan?: string;
-  /** The metric of a quota, `seats` or `storage` today. */
+  /**
+     * The metric of a quota: `seats` or `storage`, or a monthly allowance, `api-calls` (the
+     * public API calls of the month) or `automation-runs` (the automation runs of the
+     * month), as `QuotaThresholdMetric` of `asyncapi/billing-service.yaml`. Later versions
+     * may add metrics (`x-extensible-enum`).
+     */
   metric?: string;
   /**
      * The threshold crossed, `80` today.
@@ -650,6 +658,12 @@ export interface AuditDetails {
      * @maximum 100
      */
   thresholdPercent?: number;
+  /**
+     * For `api-calls` and `automation-runs`, the first instant of the UTC calendar month
+     * measured (`periodStart` of `quota.threshold-reached.v2`); absent for `seats` and
+     * `storage`.
+     */
+  periodStart?: string;
   /**
      * Seats billed after a seat change, or the quantity the owner asked for when a
      * decrease is scheduled.

@@ -222,6 +222,39 @@ describe('organization administration through the public gateway', () => {
       expect(call?.headers.get('X-Forwarded-For')).toBe(CLIENT_ADDRESS);
     });
 
+    it('relays a monthly API call allowance entry with its metric and period start unchanged', async () => {
+      const page = {
+        items: [
+          {
+            id: '019a6f20-7a1b-7c2d-8e3f-4a5b6c7d8e09',
+            occurredAt: '2026-12-21T09:14:00Z',
+            category: 'billing',
+            action: 'quota.threshold-reached',
+            actor: { type: 'system', id: 'billing-service', name: null },
+            target: { type: 'quota', id: 'api-calls', label: null },
+            ipAddress: null,
+            details: {
+              metric: 'api-calls',
+              thresholdPercent: 80,
+              periodStart: '2026-12-01T00:00:00Z',
+            },
+          },
+        ],
+        nextCursor: null,
+        retentionDays: 90,
+      };
+      organizationAnswer = () => HttpResponse.json(page, { headers: PRIVATE });
+
+      const response = await send(
+        'get',
+        '/v1/organization/audit-log',
+        '/v1/organization/audit-log?category=billing',
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual(page);
+    });
+
     it('streams the CSV export with the filename and cache policy of organization-service', async () => {
       organizationAnswer = () =>
         new HttpResponse(CSV, {
