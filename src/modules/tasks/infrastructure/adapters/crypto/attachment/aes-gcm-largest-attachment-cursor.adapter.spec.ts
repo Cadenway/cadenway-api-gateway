@@ -6,6 +6,18 @@ import { AesGcmLargestAttachmentCursor } from './aes-gcm-largest-attachment-curs
 const SECRET = Buffer.alloc(32, 1);
 const ORGANIZATION = '019a5f3c-8d2e-7c4a-9b1f-3e5d7a9c1b2f';
 const STORAGE_CURSOR = 'eyJzaXplIjoyMzA2ODY3MiwiaWQiOiIwMTlhNzAwNC0zYjJjIn0';
+/** Envelope offsets of the version, nonce, tag and ciphertext boundaries, plus one deep ciphertext byte. */
+const TAMPERED_OFFSETS = [0, 1, 12, 13, 28, 29, 75];
+
+/**
+ * Flips the low bit of one decoded envelope byte and re-encodes it canonically, so the result always
+ * differs from the sealed cursor whatever its random nonce and ciphertext are.
+ */
+function flipEnvelopeByte(sealed: string, offset: number): string {
+  const envelope = Buffer.from(sealed, 'base64url');
+  envelope.writeUInt8(envelope.readUInt8(offset) ^ 1, offset);
+  return envelope.toString('base64url');
+}
 
 describe('AesGcmLargestAttachmentCursor', () => {
   const cursors = new AesGcmLargestAttachmentCursor(SECRET);
@@ -55,7 +67,9 @@ describe('AesGcmLargestAttachmentCursor', () => {
 
     expect(other.open(sealed, ORGANIZATION)).toBeNull();
     expect(cursors.open(`${sealed.slice(0, -1)}${last}`, ORGANIZATION)).toBeNull();
-    expect(cursors.open(`${long.slice(0, 100)}X${long.slice(101)}`, ORGANIZATION)).toBeNull();
+    for (const offset of TAMPERED_OFFSETS) {
+      expect(cursors.open(flipEnvelopeByte(long, offset), ORGANIZATION)).toBeNull();
+    }
     expect(cursors.open(sealed.slice(0, 20), ORGANIZATION)).toBeNull();
     expect(cursors.open(`${sealed}=`, ORGANIZATION)).toBeNull();
     expect(cursors.open(STORAGE_CURSOR, ORGANIZATION)).toBeNull();
