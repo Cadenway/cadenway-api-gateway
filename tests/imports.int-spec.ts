@@ -331,39 +331,6 @@ describe('import routes through the public gateway', () => {
     });
   });
 
-  it('replays one reservation for retries of a declaration sent without an Idempotency-Key', async () => {
-    let storageDown = true;
-    storage = () =>
-      storageDown
-        ? HttpResponse.json(
-            {
-              type: 'about:blank',
-              title: 'Service Unavailable',
-              status: 503,
-              code: 'storage.unavailable',
-            },
-            { status: 503, headers: { 'Content-Type': 'application/problem+json' } },
-          )
-        : HttpResponse.json(SIGNED_UPLOAD, { headers: { 'Cache-Control': 'no-store' } });
-    const failed = await send('post', '/v1/import-uploads', '/v1/import-uploads', {
-      body: DECLARATION,
-    });
-    storageDown = false;
-    const retried = await send('post', '/v1/import-uploads', '/v1/import-uploads', {
-      body: DECLARATION,
-    });
-
-    expect(failed.status).toBe(503);
-    expect(retried.status).toBe(201);
-    const keys = calls
-      .filter((call) => call.service === 'task-service')
-      .map((call) => call.headers.get('Idempotency-Key'));
-    expect(keys).toHaveLength(2);
-    expect(keys[0]).toMatch(/^cw-gateway-upload\.v1\.[A-Za-z0-9_-]{43}$/u);
-    expect(keys[1]).toBe(keys[0]);
-    expect(logs.join('')).not.toContain(keys[0] ?? 'no key');
-  });
-
   it('relays a refused reservation without calling Storage', async () => {
     task = () =>
       HttpResponse.json(

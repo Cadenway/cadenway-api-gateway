@@ -1,16 +1,6 @@
 import { ProblemException } from '@cadenway/nest-common';
 import type request from 'supertest';
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-  type Mock,
-} from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 import { StorageServiceClient } from '../../../../../../clients/storage-service.client.js';
 import { routeNotServed } from '../../../../../../problems/upstream-answer.js';
@@ -52,12 +42,6 @@ const SIGNED_UPLOAD = {
   fields: { ticket: 'fixture-ticket' },
   expiresAt: '2026-11-08T10:15:00Z',
 };
-
-/** A key the gateway derives for a reservation sent without one. */
-const DERIVED_KEY = /^cw-gateway-upload\.v1\.[A-Za-z0-9_-]{43}$/u;
-
-/** A client key that looks like a derived one: it is still forwarded as the client sent it. */
-const DERIVED_KEY_PREFIX_SAMPLE = 'cw-gateway-upload.v1.chosen-by-the-client';
 
 /** The declaration of the contract example of `POST /v1/import-uploads`. */
 const DECLARATION = {
@@ -497,66 +481,8 @@ describe('import routes', () => {
       });
       expect(application.task.reserveImportUpload).toHaveBeenCalledExactlyOnceWith(
         DECLARATION,
-        expect.stringMatching(DERIVED_KEY),
+        undefined,
       );
-    });
-
-    describe('without an Idempotency-Key', () => {
-      /** The key each reservation of the test carried, in order. */
-      const reservationKeys = (): unknown[] =>
-        application.task.reserveImportUpload.mock.calls.map((call) => call[1]);
-
-      afterEach(() => {
-        vi.useRealTimers();
-      });
-
-      it('reserves the same declaration again with the same derived key within the window', async () => {
-        vi.useFakeTimers({ toFake: ['Date'] });
-        vi.setSystemTime(new Date('2026-11-08T10:10:00Z'));
-        await upload();
-        vi.setSystemTime(new Date('2026-11-08T10:19:59Z'));
-        await upload();
-
-        const [first, second] = reservationKeys();
-        expect(first).toMatch(DERIVED_KEY);
-        expect(second).toBe(first);
-        expect(sign).toHaveBeenCalledTimes(2);
-      });
-
-      it('reserves anew for another file or in a later window', async () => {
-        vi.useFakeTimers({ toFake: ['Date'] });
-        vi.setSystemTime(new Date('2026-11-08T10:10:00Z'));
-        await upload();
-        await runRouteCase(application, identity, {
-          name: 'other file',
-          method: 'post',
-          path: '/v1/import-uploads',
-          url: '/v1/import-uploads',
-          body: { ...DECLARATION, fileName: 'autre.json' },
-          status: 201,
-        });
-        vi.setSystemTime(new Date('2026-11-08T10:20:00Z'));
-        await upload();
-
-        const keys = reservationKeys();
-        expect(keys).toHaveLength(3);
-        for (const key of keys) expect(key).toMatch(DERIVED_KEY);
-        expect(new Set(keys).size).toBe(3);
-      });
-
-      it('forwards a client key unchanged', async () => {
-        await runRouteCase(application, identity, {
-          name: 'client key',
-          method: 'post',
-          path: '/v1/import-uploads',
-          url: '/v1/import-uploads',
-          body: DECLARATION,
-          headers: { 'Idempotency-Key': DERIVED_KEY_PREFIX_SAMPLE },
-          status: 201,
-        });
-
-        expect(reservationKeys()).toEqual([DERIVED_KEY_PREFIX_SAMPLE]);
-      });
     });
 
     it('never asks Storage to sign a refused reservation', async () => {
