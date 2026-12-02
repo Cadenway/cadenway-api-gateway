@@ -339,6 +339,18 @@ describe('IdentityServiceClient', () => {
       });
     });
 
+    it('sends recordActivity: true only on a member activity request, and leaves it out otherwise', async () => {
+      answer.mockImplementation(() => json(200, ACTIVE_SESSION));
+
+      await client.introspect('cookie-token', true);
+      await client.introspect('cookie-token', false);
+
+      expect(calls.map((call) => call.body)).toStrictEqual([
+        { token: 'cookie-token', recordActivity: true },
+        { token: 'cookie-token' },
+      ]);
+    });
+
     it('answers null for an inactive token', async () => {
       answer.mockReturnValue(json(200, { active: false }));
 

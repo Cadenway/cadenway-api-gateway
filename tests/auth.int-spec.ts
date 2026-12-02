@@ -138,6 +138,27 @@ describe('session guard against identity-service over HTTP', () => {
     expect(introspections() - before).toBe(3);
   });
 
+  it('sends recordActivity: true on the introspection of an organization route only', async () => {
+    const token: string = sessionTokenOf(await signIn());
+    const introspected = (): unknown =>
+      identity.calls.findLast(
+        (call) => call.method === 'POST' && call.path === '/internal/v1/tokens/introspect',
+      )?.body;
+
+    await me(token);
+    const account: unknown = introspected();
+    const members: request.Response = await request(server)
+      .get('/v1/members')
+      .set('Cookie', `__Host-cw_session=${encodeURIComponent(token)}`);
+    expectPublicResponse('get', '/v1/members', members);
+    const organizationRoute: unknown = introspected();
+
+    expect(account).toStrictEqual({ token });
+    expect(members.status).toBe(403);
+    expect(members.body).toMatchObject({ code: 'organization.not-selected' });
+    expect(organizationRoute).toStrictEqual({ token, recordActivity: true });
+  });
+
   it('signs out: the session is revoked as its user, the cookie cleared, the next request refused', async () => {
     const token: string = sessionTokenOf(await signIn());
     await me(token).then((response) => {

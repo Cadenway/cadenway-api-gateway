@@ -42,6 +42,7 @@ export class RealtimeTicketsController {
     security: [{ sessionCookie: [] }],
     organization: true,
     organizationPrecondition: true,
+    memberActivity: false,
   })
   public async issue(
     @RequiredBody(IssueRealtimeTicketBody) _body: z.output<typeof IssueRealtimeTicketBody>,

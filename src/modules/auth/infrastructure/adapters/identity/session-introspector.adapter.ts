@@ -14,6 +14,6 @@ export function createSessionIntrospectorAdapter(
   client: IdentityServiceClient,
 ): SessionIntrospector {
   return {
-    introspect: (token) => client.introspect(token),
+    introspect: (token, recordActivity) => client.introspect(token, recordActivity),
   };
 }

@@ -160,6 +160,7 @@ export class MyTasksController {
     security: [{ sessionCookie: [] }, { apiToken: ['tasks:read'] }],
     organization: true,
     organizationPrecondition: true,
+    memberActivity: false,
   })
   public async listMyTasks(
     @Query(new ZodValidationPipe(ListMyTasksQueryParams))
@@ -191,6 +192,7 @@ export class MyTasksController {
     security: [{ sessionCookie: [] }, { apiToken: ['tasks:read'] }],
     organization: true,
     organizationPrecondition: true,
+    memberActivity: false,
   })
   public async getHome(
     @Query(new ZodValidationPipe(GetHomeQueryParams)) query: z.output<typeof GetHomeQueryParams>,

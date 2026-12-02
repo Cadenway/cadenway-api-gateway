@@ -817,6 +817,96 @@ describe('routes of /v1/members', () => {
     });
   });
 
+  describe('the column "Activité" of the members', () => {
+    it('passes lastActiveAt on, member by member and null included, as organization-service sends it to an owner or an admin', async () => {
+      const page: typeof PAGE = {
+        ...PAGE,
+        items: [
+          {
+            ...CAMILLE_MEMBER,
+            twoStepVerificationEnabled: true,
+            lastActiveAt: '2026-11-24T09:10:00Z',
+          },
+          { ...INES, twoStepVerificationEnabled: true, lastActiveAt: null },
+        ],
+      };
+      application.organization.listMembers.mockResolvedValue(page);
+
+      const response = await runRouteCase(application, identity, {
+        name: 'activity column',
+        method: 'get',
+        path: '/v1/members',
+        url: '/v1/members',
+        status: 200,
+      });
+
+      expect(response.body).toEqual({
+        ...page,
+        items: [
+          withStatus(page.items[0] ?? CAMILLE_MEMBER, CAMILLE_STATUS),
+          withStatus(page.items[1] ?? INES, INES_STATUS),
+        ],
+      });
+    });
+
+    it('passes lastActiveAt on for one member too, on GET and QUERY alike', async () => {
+      application.organization.getMember.mockResolvedValue({
+        ...INES,
+        lastActiveAt: '2026-11-24T08:10:00Z',
+      });
+      application.organization.queryListMembers.mockResolvedValue({
+        ...PAGE,
+        items: [{ ...INES, lastActiveAt: '2026-11-24T08:10:00Z' }],
+      });
+
+      const one = await runRouteCase(application, identity, {
+        name: 'one member',
+        method: 'get',
+        path: '/v1/members/{memberId}',
+        url: MEMBER_URL,
+        status: 200,
+      });
+      const queried = await runRouteCase(application, identity, {
+        name: 'query',
+        method: 'query',
+        path: '/v1/members',
+        url: '/v1/members',
+        body: {},
+        status: 200,
+      });
+
+      expect(one.body).toMatchObject({ id: INES.id, lastActiveAt: '2026-11-24T08:10:00Z' });
+      expect((queried.body as { items: Record<string, unknown>[] }).items[0]).toMatchObject({
+        lastActiveAt: '2026-11-24T08:10:00Z',
+      });
+    });
+
+    it('leaves lastActiveAt out when organization-service does not send it, as for a member or a guest', async () => {
+      application.organization.listMembers.mockResolvedValue({ ...PAGE });
+      application.organization.getMember.mockResolvedValue({ ...INES });
+
+      const list = await runRouteCase(application, identity, {
+        name: 'no activity column',
+        method: 'get',
+        path: '/v1/members',
+        url: '/v1/members',
+        status: 200,
+      });
+      const one = await runRouteCase(application, identity, {
+        name: 'no activity for one member',
+        method: 'get',
+        path: '/v1/members/{memberId}',
+        url: MEMBER_URL,
+        status: 200,
+      });
+
+      for (const item of (list.body as { items: Record<string, unknown>[] }).items) {
+        expect(item).not.toHaveProperty('lastActiveAt');
+      }
+      expect(one.body).not.toHaveProperty('lastActiveAt');
+    });
+  });
+
   describe('the status messages of the members', () => {
     it('answers QUERY /v1/members with the status messages of the page, looked up for its accounts only', async () => {
       application.organization.queryListMembers.mockResolvedValue({ ...PAGE });

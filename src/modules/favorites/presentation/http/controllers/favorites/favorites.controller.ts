@@ -99,6 +99,7 @@ export class FavoritesController {
     security: [{ sessionCookie: [] }, { apiToken: ['tasks:read'] }],
     organization: true,
     organizationPrecondition: true,
+    memberActivity: false,
   })
   public async listFavorites(
     @Query(new ZodValidationPipe(ListFavoritesQueryParams))
@@ -119,6 +120,7 @@ export class FavoritesController {
     security: [{ sessionCookie: [] }, { apiToken: ['tasks:write'] }],
     organization: true,
     organizationPrecondition: true,
+    memberActivity: false,
   })
   public async createFavorite(
     @RequiredBody(CreateFavoriteBody) body: z.output<typeof CreateFavoriteBody>,
@@ -148,6 +150,7 @@ export class FavoritesController {
     security: [{ sessionCookie: [] }, { apiToken: ['tasks:read'] }],
     organization: true,
     organizationPrecondition: true,
+    memberActivity: false,
   })
   public async getFavorite(
     @Param(new ZodValidationPipe(GetFavoriteParams)) params: z.output<typeof GetFavoriteParams>,
@@ -171,6 +174,7 @@ export class FavoritesController {
     security: [{ sessionCookie: [] }, { apiToken: ['tasks:write'] }],
     organization: true,
     organizationPrecondition: true,
+    memberActivity: false,
   })
   public async deleteFavorite(
     @Param(new ZodValidationPipe(DeleteFavoriteParams))

@@ -41,13 +41,15 @@ export class VerifySession {
    * Method execute
    *
    * @description
-   * Requests verification of the token for the current request.
+   * Requests verification of the token for the current request, asking identity-service to
+   * record the member activity when the request is a member activity request.
    *
    * @param {string} token - Candidate token, which must stay out of logs.
+   * @param {boolean} [recordActivity] - `true` when the matched route counts as member activity.
    * @returns {Promise<VerifiedSession | null>} Active session, or null when inactive.
    */
-  public execute(token: string): Promise<VerifiedSession | null> {
-    return this.introspector.introspect(token);
+  public execute(token: string, recordActivity: boolean = false): Promise<VerifiedSession | null> {
+    return this.introspector.introspect(token, recordActivity);
   }
   // #endregion
 }

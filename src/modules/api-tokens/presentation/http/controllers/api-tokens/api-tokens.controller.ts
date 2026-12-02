@@ -223,6 +223,7 @@ export class ApiTokensController {
     security: [{ sessionCookie: [] }],
     organization: true,
     organizationPrecondition: true,
+    memberActivity: false,
   })
   public async createApiToken(
     @Body(new ZodValidationPipe(CreateApiTokenBody)) body: z.output<typeof CreateApiTokenBody>,
@@ -263,6 +264,7 @@ export class ApiTokensController {
     security: [{ sessionCookie: [] }],
     organization: true,
     organizationPrecondition: true,
+    memberActivity: false,
   })
   public async listApiTokens(
     @Query(new ZodValidationPipe(LIST_QUERY)) query: z.output<typeof LIST_QUERY>,
@@ -294,6 +296,7 @@ export class ApiTokensController {
     security: [{ sessionCookie: [] }],
     organization: true,
     organizationPrecondition: true,
+    memberActivity: false,
   })
   public async revokeApiToken(
     @Param(new ZodValidationPipe(RevokeApiTokenParams))

@@ -70,7 +70,7 @@ describe('GET /v1/me', () => {
     expect(response.body).toEqual(CAMILLE);
     expect(response.headers.etag).toBe('"2"');
     expect(response.headers['cache-control']).toBe('no-store');
-    expect(identity.introspect).toHaveBeenCalledWith(CAMILLE_TOKEN);
+    expect(identity.introspect).toHaveBeenCalledWith(CAMILLE_TOKEN, false);
     expect(identity.getUser).toHaveBeenCalledWith(CAMILLE.id);
   });
 

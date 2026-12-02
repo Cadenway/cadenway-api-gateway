@@ -16,6 +16,7 @@ import {
 import {
   acceptsSession,
   apiTokenScopesOf,
+  countsAsMemberActivity,
   credentialIsOptional,
   needsCredential,
   OPERATION_SECURITY,
@@ -273,6 +274,30 @@ function declaresOrganizationPrecondition(spec: PublicSpec, parameters: unknown)
 }
 
 /**
+ * Function neverCountsAsMemberActivity
+ *
+ * @description
+ * The routes on the current organization that "Member activity" of
+ * `openapi/internal/identity-service.yaml` says never count: everything below `/v1/me`, the
+ * personal API tokens (`/v1/api-tokens…`), the realtime ticket (`POST /v1/realtime/tickets`) and
+ * the read of the current organization (`GET /v1/organization`). The routes without an
+ * organization never count either, from their `organization` alone.
+ *
+ * @param {string} method - Lower-case method of the operation.
+ * @param {string} path - Path of the operation, as the specs write it.
+ * @returns {boolean} `true` when the contract excludes the route.
+ */
+function neverCountsAsMemberActivity(method: string, path: string): boolean {
+  const below = (prefix: string): boolean => path === prefix || path.startsWith(`${prefix}/`);
+  return (
+    below('/v1/me') ||
+    below('/v1/api-tokens') ||
+    (method === 'post' && path === '/v1/realtime/tickets') ||
+    (method === 'get' && path === '/v1/organization')
+  );
+}
+
+/**
  * Function contractOperations
  *
  * @description
@@ -314,14 +339,18 @@ function contractOperations(): readonly ContractOperation[] {
         if (bodylessPost && (method !== 'post' || operation.requestBody !== undefined)) {
           throw new Error(`${operationId} no longer has a bodyless POST contract.`);
         }
+        const organization: boolean = forbidden.includes('organization.not-selected');
         operations.push({
           key: `${method} ${path}`,
           security: {
             operationId,
             security: security as OperationSecurity['security'],
-            organization: forbidden.includes('organization.not-selected'),
+            organization,
             ...(bodylessPost ? { allowBodylessPost: true } : {}),
             ...(organizationPrecondition ? { organizationPrecondition: true } : {}),
+            ...(organization && neverCountsAsMemberActivity(method, path)
+              ? { memberActivity: false }
+              : {}),
           },
         });
       }
@@ -538,6 +567,51 @@ describe('the security of every route against the public contracts', () => {
     );
   });
 
+  it('leaves exactly the organization routes the contract excludes out of member activity', () => {
+    const optedOut: string[] = served
+      .filter((route: ServedRoute) => route.security?.memberActivity === false)
+      .map((route: ServedRoute) => route.security?.operationId ?? route.key)
+      .sort();
+    const counted: number = served.filter(
+      (route: ServedRoute) =>
+        route.security !== undefined && countsAsMemberActivity(route.security),
+    ).length;
+
+    expect(optedOut).toEqual(
+      [
+        // POST /v1/realtime/tickets and GET /v1/organization.
+        'issueRealtimeTicket',
+        'getCurrentOrganization',
+        // /v1/api-tokens…
+        'createApiToken',
+        'listApiTokens',
+        'revokeApiToken',
+        // Everything below /v1/me that acts on the current organization.
+        'getOnboarding',
+        'updateOnboarding',
+        'updateOnboardingChecklist',
+        'finishOnboarding',
+        'listFavorites',
+        'createFavorite',
+        'getFavorite',
+        'deleteFavorite',
+        'listMyTasks',
+        'getHome',
+      ].sort(),
+    );
+    expect(
+      served.every(
+        (route: ServedRoute) =>
+          route.security?.memberActivity === undefined || route.security.organization,
+      ),
+    ).toBe(true);
+    expect(counted).toBe(
+      served.filter((route: ServedRoute) => route.security?.organization === true).length -
+        optedOut.length,
+    );
+    expect(counted).toBeGreaterThan(0);
+  });
+
   it.each([
     'getPublicIntakeForm',
     'submitPublicIntakeForm',
@@ -578,6 +652,13 @@ describe('reading an operation security', () => {
   it('tells whether a session is accepted', () => {
     expect(acceptsSession(memberRead)).toBe(true);
     expect(acceptsSession(signIn)).toBe(false);
+  });
+
+  it('counts an operation on the current organization as member activity unless it opts out', () => {
+    expect(countsAsMemberActivity(memberRead)).toBe(true);
+    expect(countsAsMemberActivity({ ...memberRead, memberActivity: false })).toBe(false);
+    expect(countsAsMemberActivity(signOut)).toBe(false);
+    expect(countsAsMemberActivity(signIn)).toBe(false);
   });
 
   it('reads the scopes a token needs, or none when no token is accepted', () => {

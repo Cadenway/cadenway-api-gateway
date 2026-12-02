@@ -99,6 +99,19 @@ export interface Member {
   readonly twoStepVerificationEnabled?: boolean;
 
   /**
+   * Property lastActiveAt
+   *
+   * @description
+   * Start of the last five-minute UTC window in which the member made a member activity request
+   * to the organization ("Activité"), ISO 8601, from organization-service; `null` when none was
+   * recorded. Present when the caller is the owner or an admin, absent otherwise.
+   *
+   * @type {string | null | undefined}
+   * @readonly
+   */
+  readonly lastActiveAt?: string | null;
+
+  /**
    * Property statusMessage
    *
    * @description

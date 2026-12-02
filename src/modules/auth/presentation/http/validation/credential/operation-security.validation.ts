@@ -84,6 +84,20 @@ export interface OperationSecurity {
 
   /** Allows a POST with no request body in its contract to omit Content-Type. */
   readonly allowBodylessPost?: true;
+
+  /**
+   * Property memberActivity
+   *
+   * @description
+   * `false` on an operation on the current organization that "Member activity" of
+   * `openapi/internal/identity-service.yaml` says never counts: the realtime ticket, the read of
+   * the current organization, the personal API tokens and the routes below `/v1/me`. Every other
+   * operation on the current organization is a member activity request when a session calls it.
+   *
+   * @type {false | undefined}
+   * @readonly
+   */
+  readonly memberActivity?: false;
   // #endregion
 }
 
@@ -130,6 +144,23 @@ export function acceptsSession(operation: OperationSecurity): boolean {
   return operation.security.some((requirement: Readonly<Record<string, readonly string[]>>) =>
     Object.hasOwn(requirement, SESSION_SCHEME),
   );
+}
+
+/**
+ * Function countsAsMemberActivity
+ *
+ * @description
+ * Tells whether a session request to an operation is a member activity request, from the
+ * declaration of the route the request matched: an operation on the current organization that
+ * does not opt out with `memberActivity: false`. The credential guard then asks identity-service
+ * to record the activity (`recordActivity: true`) when it introspects the session cookie; a
+ * personal API token never records one.
+ *
+ * @param {OperationSecurity} operation - Security of the operation.
+ * @returns {boolean} `true` when the session introspection carries the marker.
+ */
+export function countsAsMemberActivity(operation: OperationSecurity): boolean {
+  return operation.organization && operation.memberActivity !== false;
 }
 
 /**

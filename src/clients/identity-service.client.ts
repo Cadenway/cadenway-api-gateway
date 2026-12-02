@@ -463,17 +463,24 @@ export class IdentityServiceClient {
    *
    * @description
    * `POST /internal/v1/tokens/introspect` as the actor `system`, retried once on a connection
-   * error or a `503`: the contract makes the call idempotent.
+   * error or a `503`: the contract makes the call idempotent, the recorded member activity
+   * included (at most one window per membership and five minutes, whatever the retries).
    *
    * @param {string} token - Value of the session cookie. A secret: it travels in the body only.
+   * @param {boolean} [recordActivity] - `true` on a member activity request, sent as
+   * `recordActivity: true`; left out of the body otherwise, as the contract has it.
    * @returns {Promise<IdentitySession | null>} The session, or `null` when the token is not an
    * active session token.
    */
-  public async introspect(token: string): Promise<IdentitySession | null> {
+  public async introspect(
+    token: string,
+    recordActivity: boolean = false,
+  ): Promise<IdentitySession | null> {
     const options: InternalRequestInit = { ...callerClaims('system'), idempotent: true };
+    const body = recordActivity ? { token, recordActivity: true } : { token };
     const answer: z.output<typeof IntrospectTokenResponse> = expectBody(
       'introspectToken',
-      await answered('introspectToken', this.routes.introspectToken({ token }, options)),
+      await answered('introspectToken', this.routes.introspectToken(body, options)),
       200,
       IntrospectTokenResponse,
     );
