@@ -26,7 +26,8 @@ import { z } from 'zod';
  * calls (`api-usage.recorded.v1`); only then does the gateway connect to NATS, with `NATS_URL`,
  * `NATS_USER` and `NATS_PASSWORD` (`messagingConfigShape` of `@cadenway/nest-messaging`), and
  * only then is `NATS_URL` required. `API_CALLS_QUOTA_ENFORCED` turns on the refusal of the
- * personal API token requests once the monthly API call allowance is used up.
+ * personal API token requests once the monthly API call allowance is used up, and requires
+ * `API_USAGE_METERING_ENABLED`.
  */
 export interface AppConfig
   extends BaseConfig, InternalTokenSignerConfig, RedisConfig, Omit<MessagingConfig, 'NATS_URL'> {
@@ -52,7 +53,9 @@ export interface AppConfig
    * Refuses the requests authenticated by a personal API token with `429
    * quota.api-calls-exceeded` once Billing reports the monthly API call allowance of their
    * organization used up (`getBillingQuotaStatusInternal`, kept 60 seconds per organization).
-   * `false` by default: the gateway then never reads a quota status. Read from `true` or `false`.
+   * `false` by default: the gateway then never reads a quota status. Read from `true` or `false`;
+   * `true` requires `API_USAGE_METERING_ENABLED` to be `true`, since Billing counts only the calls
+   * the gateway meters and the allowance could otherwise never be reached.
    *
    * @type {boolean}
    * @readonly
@@ -321,6 +324,18 @@ export const appConfigSchema: z.ZodType<AppConfig> = z
         code: 'custom',
         path: ['NATS_URL'],
         message: 'Required while API_USAGE_METERING_ENABLED is true.',
+      });
+    }
+  })
+  .superRefine((config, context) => {
+    // Billing counts only the calls the gateway meters: without metering, the allowance is never
+    // reached and the enforcement would silently do nothing.
+    if (config.API_CALLS_QUOTA_ENFORCED && !config.API_USAGE_METERING_ENABLED) {
+      context.addIssue({
+        code: 'custom',
+        path: ['API_CALLS_QUOTA_ENFORCED'],
+        message:
+          'API_CALLS_QUOTA_ENFORCED=true requires API_USAGE_METERING_ENABLED=true: without metering the allowance is never reached.',
       });
     }
   })

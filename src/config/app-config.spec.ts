@@ -248,12 +248,32 @@ describe('appConfigSchema', () => {
   it('leaves the API call allowance unenforced by default and reads its switch', () => {
     expect(loadConfig(appConfigSchema, validEnvironment({})).API_CALLS_QUOTA_ENFORCED).toBe(false);
     expect(
-      loadConfig(appConfigSchema, validEnvironment({ API_CALLS_QUOTA_ENFORCED: 'true' }))
-        .API_CALLS_QUOTA_ENFORCED,
+      loadConfig(
+        appConfigSchema,
+        validEnvironment({
+          API_CALLS_QUOTA_ENFORCED: 'true',
+          API_USAGE_METERING_ENABLED: 'true',
+          NATS_URL: 'nats://localhost:4222',
+        }),
+      ).API_CALLS_QUOTA_ENFORCED,
     ).toBe(true);
     expect(configIssues(validEnvironment({ API_CALLS_QUOTA_ENFORCED: 'yes' }))).toEqual([
       expect.stringMatching(/^API_CALLS_QUOTA_ENFORCED: /u),
     ]);
+  });
+
+  it('refuses an enforced API call allowance without usage metering, naming both variables', () => {
+    const meteringOff: readonly Record<string, string>[] = [
+      {},
+      { API_USAGE_METERING_ENABLED: 'false' },
+    ];
+    for (const metering of meteringOff) {
+      expect(
+        configIssues(validEnvironment({ API_CALLS_QUOTA_ENFORCED: 'true', ...metering })),
+      ).toEqual([
+        'API_CALLS_QUOTA_ENFORCED: API_CALLS_QUOTA_ENFORCED=true requires API_USAGE_METERING_ENABLED=true: without metering the allowance is never reached.',
+      ]);
+    }
   });
 
   it('refuses a NATS address that is not a nats or tls URL', () => {

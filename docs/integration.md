@@ -297,7 +297,8 @@ Phase P2b of the integration plan and its security follow-ups, `@cadenway/contra
   `apiCalls.exceeded`, the request gets `429 quota.api-calls-exceeded` with `Retry-After`, the
   whole seconds until `period.end` computed at the refusal, and is not metered. Any Billing failure
   admits the request (fail open), is kept 10 seconds and is logged once per outage. Sessions are
-  never checked.
+  never checked. Enforcement requires metering (`API_USAGE_METERING_ENABLED=true`), since Billing
+  counts only the metered calls; the gateway refuses to start with one on and the other off.
 - **Limits per client address** (decision 2 of the P2b security follow-ups), with the same `429`,
   `Retry-After` and Redis fallback; a request with a valid session or token keeps only the limit
   of its credential:

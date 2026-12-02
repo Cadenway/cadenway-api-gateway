@@ -1,6 +1,7 @@
 import { Writable } from 'node:stream';
 
 import { InternalTokenVerifier, type InternalPrincipal } from '@cadenway/nest-common';
+import type { OutgoingEvent, PublishedEvent } from '@cadenway/nest-messaging';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { delay, http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
@@ -20,6 +21,7 @@ import {
 import { IdentityServiceClient } from '../src/clients/identity-service.client.js';
 import { OrganizationServiceClient } from '../src/clients/organization-service.client.js';
 import { createGatewayApplication } from '../src/gateway-application.js';
+import { API_USAGE_EVENT_PUBLISHER } from '../src/modules/api-usage/composition/tokens/api-usage/api-usage-event-publisher.token.js';
 import type { RequestCounter } from '../src/modules/rate-limit/application/ports/outbound/counters/requests/request-counter.port.js';
 import { MeterApiCall } from '../src/modules/rate-limit/application/use-cases/commands/requests/meter-api-call/meter-api-call.use-case.js';
 import { ANONYMOUS_REQUEST_COUNTER } from '../src/modules/rate-limit/composition/tokens/addresses/anonymous-request-counter.token.js';
@@ -38,6 +40,8 @@ import { createFakeCounter } from './support/route-application.js';
 import { generateSigningKeys, GATEWAY_ISSUER, testConfig } from './support/test-environment.js';
 
 const BILLING_URL = 'http://billing-service.test';
+/** A NATS address nothing listens on; the publisher is stubbed before it would connect. */
+const UNREACHABLE_NATS = 'nats://127.0.0.1:1';
 const QUOTA_STATUS_URL = `${BILLING_URL}/internal/v1/billing/quota-status`;
 
 /** The first instant of the current UTC month and of the next one, as Billing reports them. */
@@ -81,13 +85,33 @@ describe('Monthly API call allowance of personal API tokens', () => {
         done();
       },
     });
+    // Enforcement requires metering, which is on with a broker stub that acknowledges: the
+    // integration setup has no NATS.
     app = await createGatewayApplication(
       testConfig(
-        { BILLING_SERVICE_URL: BILLING_URL, API_CALLS_QUOTA_ENFORCED: String(enforced) },
+        {
+          BILLING_SERVICE_URL: BILLING_URL,
+          API_CALLS_QUOTA_ENFORCED: String(enforced),
+          API_USAGE_METERING_ENABLED: 'true',
+          NATS_URL: UNREACHABLE_NATS,
+        },
         keys,
       ),
       sink,
     );
+    const events: object = app.get(API_USAGE_EVENT_PUBLISHER);
+    Object.assign(events, {
+      publishEnvelope: (event: OutgoingEvent): Promise<PublishedEvent> =>
+        Promise.resolve({
+          id: event.payload.id,
+          stream: event.stream,
+          streamSequence: 1,
+          duplicate: false,
+        }),
+      start: (): void => undefined,
+      stop: (): Promise<void> => Promise.resolve(),
+    });
+    Object.defineProperty(events, 'connected', { value: true });
     for (const token of [REQUEST_COUNTER, ANONYMOUS_REQUEST_COUNTER, BEARER_FAILURE_COUNTER]) {
       Object.assign(app.get<symbol, RequestCounter>(token), createFakeCounter());
     }

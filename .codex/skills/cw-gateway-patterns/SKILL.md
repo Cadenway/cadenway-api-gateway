@@ -61,6 +61,8 @@ Every error leaves as `application/problem+json` (RFC 9457): `type`, `title`, `s
 - Behind `API_CALLS_QUOTA_ENFORCED` (default `false`), `RateLimitGuard` checks each personal API
   token request the per-minute limit admitted against `getBillingQuotaStatusInternal`, called as
   the actor `system` (`api-gateway`) with the token's organization. Billing decides `exceeded`.
+  It requires `API_USAGE_METERING_ENABLED=true` (Billing counts only metered calls); the config
+  refuses enforcement without metering at start-up.
 - While it is `true`: `429 quota.api-calls-exceeded`, `Retry-After` = whole seconds until
   `period.end` computed at the refusal, and the request is not metered. Sessions are never checked.
 - The status is kept per organization for 60 seconds (the contract's `max-age`), never past

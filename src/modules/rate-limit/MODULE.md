@@ -65,6 +65,9 @@ the operations behind the `BearerFailureLimit` port of `auth`, which verifies be
   request gets `429 quota.api-calls-exceeded` with `Retry-After`, the whole seconds from the
   refusal until `period.end`, at least 1 (the `retryAfterSeconds` of Billing is not used, being
   older than the refusal), and is neither metered nor served. Sessions are never checked.
+  Enforcement requires metering: Billing counts only the calls the gateway meters, so with
+  `API_USAGE_METERING_ENABLED` off the allowance would never be reached, and the configuration
+  refuses `API_CALLS_QUOTA_ENFORCED=true` without it at start-up.
 - **Quota status cache.** `BillingApiCallsQuota` keeps the status of each organization in the
   memory of the instance for 60 seconds, the `max-age` of the contract, and never past
   `period.end`, so the first request of a month reads it again; concurrent requests of an

@@ -18,7 +18,7 @@ minute on Redis, each client address to 60 requests without a credential and 10 
 tokens per minute. Behind `API_USAGE_METERING_ENABLED` it meters the personal API token calls and
 publishes them to NATS as `api-usage.recorded.v1` (phase P5); behind `API_CALLS_QUOTA_ENFORCED` it
 refuses them with `429 quota.api-calls-exceeded` once Billing reports the monthly allowance of
-their organization used up. The target
+their organization used up, which requires the metering. The target
 architecture in this guide is what the rest must follow.
 
 ## Read the guides
