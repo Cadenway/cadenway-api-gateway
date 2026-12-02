@@ -350,6 +350,36 @@ describe('sign-in providers against identity-service over HTTP', () => {
     );
   });
 
+  it.each([
+    ['malformed JSON', '{"receipt":', 'request.invalid'],
+    [
+      'a body over the size limit',
+      JSON.stringify({ padding: 'x'.repeat(1_100_000) }),
+      'request.body-too-large',
+    ],
+  ])(
+    'clears the receipt of a link finish whose body the parser refuses: %s',
+    async (_label, body, code) => {
+      const response = await request(server)
+        .post('/v1/me/sign-in-providers/linking/finish')
+        .set('X-Forwarded-For', CLIENT_ADDRESS)
+        .set('Origin', ALLOWED_ORIGIN)
+        .set('Cookie', `__Host-cw_session=${SESSION}; __Host-cw_federated_receipt=${RECEIPT}`)
+        .set('Content-Type', 'application/json')
+        .send(body);
+      expectPublicResponse('post', '/v1/me/sign-in-providers/linking/finish', response);
+
+      expect(response.status).toBe(400);
+      expect(response.body).toMatchObject({ code });
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(response.headers['set-cookie']).toEqual([
+        '__Host-cw_federated_receipt=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0',
+      ]);
+      expect(response.text).not.toContain(RECEIPT);
+      expect(callsTo('/sign-in-providers/linking/finish')).toHaveLength(0);
+    },
+  );
+
   it('relays a refused link and a refused removal with the titles of the contract', async () => {
     identityAnswer = (call) =>
       new URL(call.url).pathname.endsWith('/unlink')

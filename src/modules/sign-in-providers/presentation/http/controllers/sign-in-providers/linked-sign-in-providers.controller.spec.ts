@@ -369,6 +369,38 @@ const FINISH_CASES: readonly RouteCase[] = [
     },
   },
   {
+    name: 'clears the receipt when the parser refuses malformed JSON',
+    method: 'post',
+    path: FINISH,
+    url: FINISH,
+    credential: SESSION_AND_RECEIPT,
+    headers: { 'Content-Type': 'application/json' },
+    body: '{"receipt":',
+    status: 400,
+    code: 'request.invalid',
+    check: (response, { identity }) => {
+      expectReceiptCleared(response);
+      expectPrivate(response);
+      expect(response.text).not.toContain(RECEIPT);
+      expect(identity.finishSignInProviderLink).not.toHaveBeenCalled();
+    },
+  },
+  {
+    name: 'clears the receipt when the parser refuses a body over the size limit',
+    method: 'post',
+    path: FINISH,
+    url: FINISH,
+    credential: SESSION_AND_RECEIPT,
+    body: { padding: 'x'.repeat(1_100_000) },
+    status: 400,
+    code: 'request.body-too-large',
+    check: (response, { identity }) => {
+      expectReceiptCleared(response);
+      expectPrivate(response);
+      expect(identity.finishSignInProviderLink).not.toHaveBeenCalled();
+    },
+  },
+  {
     name: 'answers 401 without a session and still clears the receipt',
     method: 'post',
     path: FINISH,
