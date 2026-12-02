@@ -206,6 +206,42 @@ const CASES: readonly RouteCase[] = [
     code: 'auth.session-expired',
   },
   {
+    name: 'POST /v1/api-tokens answers 404 organization.not-found as 403 organization.not-selected, creating nothing',
+    method: 'post',
+    path: '/v1/api-tokens',
+    url: '/v1/api-tokens',
+    body: CREATION,
+    arrange: ({ identity }) =>
+      identity.createApiToken.mockRejectedValue(identityProblem(404, 'organization.not-found')),
+    status: 403,
+    code: 'organization.not-selected',
+    check: (response) => {
+      expect(response.body).toMatchObject({
+        type: 'about:blank',
+        title: 'Choisissez une organisation pour continuer.',
+        status: 403,
+        code: 'organization.not-selected',
+      });
+      expect(response.body).not.toHaveProperty('details');
+      expect(JSON.stringify(response.body)).not.toContain('Internal wording');
+      expect(response.headers.location).toBeUndefined();
+    },
+  },
+  {
+    name: 'POST /v1/api-tokens answers an unavailable organization authority as 503 upstream.unavailable',
+    method: 'post',
+    path: '/v1/api-tokens',
+    url: '/v1/api-tokens',
+    body: CREATION,
+    arrange: ({ identity }) => identity.createApiToken.mockRejectedValue(identityUnavailable()),
+    status: 503,
+    code: 'upstream.unavailable',
+    check: (response) => {
+      expect(response.body).toMatchObject({ details: { service: 'identity-service' } });
+      expect(response.headers.location).toBeUndefined();
+    },
+  },
+  {
     name: 'POST /v1/api-tokens answers 429 beyond the quota',
     method: 'post',
     path: '/v1/api-tokens',

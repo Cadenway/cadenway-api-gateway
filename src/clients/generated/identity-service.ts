@@ -1920,6 +1920,16 @@ export type SessionOrOrganizationNotFoundResponse = Problem;
 export type ApiTokenNotFoundResponse = Problem;
 
 /**
+ * - `organization.not-found`: organization-service's current membership proof confirms no
+ *   membership of the actor in the organization of the internal token: an unknown
+ *   organization, a removed membership, or an organization whose deletion is pending or
+ *   done. The gateway answers it as `403 organization.not-selected`;
+ * - `session.not-found`: `sessionId` is not an open session of the actor acting on that
+ *   organization. The gateway answers it as `401 auth.session-expired`.
+ */
+export type ApiTokenSessionOrOrganizationNotFoundResponse = Problem;
+
+/**
  * `request.version-mismatch`: `If-Match` is not the current version, with `details.version`.
  */
 export type VersionMismatchResponse = Problem;
@@ -4394,7 +4404,17 @@ const getCreateApiTokenInternalUrl = () => {
  * The creation requires a current membership proof of the organization from
  * organization-service, like the introspection of the session; identity-service stores the
  * `apiTokenGeneration` of that proof with the token (see "Personal API tokens of an
- * organization whose deletion was cancelled").
+ * organization whose deletion was cancelled"). identity-service reads the proof before it
+ * checks the session. A proof that confirms no membership of the actor in that organization
+ * (an unknown organization, a removed membership, or an organization whose deletion is
+ * pending or done) answers `404 organization.not-found`; a proof organization-service cannot
+ * give answers `503 organization.unavailable`. Neither creates anything. The introspection
+ * of the session already withholds such an organization, so the `404` means the membership
+ * was removed, or the deletion of the organization scheduled, between the introspection and
+ * the creation: the gateway answers it as `403 organization.not-selected`. It answers
+ * `503 organization.unavailable` as `503 upstream.unavailable` for identity-service. The
+ * gateway currently answers this `404` as `503 upstream.failed`; it adopts the translation
+ * after this release.
  *
  * Requires a recent authentication of `sessionId`, the session of the public request: a
  * session without one in the last 10 minutes, or a request without `sessionId`, answers
@@ -6740,14 +6760,19 @@ export type createApiTokenInternalResponse403 = {
 }
 
 export type createApiTokenInternalResponse404 = {
-  data: SessionNotFoundResponse
+  data: ApiTokenSessionOrOrganizationNotFoundResponse
   status: 404
+}
+
+export type createApiTokenInternalResponse503 = {
+  data: MembershipAuthorityUnavailableResponse
+  status: 503
 }
 
 export type createApiTokenInternalResponseSuccess = (createApiTokenInternalResponse201) & {
   headers: Headers;
 };
-export type createApiTokenInternalResponseError = (createApiTokenInternalResponse400 | createApiTokenInternalResponse401 | createApiTokenInternalResponse403 | createApiTokenInternalResponse404) & {
+export type createApiTokenInternalResponseError = (createApiTokenInternalResponse400 | createApiTokenInternalResponse401 | createApiTokenInternalResponse403 | createApiTokenInternalResponse404 | createApiTokenInternalResponse503) & {
   headers: Headers;
 };
 

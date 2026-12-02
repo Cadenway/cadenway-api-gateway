@@ -22,8 +22,10 @@ import {
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 
+import { organizationWithdrawnProblem } from '../../../../../../problems/credential-problems.js';
+import { sessionExpiredProblem } from '../../../../../../problems/session-problems.js';
 import {
-  relaySessionUpstream,
+  isUpstreamProblem,
   toPublicProblem,
   type AcceptedProblems,
 } from '../../../../../../problems/upstream-problem.js';
@@ -65,15 +67,38 @@ const CREATE_PROBLEMS: AcceptedProblems = {
 };
 
 /**
- * Constant CREATE_ENDED_SESSION
+ * Function toCreationProblem
  *
  * @description
- * The internal `404` code of the creation that ends the session for the applications
- * (`401 auth.session-expired`): the session of the request is no longer open.
+ * Translates a failed creation into what `POST /v1/api-tokens` answers. Two internal `404`s have a
+ * meaning of their own on this route, which declares no `404`:
  *
- * @type {readonly string[]}
+ * | Failure of `createApiTokenInternal`  | Public answer                          |
+ * | ------------------------------------ | -------------------------------------- |
+ * | `404 session.not-found`              | `401 auth.session-expired`             |
+ * | `404 organization.not-found`         | `403 organization.not-selected`        |
+ * | `503 organization.unavailable`       | `503 upstream.unavailable`, unchanged  |
+ * | Anything else                        | `toPublicProblem` with CREATE_PROBLEMS |
+ *
+ * The internal HTTP client already throws `503 organization.unavailable` as
+ * `503 upstream.unavailable` for identity-service, which `toPublicProblem` relays as it is.
+ *
+ * `organization.not-found` means that the membership was removed, or the deletion of the
+ * organization scheduled, between the introspection of the session and the creation: nothing was
+ * created, and the web application shows the organization picker.
+ *
+ * @param {unknown} error - What the use case threw.
+ * @returns {unknown} The error to throw.
  */
-const CREATE_ENDED_SESSION: readonly string[] = ['session.not-found'];
+function toCreationProblem(error: unknown): unknown {
+  if (isUpstreamProblem(error, 404, 'session.not-found')) {
+    return sessionExpiredProblem(error);
+  }
+  if (isUpstreamProblem(error, 404, 'organization.not-found')) {
+    return organizationWithdrawnProblem(error);
+  }
+  return toPublicProblem(error, CREATE_PROBLEMS);
+}
 
 /**
  * Constant REVOKE_PROBLEMS
@@ -182,7 +207,9 @@ export class ApiTokensController {
    * `Location: /v1/api-tokens/<apiTokenId>`, the URL that revokes it. The session of the request,
    * as the introspection returned it, travels as `sessionId`: without a recent authentication of
    * that session, identity-service answers `403 auth.reauthentication-required`, relayed with its
-   * `details.methods`; a session that ended since its introspection is `401 auth.session-expired`.
+   * `details.methods`; a session that ended since its introspection is `401 auth.session-expired`,
+   * and a current organization the caller lost since then is `403 organization.not-selected`
+   * (see `toCreationProblem`).
    *
    * @param {z.output<typeof CreateApiTokenBody>} body - Name, scopes and expiration.
    * @param {Request} request - Request, for its verified session.
@@ -206,18 +233,17 @@ export class ApiTokensController {
     if (session === undefined) {
       throw new Error('POST /v1/api-tokens ran without a verified session.');
     }
-    const created: CreateApiTokenOutput = await relaySessionUpstream(
-      response,
-      CREATE_PROBLEMS,
-      () =>
-        this.creation.execute({
-          sessionId: session.sessionId,
-          name: body.name,
-          scopes: body.scopes,
-          expiration: body.expiration,
-        }),
-      CREATE_ENDED_SESSION,
-    );
+    let created: CreateApiTokenOutput;
+    try {
+      created = await this.creation.execute({
+        sessionId: session.sessionId,
+        name: body.name,
+        scopes: body.scopes,
+        expiration: body.expiration,
+      });
+    } catch (error) {
+      throw toCreationProblem(error);
+    }
     response.setHeader('Location', `/v1/api-tokens/${created.apiToken.id}`);
     return toApiTokenCreated(created);
   }

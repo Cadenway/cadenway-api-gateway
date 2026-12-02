@@ -947,6 +947,62 @@ describe('IdentityServiceClient', () => {
       expect(JSON.stringify((failure as ProblemException).problem)).not.toContain('short');
     });
 
+    it('throws 404 organization.not-found of a creation as it is, for the route to translate', async () => {
+      answer.mockReturnValue(
+        json(
+          404,
+          {
+            type: 'about:blank',
+            title: 'Not Found',
+            status: 404,
+            code: 'organization.not-found',
+          },
+          'application/problem+json',
+        ),
+      );
+
+      await expect(
+        runWithOrganizationContext(owner, () =>
+          client.createApiToken({ name: 'Synchronisation GitLab', scopes: ['tasks:read'] }),
+        ),
+      ).rejects.toMatchObject({
+        problem: {
+          status: 404,
+          code: 'organization.not-found',
+          details: { service: IDENTITY_SERVICE },
+        },
+      });
+      expect(calls).toHaveLength(1);
+    });
+
+    it('maps an unavailable organization authority during a creation to an Identity outage, without retrying', async () => {
+      answer.mockImplementation(() =>
+        json(
+          503,
+          {
+            type: 'about:blank',
+            title: 'Organization authority is unavailable.',
+            status: 503,
+            code: 'organization.unavailable',
+          },
+          'application/problem+json',
+        ),
+      );
+
+      await expect(
+        runWithOrganizationContext(owner, () =>
+          client.createApiToken({ name: 'Synchronisation GitLab', scopes: ['tasks:read'] }),
+        ),
+      ).rejects.toMatchObject({
+        problem: {
+          status: 503,
+          code: 'upstream.unavailable',
+          details: { service: IDENTITY_SERVICE },
+        },
+      });
+      expect(calls).toHaveLength(1);
+    });
+
     it('creates a token with the session of the request in the body', async () => {
       answer.mockReturnValue(
         json(201, { apiToken: token, secret: 'cw_pat_ExampleOnlyNotARealToken000000000000' }),
