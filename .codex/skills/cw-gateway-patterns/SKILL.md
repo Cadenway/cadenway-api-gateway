@@ -53,7 +53,7 @@ Every error leaves as `application/problem+json` (RFC 9457): `type`, `title`, `s
 - Windows per organization and token, one minute at most and never across a UTC month, are
   published as `api-usage.recorded.v1` through `EventPublisher.publishEnvelope` of the main entry
   point of `@cadenway/nest-messaging`, without an outbox: this gateway has no database. The record
-  `id` is the `Nats-Msg-Id` and is reused on every retry. Every closed window is published (16 at a time); only windows whose publication failed are capped, at 60. The broker connection opens in the background: the HTTP server never waits for NATS.
+  `id` is the `Nats-Msg-Id` and is reused on every retry. Every closed window is published (16 at a time); windows whose publication failed are capped at 60, and all unacknowledged windows at 5000. The broker connection opens in the background: the HTTP server never waits for NATS.
 - `API_USAGE_METERING_ENABLED` (default `false`) is the only reason the gateway connects to NATS.
 
 ## Decided, not built yet

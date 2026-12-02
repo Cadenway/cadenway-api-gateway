@@ -18,7 +18,7 @@ export function createApiUsageMonitorAdapter(
 ): ApiUsageMonitor {
   return {
     windowDropped(calls: number): void {
-      logger.warn({ droppedCalls: calls }, 'api usage window dropped: too many failed windows');
+      logger.warn({ droppedCalls: calls }, 'api usage window dropped beyond its cap');
     },
     publishingFailed(pendingWindows: number): void {
       logger.warn({ pendingWindows }, 'api usage cannot be published; windows kept pending');

@@ -33,9 +33,12 @@ services:
       INTEGRATION_SERVICE_URL: ${INTEGRATION_SERVICE_URL}
       SEARCH_SERVICE_URL: ${SEARCH_SERVICE_URL}
       # Metering of the personal API token calls for Billing (api-usage.recorded.v1). Off until the
-      # environment sets API_USAGE_METERING_ENABLED=true, once its NATS grants the api-gateway user
-      # (publish evt.api-usage.>) and holds API_GATEWAY_NATS_PASSWORD; off, the gateway opens no
-      # NATS connection and ignores the three NATS entries.
+      # environment sets API_USAGE_METERING_ENABLED=true, once it holds API_GATEWAY_NATS_PASSWORD
+      # and its NATS grants the api-gateway user: publish evt.api-usage.recorded.v1 (exactly),
+      # $JS.API.INFO, $JS.API.STREAM.NAMES and $JS.API.STREAM.INFO.EVENTS; subscribe
+      # _INBOX.api-gateway.> (the kit sets the inbox prefix to _INBOX.<NATS_USER>, for the
+      # JetStream acknowledgements). Off, the gateway opens no NATS connection and ignores the three
+      # NATS entries; on, it serves even while NATS is unreachable.
       API_USAGE_METERING_ENABLED: ${API_USAGE_METERING_ENABLED:-false}
       NATS_URL: ${NATS_URL:-}
       NATS_USER: api-gateway

@@ -12,6 +12,13 @@ export const API_USAGE_WINDOW_MS: number = 60_000;
  */
 export const API_USAGE_MAX_FAILED_WINDOWS: number = 60;
 
+/**
+ * Most closed windows an instance keeps unacknowledged, whatever their state (not attempted yet,
+ * in flight or failed): a bound on memory that a month boundary with a healthy broker stays far
+ * below. Beyond, the oldest window not in flight is dropped.
+ */
+export const API_USAGE_MAX_UNACKED_WINDOWS: number = 5000;
+
 /** Most publications in progress at once. */
 export const API_USAGE_PUBLISH_CONCURRENCY: number = 16;
 
@@ -47,8 +54,11 @@ interface ClosedWindow {
   /** Whether an attempt is in progress: a window is never sent twice at the same time. */
   inFlight: boolean;
 
-  /** Whether its last attempt failed: only such windows count toward the cap. */
+  /** Whether its last attempt failed: only such windows count toward the failed cap. */
   failed: boolean;
+
+  /** Whether it was dropped beyond a cap: an attempt already queued then skips it. */
+  dropped: boolean;
   // #endregion
 }
 
@@ -84,7 +94,9 @@ function nextUtcMonth(instant: number): number {
  *   wait for a later attempt, the pending windows of the contract. Beyond, the oldest failed
  *   window is dropped and its call count reported to the monitor. Many windows closing at once
  *   (a month boundary, a busy instance, a shutdown) are therefore all published while the broker
- *   answers. A crash loses every unacknowledged window, and `flush` gives them a bounded time on
+ *   answers. All unacknowledged windows together (not attempted yet, in flight or failed) are
+ *   also bounded, by `API_USAGE_MAX_UNACKED_WINDOWS`, beyond which the oldest one not in flight
+ *   is dropped and reported the same way. A crash loses every unacknowledged window, and `flush` gives them a bounded time on
  *   shutdown, so the count Billing receives is a lower bound, as the contract states.
  *
  * Nothing here throws to a caller that records a call: metering never fails a request.
@@ -94,8 +106,11 @@ export class ApiUsageMeter {
   /** The windows still counting, by organization and token. */
   private readonly open: Map<string, OpenWindow> = new Map<string, OpenWindow>();
 
-  /** The closed windows not yet acknowledged, oldest first. */
-  private readonly closed: ClosedWindow[] = [];
+  /** The closed windows not yet acknowledged, oldest first (a `Set` keeps insertion order). */
+  private readonly closed: Set<ClosedWindow> = new Set<ClosedWindow>();
+
+  /** Number of windows of `closed` whose last attempt failed. */
+  private failed: number = 0;
 
   /** The publication pass in progress, if any: one pass at a time bounds the concurrency. */
   private pass: Promise<void> | undefined;
@@ -110,12 +125,12 @@ export class ApiUsageMeter {
 
   /** Number of closed windows not yet acknowledged, failed or not attempted yet. */
   public get pendingWindows(): number {
-    return this.closed.length;
+    return this.closed.size;
   }
 
   /** Number of closed windows whose last attempt failed. */
   public get failedWindows(): number {
-    return this.closed.filter((window) => window.failed).length;
+    return this.failed;
   }
   // #endregion
 
@@ -201,26 +216,32 @@ export class ApiUsageMeter {
       this.close(key, window, now);
     }
     const deadline = now + budgetMs;
-    while (this.closed.length > 0 && this.clock() < deadline) {
+    while (this.closed.size > 0 && this.clock() < deadline) {
       const settled = await Promise.race([
         this.publishPending().then(() => true),
         pause(deadline - this.clock()).then(() => false),
       ]);
-      if (settled && this.closed.length > 0) {
+      if (settled && this.closed.size > 0) {
         await pause(Math.min(FLUSH_RETRY_PAUSE_MS, Math.max(0, deadline - this.clock())));
       }
     }
-    if (this.closed.length > 0) {
-      const calls = this.closed.reduce((sum, window) => sum + window.record.calls, 0);
-      this.monitor.windowsAbandoned(this.closed.length, calls);
+    if (this.closed.size > 0) {
+      let calls = 0;
+      for (const window of this.closed) {
+        calls += window.record.calls;
+      }
+      this.monitor.windowsAbandoned(this.closed.size, calls);
     }
   }
 
-  /** Turns an open window into a closed record waiting for its publication. */
+  /**
+   * Turns an open window into a closed record waiting for its publication, and enforces the bound
+   * of all unacknowledged windows.
+   */
   private close(key: string, window: OpenWindow, now: number): void {
     this.open.delete(key);
     const end = Math.min(window.end, Math.max(now, window.start + 1));
-    this.closed.push({
+    this.closed.add({
       record: {
         id: this.newId(),
         occurredAt: new Date(Math.max(now, end)).toISOString(),
@@ -232,18 +253,20 @@ export class ApiUsageMeter {
       },
       inFlight: false,
       failed: false,
+      dropped: false,
     });
+    this.dropOldest(this.closed.size - API_USAGE_MAX_UNACKED_WINDOWS, () => true);
   }
 
   /** Publishes the windows closed before the pass started, with a bounded number of workers. */
   private async runPass(): Promise<void> {
-    const batch = this.closed.filter((window) => !window.inFlight);
+    const batch = [...this.closed].filter((window) => !window.inFlight);
     let next = 0;
     const worker = async (): Promise<void> => {
       while (next < batch.length) {
         const window = batch[next];
         next += 1;
-        if (window !== undefined && this.closed.includes(window)) {
+        if (window !== undefined && !window.dropped) {
           await this.attempt(window);
         }
       }
@@ -266,37 +289,51 @@ export class ApiUsageMeter {
       acknowledged = false;
     }
     window.inFlight = false;
+    if (window.dropped) {
+      return;
+    }
     if (acknowledged) {
-      const index = this.closed.indexOf(window);
-      if (index >= 0) {
-        this.closed.splice(index, 1);
-      }
+      this.forget(window);
       if (this.failing) {
         this.failing = false;
         this.monitor.publishingRecovered(this.failedWindows);
       }
       return;
     }
-    window.failed = true;
-    this.dropBeyondCap();
+    if (!window.failed) {
+      window.failed = true;
+      this.failed += 1;
+    }
+    this.dropOldest(this.failed - API_USAGE_MAX_FAILED_WINDOWS, (candidate) => candidate.failed);
     if (!this.failing) {
       this.failing = true;
       this.monitor.publishingFailed(this.failedWindows);
     }
   }
 
-  /** Drops the oldest failed windows beyond `API_USAGE_MAX_FAILED_WINDOWS`, reporting each. */
-  private dropBeyondCap(): void {
-    let excess = this.failedWindows - API_USAGE_MAX_FAILED_WINDOWS;
-    for (let index = 0; excess > 0 && index < this.closed.length;) {
-      const window = this.closed[index];
-      if (window?.failed === true && !window.inFlight) {
-        this.closed.splice(index, 1);
+  /**
+   * Drops the oldest windows that match and are not in flight, `count` of them at most, reporting
+   * the call count of each.
+   */
+  private dropOldest(count: number, matches: (window: ClosedWindow) => boolean): void {
+    let excess = count;
+    for (const window of this.closed) {
+      if (excess <= 0) {
+        return;
+      }
+      if (!window.inFlight && matches(window)) {
+        window.dropped = true;
+        this.forget(window);
         excess -= 1;
         this.monitor.windowDropped(window.record.calls);
-      } else {
-        index += 1;
       }
+    }
+  }
+
+  /** Removes a window from the unacknowledged ones. */
+  private forget(window: ClosedWindow): void {
+    if (this.closed.delete(window) && window.failed) {
+      this.failed -= 1;
     }
   }
   // #endregion

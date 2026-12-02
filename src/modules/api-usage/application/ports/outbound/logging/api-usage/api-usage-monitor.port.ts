@@ -11,8 +11,8 @@ export interface ApiUsageMonitor {
    * Method windowDropped
    *
    * @description
-   * The oldest window whose publication failed was dropped because the instance already held the
-   * maximum number of failed windows: its calls will never reach Billing.
+   * The oldest window was dropped beyond a cap: the most failed windows kept for a later attempt,
+   * or the most unacknowledged windows of the instance. Its calls will never reach Billing.
    *
    * @param {number} calls - Calls of the dropped window.
    */
