@@ -354,6 +354,74 @@ export interface ProfileMediaPreparation {
   sizeBytes: ProfileMediaSizeBytes;
 }
 
+/**
+ * UUID v7 allocated by task-service for one upload reservation of an import file. Storage
+ * uses it as the identifier of the temporary source object. Knowing it grants no access.
+ */
+export type ImportUploadId = string;
+
+/**
+ * Name of the file as the person chose it, without a path; surrounding spaces are removed.
+ * `trello` requires the extension `.json`, `jira` and `csv` the extension `.csv`, ignoring
+ * case (`422 import.file-type-unsupported` otherwise).
+ * @minLength 5
+ * @maxLength 255
+ */
+export type ImportFileName = string;
+
+/**
+ * Media type of the file: `application/json` for `trello`, `text/csv` for `jira` and `csv`.
+ * Any other pairing answers `422 import.file-type-unsupported`.
+ */
+export type ImportContentType = typeof ImportContentType[keyof typeof ImportContentType];
+
+
+export const ImportContentType = {
+  'application/json': 'application/json',
+  'text/csv': 'text/csv',
+} as const;
+
+/**
+ * Exact length of the file in bytes, 20,971,520 (20 MiB) at most
+ * (`422 import.file-too-large` above). The transfer must send exactly this length.
+ * @minimum 1
+ * @maximum 20971520
+ */
+export type ImportFileSize = number;
+
+/**
+ * Trusted declaration the gateway copies from the task-service reservation when it asks
+ * Storage to sign the transfer of the same upload id.
+ */
+export interface SignImportSourceTransfer {
+  /** Expiry of the task-service reservation; the signed transfer never outlives it. */
+  expiresAt: string;
+  fileName: ImportFileName;
+  contentType: ImportContentType;
+  sizeBytes: ImportFileSize;
+}
+
+/**
+ * Signed form fields to append unchanged before the file part.
+ */
+export type ImportUploadFields = {[key: string]: string};
+
+/**
+ * Short-lived capability to send the file to Storage. Append every form field unchanged,
+ * then the file as the final part named `file`, and send the multipart POST without
+ * application credentials. Keep the URL and the fields out of logs.
+ */
+export interface ImportUpload {
+  uploadId: ImportUploadId;
+  method: 'POST';
+  /** Signed multipart destination, valid for at most five minutes. */
+  url: string;
+  /** Signed form fields to append unchanged before the file part. */
+  fields: ImportUploadFields;
+  /** Exclusive expiry of the signed transfer. */
+  expiresAt: string;
+}
+
 export type Schema = string;
 
 /**
@@ -433,6 +501,31 @@ export type ProfileMediaUploadRefusedResponse = Problem;
  * `storage.unavailable` when the dependency or durable media state is unavailable.
  */
 export type ProfileMediaUnavailableResponse = Problem;
+
+/**
+ * `import-source.not-found` for an unknown or deleted source, or one of another organization.
+ */
+export type ImportSourceNotFoundResponse = Problem;
+
+/**
+ * `idempotency.request-in-progress` while an equivalent signing runs, or
+ * `import-source.upload-expired` when the reservation expired before a transfer was signed.
+ */
+export type ImportSourceTransferConflictResponse = Problem;
+
+/**
+ * `import-source.file-too-large` above 20,971,520 bytes, `import-source.unsupported-type`
+ * for a media type other than `application/json` or `text/csv`, or `idempotency.key-reused`
+ * for another declaration of the same id.
+ */
+export type ImportSourceTransferRefusedResponse = Problem;
+
+/**
+ * `import-source.upload-not-ready` when the file never arrived, or
+ * `import-source.upload-metadata-mismatch` when its length or detected type differs from the
+ * declaration. Task-service fails the import with `file-missing` for both.
+ */
+export type ImportSourceStateConflictResponse = Problem;
 
 /**
  * `request.invalid` with `details.issues`.
@@ -632,7 +725,8 @@ const getReceiveUploadTransferInternalUrl = () => {
  * the `ticket` form field unchanged, followed by exactly one file part. Send no application
  * cookies, personal API token or internal token. The file part must match the exact byte
  * length and media type of the reservation. The maximum is 25 MiB for an attachment or
- * intake file and 5 MiB for an avatar or logo. The ticket expires at the original expiry,
+ * intake file, 20 MiB for an import file and 5 MiB for an avatar or logo. The ticket
+ * expires at the original expiry,
  * at most five minutes after issuance.
  *
  * Storage durably claims the ticket before sending one write to its object store. The claim
@@ -643,7 +737,8 @@ const getReceiveUploadTransferInternalUrl = () => {
  * restarting after a restore. Upload URLs, ticket values and file data are omitted from logs
  * and traces.
  *
- * This transfer alone does not publish an attachment or update the current image.
+ * This transfer alone does not publish an attachment, update the current image or start
+ * an import.
  * @summary Consume a temporary upload ticket
  */
 const receiveUploadTransferInternal = async (receiveUploadTransferInternalBody: ReceiveUploadTransferInternalBody, options?: RequestInit): Promise<receiveUploadTransferInternalResponse> => {
@@ -1095,6 +1190,125 @@ const prepareProfileMediaInternal = async (uploadId: ProfileMediaId,
 
 
 
+const getSignImportSourceTransferInternalUrl = (uploadId: string,) => {
+
+
+
+
+  return `/internal/v1/import-sources/${uploadId}/transfer`
+}
+
+/**
+ * The gateway calls only after task-service allocated this id for the verified actor,
+ * organization, declaration and expiry (`reserveImportUploadInternal`). Issues one multipart
+ * upload capability restricted to one staging key, the declared media type and the exact
+ * declared length, 20,971,520 bytes at most. A `ticket` form field selects the transfer
+ * accepted by `receiveUploadTransferInternal`. The capability expires at the reservation's
+ * expiry, at most five minutes after it. An authorized repeat for the same id and declaration
+ * returns the original response with the same expiry; another declaration for the id
+ * answers `422 idempotency.key-reused`. After the expiry, an id with no issued response is
+ * refused (`409 import-source.upload-expired`).
+ *
+ * An import source is not an attachment: it creates no attachment metadata or fact, is
+ * excluded from the storage quota and from the Billing usage snapshots, and is readable only
+ * by task-service. Storage deletes it on `deleteImportSourceInternal`, and in any case 48
+ * hours after the transfer expiry. Do not log the destination, the form fields or the file.
+ * Internal token: issuer `api-gateway`, actor `user`, organization required; the source is
+ * bound to that organization and uploader.
+ * @summary Sign the transfer of an import file reserved by task-service
+ */
+const signImportSourceTransferInternal = async (uploadId: string,
+    signImportSourceTransfer: SignImportSourceTransfer, options?: RequestInit): Promise<signImportSourceTransferInternalResponse> => {
+
+  const res = await fetchFn(getSignImportSourceTransferInternalUrl(uploadId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(signImportSourceTransfer)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: signImportSourceTransferInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as signImportSourceTransferInternalResponse
+}
+
+
+
+const getReadImportSourceInternalUrl = (uploadId: string,) => {
+
+
+
+
+  return `/internal/v1/import-sources/${uploadId}/content`
+}
+
+/**
+ * Streams the stored file of the organization's import source after checking that its length
+ * and media type match the declaration (a JSON or CSV detection, no further parsing). The
+ * analysis and the run of an import read it; each read returns the same immutable bytes.
+ * Internal token: issuer `task-service`, actor `{ type: system, id: task-service }`,
+ * organization required; a source of another organization answers
+ * `404 import-source.not-found`.
+ * @summary Read the bytes of an uploaded import file
+ */
+const readImportSourceInternal = async (uploadId: string, options?: RequestInit): Promise<readImportSourceInternalResponse> => {
+
+  const res = await fetchFn(getReadImportSourceInternalUrl(uploadId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.blob();
+  const data: readImportSourceInternalResponse['data'] = body as readImportSourceInternalResponse['data']
+  return { data, status: res.status, headers: res.headers } as readImportSourceInternalResponse
+}
+
+
+
+const getDeleteImportSourceInternalUrl = (uploadId: string,) => {
+
+
+
+
+  return `/internal/v1/import-sources/${uploadId}`
+}
+
+/**
+ * Deletes the stored file and any staged object of the import source, and fences a transfer
+ * not yet made. Deleting an absent or already deleted source answers `204` again.
+ * Internal token: issuer `task-service`, actor `{ type: system, id: task-service }`,
+ * organization required.
+ * @summary Delete an import file
+ */
+const deleteImportSourceInternal = async (uploadId: string, options?: RequestInit): Promise<deleteImportSourceInternalResponse> => {
+
+  const res = await fetchFn(getDeleteImportSourceInternalUrl(uploadId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: deleteImportSourceInternalResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as deleteImportSourceInternalResponse
+}
+
+
+
 const getGetAvatarImageInternalUrl = (assetId: ProfileMediaId,
     params: GetAvatarImageInternalParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -1387,7 +1601,7 @@ const resolveAttachmentSearchProjectionsInternal = async (resolveAttachmentSearc
 
 
 
-return { receiveUploadTransferInternal, getReceiveUploadTransferInternalUrl, startIntakeAttachmentUploadInternal, getStartIntakeAttachmentUploadInternalUrl, completeIntakeAttachmentUploadInternal, getCompleteIntakeAttachmentUploadInternalUrl, listTaskAttachmentsInternal, getListTaskAttachmentsInternalUrl, startTaskAttachmentUploadInternal, getStartTaskAttachmentUploadInternalUrl, getTaskAttachmentInternal, getGetTaskAttachmentInternalUrl, deleteTaskAttachmentInternal, getDeleteTaskAttachmentInternalUrl, completeTaskAttachmentUploadInternal, getCompleteTaskAttachmentUploadInternalUrl, getTaskAttachmentDownloadInternal, getGetTaskAttachmentDownloadInternalUrl, signProfileMediaTransferInternal, getSignProfileMediaTransferInternalUrl, prepareProfileMediaInternal, getPrepareProfileMediaInternalUrl, getAvatarImageInternal, getGetAvatarImageInternalUrl, getOrganizationLogoImageInternal, getGetOrganizationLogoImageInternalUrl, listLargestAttachmentsInternal, getListLargestAttachmentsInternalUrl, listBillingAttachmentUsageInternal, getListBillingAttachmentUsageInternalUrl, listAttachmentSearchProjectionsInternal, getListAttachmentSearchProjectionsInternalUrl, resolveAttachmentSearchProjectionsInternal, getResolveAttachmentSearchProjectionsInternalUrl };
+return { receiveUploadTransferInternal, getReceiveUploadTransferInternalUrl, startIntakeAttachmentUploadInternal, getStartIntakeAttachmentUploadInternalUrl, completeIntakeAttachmentUploadInternal, getCompleteIntakeAttachmentUploadInternalUrl, listTaskAttachmentsInternal, getListTaskAttachmentsInternalUrl, startTaskAttachmentUploadInternal, getStartTaskAttachmentUploadInternalUrl, getTaskAttachmentInternal, getGetTaskAttachmentInternalUrl, deleteTaskAttachmentInternal, getDeleteTaskAttachmentInternalUrl, completeTaskAttachmentUploadInternal, getCompleteTaskAttachmentUploadInternalUrl, getTaskAttachmentDownloadInternal, getGetTaskAttachmentDownloadInternalUrl, signProfileMediaTransferInternal, getSignProfileMediaTransferInternalUrl, prepareProfileMediaInternal, getPrepareProfileMediaInternalUrl, signImportSourceTransferInternal, getSignImportSourceTransferInternalUrl, readImportSourceInternal, getReadImportSourceInternalUrl, deleteImportSourceInternal, getDeleteImportSourceInternalUrl, getAvatarImageInternal, getGetAvatarImageInternalUrl, getOrganizationLogoImageInternal, getGetOrganizationLogoImageInternalUrl, listLargestAttachmentsInternal, getListLargestAttachmentsInternalUrl, listBillingAttachmentUsageInternal, getListBillingAttachmentUsageInternalUrl, listAttachmentSearchProjectionsInternal, getListAttachmentSearchProjectionsInternalUrl, resolveAttachmentSearchProjectionsInternal, getResolveAttachmentSearchProjectionsInternalUrl };
 };
 
 export type receiveUploadTransferInternalResponse204 = {
@@ -1878,6 +2092,131 @@ export type prepareProfileMediaInternalResponseError = (prepareProfileMediaInter
 };
 
 export type prepareProfileMediaInternalResponse = (prepareProfileMediaInternalResponseSuccess | prepareProfileMediaInternalResponseError)
+
+
+export type signImportSourceTransferInternalResponse200 = {
+  data: ImportUpload
+  status: 200
+}
+
+export type signImportSourceTransferInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type signImportSourceTransferInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type signImportSourceTransferInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type signImportSourceTransferInternalResponse409 = {
+  data: ImportSourceTransferConflictResponse
+  status: 409
+}
+
+export type signImportSourceTransferInternalResponse422 = {
+  data: ImportSourceTransferRefusedResponse
+  status: 422
+}
+
+export type signImportSourceTransferInternalResponse503 = {
+  data: UnavailableResponse
+  status: 503
+}
+
+export type signImportSourceTransferInternalResponseSuccess = (signImportSourceTransferInternalResponse200) & {
+  headers: Headers;
+};
+export type signImportSourceTransferInternalResponseError = (signImportSourceTransferInternalResponse400 | signImportSourceTransferInternalResponse401 | signImportSourceTransferInternalResponse403 | signImportSourceTransferInternalResponse409 | signImportSourceTransferInternalResponse422 | signImportSourceTransferInternalResponse503) & {
+  headers: Headers;
+};
+
+export type signImportSourceTransferInternalResponse = (signImportSourceTransferInternalResponseSuccess | signImportSourceTransferInternalResponseError)
+
+
+export type readImportSourceInternalResponse200 = {
+  data: Blob
+  status: 200
+}
+
+export type readImportSourceInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type readImportSourceInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type readImportSourceInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type readImportSourceInternalResponse404 = {
+  data: ImportSourceNotFoundResponse
+  status: 404
+}
+
+export type readImportSourceInternalResponse409 = {
+  data: ImportSourceStateConflictResponse
+  status: 409
+}
+
+export type readImportSourceInternalResponse503 = {
+  data: UnavailableResponse
+  status: 503
+}
+
+export type readImportSourceInternalResponseSuccess = (readImportSourceInternalResponse200) & {
+  headers: Headers;
+};
+export type readImportSourceInternalResponseError = (readImportSourceInternalResponse400 | readImportSourceInternalResponse401 | readImportSourceInternalResponse403 | readImportSourceInternalResponse404 | readImportSourceInternalResponse409 | readImportSourceInternalResponse503) & {
+  headers: Headers;
+};
+
+export type readImportSourceInternalResponse = (readImportSourceInternalResponseSuccess | readImportSourceInternalResponseError)
+
+
+export type deleteImportSourceInternalResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteImportSourceInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type deleteImportSourceInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type deleteImportSourceInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type deleteImportSourceInternalResponse503 = {
+  data: UnavailableResponse
+  status: 503
+}
+
+export type deleteImportSourceInternalResponseSuccess = (deleteImportSourceInternalResponse204) & {
+  headers: Headers;
+};
+export type deleteImportSourceInternalResponseError = (deleteImportSourceInternalResponse400 | deleteImportSourceInternalResponse401 | deleteImportSourceInternalResponse403 | deleteImportSourceInternalResponse503) & {
+  headers: Headers;
+};
+
+export type deleteImportSourceInternalResponse = (deleteImportSourceInternalResponseSuccess | deleteImportSourceInternalResponseError)
 
 
 export type getAvatarImageInternalResponse200 = {

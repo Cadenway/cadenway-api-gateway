@@ -3438,7 +3438,9 @@ export interface TaskDetailCore {
 }
 
 /**
- * Wizard screen. The import screen can be skipped and does not start an import.
+ * Wizard screen. The import screen can be skipped; saving it starts nothing. An import is
+ * started separately through `POST /v1/imports` (`openapi/public/imports.yaml`) into the
+ * provisioned space.
  */
 export type OnboardingWizardStep = typeof OnboardingWizardStep[keyof typeof OnboardingWizardStep];
 
@@ -4050,6 +4052,606 @@ export interface TaskStatusDurationSummary {
 export interface TaskStatusDurationResult {
   /** Null for a milestone. */
   summary: TaskStatusDurationSummary | null;
+}
+
+/**
+ * Tool the file comes from ("Outil d’origine"): `trello` ("Trello", a board JSON export),
+ * `jira` ("Jira", a Jira CSV export) or `csv` ("Fichier CSV", any CSV file with a header
+ * row). A closed input set: a later version adds a source as a new value of
+ * `ImportSourceValue` first.
+ */
+export type ImportSource = typeof ImportSource[keyof typeof ImportSource];
+
+
+export const ImportSource = {
+  trello: 'trello',
+  jira: 'jira',
+  csv: 'csv',
+} as const;
+
+/**
+ * Name of the file as the person chose it, without a path; surrounding spaces are removed.
+ * `trello` requires the extension `.json`, `jira` and `csv` the extension `.csv`, ignoring
+ * case (`422 import.file-type-unsupported` otherwise).
+ * @minLength 5
+ * @maxLength 255
+ */
+export type ImportFileName = string;
+
+/**
+ * Media type of the file: `application/json` for `trello`, `text/csv` for `jira` and `csv`.
+ * Any other pairing answers `422 import.file-type-unsupported`.
+ */
+export type ImportContentType = typeof ImportContentType[keyof typeof ImportContentType];
+
+
+export const ImportContentType = {
+  'application/json': 'application/json',
+  'text/csv': 'text/csv',
+} as const;
+
+/**
+ * Exact length of the file in bytes, 20,971,520 (20 MiB) at most
+ * (`422 import.file-too-large` above). The transfer must send exactly this length.
+ * @minimum 1
+ * @maximum 20971520
+ */
+export type ImportFileSize = number;
+
+/**
+ * Declaration of the file to upload before an import is created from it.
+ */
+export interface StartImportUpload {
+  source: ImportSource;
+  fileName: ImportFileName;
+  contentType: ImportContentType;
+  sizeBytes: ImportFileSize;
+}
+
+/**
+ * UUID v7 allocated by task-service for one upload reservation of an import file. Storage
+ * uses it as the identifier of the temporary source object. Knowing it grants no access.
+ */
+export type ImportUploadId = string;
+
+/**
+ * Reservation allocated by task-service for the verified caller and organization, before the
+ * gateway asks Storage to sign the transfer. Replays keep the same id and expiry.
+ */
+export interface ImportUploadReservation {
+  uploadId: ImportUploadId;
+  source: ImportSource;
+  fileName: ImportFileName;
+  contentType: ImportContentType;
+  sizeBytes: ImportFileSize;
+  /** Exclusive expiry of the transfer, five minutes after the reservation. */
+  expiresAt: string;
+}
+
+/**
+ * UUID v7 of an import.
+ */
+export type ImportId = string;
+
+/**
+ * Source of an import as a response reports it; a later version may add sources.
+ */
+export type ImportSourceValue = string;
+
+/**
+ * - `analyzing`: task-service reads and checks the file; nothing is written yet.
+ * - `ready`: `analysis` is available; the import waits for `start`, for 24 hours at most
+ *   after the first analysis. `POST /v1/imports/{importId}/columns` sends a `jira` or `csv`
+ *   import back to `analyzing` with other columns, and the next `ready` replaces `analysis`.
+ * - `queued`, `running`: started with `mapping`; `progress` counts the tasks prepared.
+ * - `completed`: everything was written in one transaction; `result` says what.
+ * - `failed`: `failure` says why; nothing was written into the space.
+ * - `cancelled`: cancelled before its write; nothing was written into the space.
+ * - `expired`: left `ready` for 24 hours; nothing was written and the file is deleted.
+ *
+ * `completed`, `failed`, `cancelled` and `expired` are terminal.
+ */
+export type ImportStatus = string;
+
+/**
+ * A list the import will create, in creation order.
+ */
+export interface ImportAnalysisList {
+  /** The board id, the Jira project key or the value of the CSV `list` column. */
+  sourceRef: string;
+  name: ListName;
+  /**
+     * Tasks and subtasks the list will receive, skipped items excluded.
+     * @minimum 0
+     */
+  taskCount: number;
+}
+
+/**
+ * A distinct status of the source, with the Cadenway status proposed for it.
+ */
+export interface ImportSourceStatus {
+  /**
+     * Trello list name, Jira status or CSV status cell, as found (trimmed).
+     * @minLength 1
+     * @maxLength 255
+     */
+  value: string;
+  /** @minimum 0 */
+  taskCount: number;
+  /**
+     * Status proposed from the name, never one the target space no longer uses, or `null`
+     * when none matches; the run then uses `todo` and adds the value as a label
+     * (`status-unmatched`).
+     */
+  suggestedStatus: StatusKey | null;
+}
+
+/**
+ * A distinct person of the source. task-service never matches people itself: the web
+ * application proposes a member for each from the member directory (e-mail address first,
+ * then a unique exact name) and sends the confirmed pairs in `memberMapping`.
+ */
+export interface ImportSourceMember {
+  /**
+     * Key to send back in `memberMapping`: the Trello `username`, the Jira account id (or
+     * the display name when the export has no id), or the CSV cell value.
+     * @minLength 1
+     * @maxLength 255
+     */
+  value: string;
+  /**
+     * Name shown in the source, when the file gives one.
+     * @maxLength 255
+     * @nullable
+     */
+  displayName: string | null;
+  /**
+     * E-mail address, only when the file itself contains one (a CSV cell).
+     * @maxLength 254
+     * @nullable
+     */
+  email: string | null;
+  /**
+     * Tasks this person is assigned to in the source.
+     * @minimum 0
+     */
+  taskCount: number;
+  /**
+     * Comments this person wrote in the source.
+     * @minimum 0
+     */
+  commentCount: number;
+}
+
+/**
+ * Field a column is read as (see `ImportField`); a later version may add fields.
+ */
+export type ImportFieldValue = string;
+
+/**
+ * A column of a `jira` or `csv` file, with the field the analysis read it as: recognized
+ * from its header by the first analysis, or set by `POST /v1/imports/{importId}/columns`.
+ * `analysis.statuses` and `analysis.members` come from the columns read as `status` and
+ * `assignees` here, so they always match the fields the run will use.
+ */
+export interface ImportSourceColumn {
+  /**
+     * Zero-based position of the column.
+     * @minimum 0
+     * @maximum 99
+     */
+  index: number;
+  /**
+     * Header cell, trimmed.
+     * @maxLength 255
+     */
+  header: string;
+  /** Field the analysis read the column as, or `null` when the column is ignored. */
+  field: ImportFieldValue | null;
+  /**
+     * The first three non-empty cells of the column, each cut to 100 characters.
+     * @maxItems 3
+     * @items.maxLength 100
+     */
+  samples: string[];
+}
+
+/**
+ * What the file holds, read without writing anything. Counts already exclude the items the
+ * run will skip (archived cards, rows without a name).
+ */
+export interface ImportAnalysis {
+  /**
+     * Top-level tasks to create.
+     * @minimum 0
+     */
+  taskCount: number;
+  /**
+     * Subtasks to create.
+     * @minimum 0
+     */
+  subtaskCount: number;
+  /** @minimum 0 */
+  commentCount: number;
+  /** @minimum 0 */
+  checklistItemCount: number;
+  /**
+     * Source items that will not become tasks; the report gives each reason.
+     * @minimum 0
+     */
+  skippedCount: number;
+  /**
+     * Attachments referenced by the source, which are never copied.
+     * @minimum 0
+     */
+  attachmentCount: number;
+  /**
+     * @minItems 1
+     * @maxItems 20
+     */
+  lists: ImportAnalysisList[];
+  /**
+     * The 200 most used distinct source statuses, most used first: Trello lists, the Jira
+     * `Status` column, or the CSV column read as `status`.
+     * @maxItems 200
+     */
+  statuses: ImportSourceStatus[];
+  /**
+     * Distinct statuses beyond the first 200, which cannot be mapped: their tasks are created
+     * in `todo` with the value as a label (`status-unmatched`).
+     * @minimum 0
+     */
+  statusesOmitted: number;
+  /**
+     * The 200 most used distinct source people, most used first: Trello card members and
+     * comment authors, Jira assignees and comment authors, or the values of the CSV column
+     * read as `assignees`, split on `,` and `;`.
+     * @maxItems 200
+     */
+  members: ImportSourceMember[];
+  /**
+     * People beyond the first 200, who cannot be mapped and stay unassigned.
+     * @minimum 0
+     */
+  membersOmitted: number;
+  /**
+     * The columns of a `jira` or `csv` file in order; empty for `trello`.
+     * @maxItems 100
+     */
+  columns: ImportSourceColumn[];
+}
+
+export interface ImportStatusMapping {
+  /**
+     * A `value` of `analysis.statuses`.
+     * @minLength 1
+     * @maxLength 255
+     */
+  value: string;
+  status: StatusKey;
+}
+
+export interface ImportMemberMapping {
+  /**
+     * A `value` of `analysis.members`.
+     * @minLength 1
+     * @maxLength 255
+     */
+  value: string;
+  /**
+     * Account of a current member of the organization other than a guest
+     * (`422 import.member-invalid` otherwise, with `details.userIds`). The write
+     * transaction checks every mapped account again against task-service's membership
+     * state, read in that transaction: an account no longer an active member, or now a
+     * guest, is not assigned (`member-no-longer-eligible`) and the import continues; when
+     * that state cannot be read, the import fails with `membership-unavailable` and writes
+     * nothing.
+     */
+  userId: string;
+}
+
+/**
+ * The status and member mapping the run applies to the current analysis. Every member is
+ * optional: an omitted status takes its `suggestedStatus`, an omitted person stays
+ * unassigned. Columns are not mapped here: `POST /v1/imports/{importId}/columns` analyzes
+ * the file again first, so that `analysis.statuses` and `analysis.members` list the values
+ * of the columns the run will read. Refusals answer `422 import.mapping-invalid` with
+ * `details.issues`: a value absent from `analysis.statuses` or `analysis.members`, or a
+ * value given twice. A status the target space no longer uses answers
+ * `422 import.status-hidden` with `details.statuses` (the hidden keys) and
+ * `details.values` (the source values mapped to them); a suggested status hidden since the
+ * analysis is not refused: like any status hidden before the write, it falls back to `todo`
+ * (`status-hidden`). Mapped accounts are checked as `ImportMemberMapping` says, then again
+ * in the write transaction.
+ */
+export interface ImportStart {
+  /** @maxItems 200 */
+  statusMapping?: ImportStatusMapping[];
+  /** @maxItems 200 */
+  memberMapping?: ImportMemberMapping[];
+}
+
+/**
+ * Tasks prepared so far during `queued` and `running`; the write happens at the end.
+ */
+export interface ImportProgress {
+  /** @minimum 0 */
+  done: number;
+  /** @minimum 0 */
+  total: number;
+}
+
+export interface ImportCreatedList {
+  listId: string;
+  name: ListName;
+}
+
+/**
+ * `skipped`: no task was created for the item; `adjusted`: created with a change.
+ */
+export type ImportIssueOutcome = string;
+
+/**
+ * Why a source item was skipped or adjusted:
+ *
+ * - skipped: `archived` (archived Trello card, or card of an archived Trello list),
+ *   `name-missing` (no name once trimmed), `row-malformed` (a CSV row whose cells do not
+ *   parse), `duplicate-source-id` (a second row with the same `sourceId`);
+ * - adjusted: `parent-missing` (parent absent or in a cycle: created top-level),
+ *   `depth-exceeded` (attached to its level-2 ancestor), `subtask-limit` (the 26th direct
+ *   subtask and beyond are created top-level), `status-unmatched` (created as `todo`, the
+ *   source value added as a label), `status-hidden` (its mapped or suggested status was
+ *   hidden in the space before the write: created as `todo`, the source value added as a
+ *   label), `priority-unmatched` (created as `moyenne`), `member-unmatched` (left
+ *   unassigned), `member-no-longer-eligible` (a mapped account that was no longer an active
+ *   member, or had become a guest, at the write: not assigned), `date-unreadable`, `estimate-unreadable` (field
+ *   left empty), `name-truncated` (300 characters), `description-truncated` (50,000),
+ *   `label-truncated` (32), `label-limit` (labels beyond 20 dropped), `assignee-limit`
+ *   (assignees beyond 20 dropped), `checklist-limit` (items beyond 100 dropped),
+ *   `checklist-item-truncated` (300), `comment-truncated` (5,000), `comment-limit`
+ *   (comments beyond 20,000 per import dropped), `attachment-dropped` (attachments are not
+ *   copied).
+ */
+export type ImportIssueCode = string;
+
+/**
+ * One skipped or adjusted source item.
+ */
+export interface ImportIssue {
+  /**
+     * Trello card short link, Jira issue key, or the CSV `sourceId` of the row.
+     * @maxLength 255
+     */
+  sourceRef: string;
+  /**
+     * One-based line of the row in a `jira` or `csv` file; `null` for `trello`.
+     * @minimum 1
+     * @nullable
+     */
+  line: number | null;
+  outcome: ImportIssueOutcome;
+  code: ImportIssueCode;
+  /** Key of the task created for the item; `null` when it was skipped. */
+  taskKey: TaskKey | null;
+}
+
+/**
+ * What a completed import wrote, in the order of the source.
+ */
+export interface ImportResult {
+  /**
+     * The lists created, in creation order; the first opens after the import.
+     * @minItems 1
+     * @maxItems 20
+     */
+  lists: ImportCreatedList[];
+  /**
+     * Top-level tasks created.
+     * @minimum 0
+     */
+  tasksCreated: number;
+  /** @minimum 0 */
+  subtasksCreated: number;
+  /** @minimum 0 */
+  commentsCreated: number;
+  /** @minimum 0 */
+  checklistItemsCreated: number;
+  /**
+     * Source items for which no task was created ("ligne ignorée").
+     * @minimum 0
+     */
+  skippedCount: number;
+  /**
+     * Tasks created with at least one adjustment.
+     * @minimum 0
+     */
+  adjustedCount: number;
+  /**
+     * The first 50 issues, skipped first; the report lists all of them.
+     * @maxItems 50
+     */
+  issues: ImportIssue[];
+  /**
+     * Issues beyond the first 50, available in the report.
+     * @minimum 0
+     */
+  issuesOmitted: number;
+}
+
+/**
+ * - `file-missing`: the transfer never reached Storage before the reservation expired, or
+ *   the stored file no longer matches its declaration.
+ * - `file-unreadable`: not UTF-8 (a byte order mark is allowed), not valid JSON, or a CSV
+ *   that does not parse.
+ * - `format-unrecognized`: valid JSON that is not a Trello board export, or a CSV without a
+ *   header row or, for `jira`, without a `Summary` column.
+ * - `task-limit-exceeded`: more than 5,000 tasks and subtasks (`details` is not given;
+ *   the person splits the file).
+ * - `list-limit-exceeded`: more than 20 lists (Jira projects or CSV `list` values).
+ * - `column-limit-exceeded`: more than 100 columns.
+ * - `space-unavailable`: the space was deleted, or the caller lost `edit` on it or left
+ *   the organization, before the write.
+ * - `membership-unavailable`: the write transaction could not read the membership state
+ *   needed to check the mapped accounts; it fails closed and writes nothing. The person may
+ *   start a new import.
+ * - `timed-out`: the analysis or the run exceeded 10 minutes.
+ * - `internal-error`: anything else; the person may start a new import.
+ */
+export type ImportFailureCode = string;
+
+export interface ImportFailure {
+  code: ImportFailureCode;
+}
+
+/**
+ * An import of the caller in the current organization. Only the person who created it
+ * reads, starts or cancels it. It stays readable for 30 days after it ends.
+ */
+export interface Import {
+  id: ImportId;
+  source: ImportSourceValue;
+  fileName: ImportFileName;
+  sizeBytes: ImportFileSize;
+  /** Space that receives the import. */
+  spaceId: string;
+  status: ImportStatus;
+  /** Available from `ready` on; `null` while `analyzing` or after a failed analysis. */
+  analysis: ImportAnalysis | null;
+  /** The body of `start`, from `queued` on; `null` before. */
+  mapping: ImportStart | null;
+  /** During `queued` and `running`; `null` otherwise. */
+  progress: ImportProgress | null;
+  /** When `completed`; `null` otherwise. */
+  result: ImportResult | null;
+  /** When `failed`; `null` otherwise. */
+  failure: ImportFailure | null;
+  createdAt: string;
+  updatedAt: string;
+  /**
+     * While `ready`, when it expires unstarted; once terminal, when it stops being readable
+     * (30 days after it ended). In the other states, the deadline of the current phase.
+     */
+  expiresAt: string;
+  /**
+     * Version of the import, returned as `ETag`; every change of state increments it.
+     * @minimum 1
+     */
+  version: number;
+}
+
+/**
+ * The caller's imports in the current organization, newest first by `(createdAt,id)`.
+ */
+export interface ImportPage {
+  items: Import[];
+  nextCursor: NextCursor | null;
+}
+
+/**
+ * How a numeric date such as `03/11/2026` of a `jira` or `csv` file is read: `day-first`
+ * (3 November, the default) or `month-first` (11 March). ISO 8601 dates and Jira dates with a
+ * month name are unambiguous and ignore it. A `trello` file carries ISO 8601 instants only.
+ */
+export type ImportDateOrder = typeof ImportDateOrder[keyof typeof ImportDateOrder];
+
+
+export const ImportDateOrder = {
+  'day-first': 'day-first',
+  'month-first': 'month-first',
+} as const;
+
+/**
+ * Creates an import from an uploaded file into an existing space. The analysis starts at
+ * once; nothing is written into the space before `POST /v1/imports/{importId}/start`.
+ */
+export interface ImportCreation {
+  uploadId: ImportUploadId;
+  /**
+     * Space that receives the lists and tasks: the caller needs `edit` on it, as to create
+     * a list. The first-launch wizard passes the space `finishOnboarding` provisioned.
+     */
+  spaceId: string;
+  /**
+     * IANA time zone of the person (`Europe/Paris`), used to turn source instants (Trello
+     * due dates, Jira dates with a time) into calendar dates and to date comment headers.
+     * An unknown zone answers `400 request.invalid`.
+     * @minLength 1
+     * @maxLength 64
+     */
+  timeZone: string;
+  dateOrder?: ImportDateOrder;
+}
+
+/**
+ * What a column of a `jira` or `csv` file is read as:
+ *
+ * - every source: `name` (required, once), `description`, `status`, `priority`,
+ *   `assignees`, `labels`, `dueDate`, `startDate`, `estimate` (seconds for `jira`, minutes
+ *   or hours and minutes for `csv`), `list` (the list of the row, the project for `jira`),
+ *   `sourceId` (the row's own identifier, the `Issue id` for `jira`), `parentSourceId`
+ *   (the identifier of its parent row, which makes it a subtask) and `reference` (the
+ *   identifier shown in the report as `sourceRef`, the `Issue key` for `jira`; `sourceId`
+ *   when no column carries it);
+ * - `jira` only (`422 import.mapping-invalid` for `csv`): `statusCategory` (refines the
+ *   suggested status), `resolution` (the cancel reason of a task mapped to `cancelled`),
+ *   `assigneeName` (the display name paired with `assignees`, shown as
+ *   `analysis.members[].displayName`) and `comment` (`<date>;<author account id>;<text>`).
+ *
+ * `labels` and `comment` may be given to several columns, whose values are combined in
+ * column order, as Jira repeats them; every other field goes to one column at most.
+ */
+export type ImportField = typeof ImportField[keyof typeof ImportField];
+
+
+export const ImportField = {
+  name: 'name',
+  description: 'description',
+  status: 'status',
+  priority: 'priority',
+  assignees: 'assignees',
+  labels: 'labels',
+  dueDate: 'dueDate',
+  startDate: 'startDate',
+  estimate: 'estimate',
+  list: 'list',
+  sourceId: 'sourceId',
+  parentSourceId: 'parentSourceId',
+  reference: 'reference',
+  statusCategory: 'statusCategory',
+  resolution: 'resolution',
+  assigneeName: 'assigneeName',
+  comment: 'comment',
+} as const;
+
+export interface ImportColumnMapping {
+  /**
+     * An `index` of `analysis.columns`.
+     * @minimum 0
+     * @maximum 99
+     */
+  index: number;
+  field: ImportField;
+}
+
+/**
+ * Reads a `jira` or `csv` file again with these fields. Replaces the fields of the current
+ * analysis entirely, for both sources: the columns not listed are ignored. The first
+ * analysis of a `jira` file reads every Jira column, the Jira-only ones included
+ * (`Status Category`, `Resolution`, `Assignee`, `Comment`, `Issue key`, `Project name`), as
+ * a field of `ImportField`, so sending back `analysis.columns` with one change keeps every
+ * other reading; a Jira column left out is ignored like any other. Exactly one column
+ * carries `name`; only `labels` and `comment` go to several columns. Refusals answer
+ * `422 import.mapping-invalid` with `details.issues`: an index absent from
+ * `analysis.columns`, an index given twice, another field given to two columns, no `name`,
+ * a `jira`-only field for a `csv` import, or any column mapping for a `trello` import.
+ */
+export interface ImportColumns {
+  /**
+     * @minItems 1
+     * @maxItems 100
+     */
+  columnMapping: ImportColumnMapping[];
 }
 
 /**
@@ -4834,6 +5436,72 @@ export type AttachmentTaskNotFoundResponse = Problem;
  * `details.key` names the target task.
  */
 export type AttachmentTaskArchivedResponse = Problem;
+
+/**
+ * - `organization.role-forbidden`: a guest does not import;
+ * - `access.role-insufficient`: the actor sees the target space without `edit` on it;
+ *   `details.role` is their role there, `details.requiredRole` is `edit`;
+ * - `auth.issuer-not-allowed`, `auth.actor-not-allowed`, `auth.organization-required`: see
+ *   the internal token.
+ */
+export type ImportSpaceWriteForbiddenResponse = Problem;
+
+/**
+ * `import.not-found` for an unknown import, another person's, or one ended more than 30 days
+ * ago; `organization.not-found`, see `OrganizationNotFound`.
+ */
+export type ImportNotFoundResponse = Problem;
+
+/**
+ * `space.not-found` for a space the actor does not see, `import.upload-not-found` for an
+ * unknown, lapsed or foreign reservation, or `organization.not-found`.
+ */
+export type ImportCreationTargetNotFoundResponse = Problem;
+
+/**
+ * `idempotency.request-in-progress`, or `import.upload-limit-reached` when the actor already
+ * holds 5 unused reservations in the organization.
+ */
+export type ImportUploadConflictResponse = Problem;
+
+/**
+ * `import.file-too-large` above 20,971,520 bytes, `import.file-type-unsupported` for an
+ * extension or media type that does not fit the source, or `idempotency.key-reused`.
+ */
+export type ImportUploadRefusedResponse = Problem;
+
+/**
+ * `idempotency.request-in-progress`, `import.upload-used` when an import already came from
+ * the reservation, or `import.already-active` with `details.importId` when another import
+ * of the actor in the organization is not terminal.
+ */
+export type ImportCreationConflictResponse = Problem;
+
+/**
+ * `import.not-ready` while `analyzing`, `import.already-started` once started (for `start`,
+ * only with another body), or `import.ended` with `details.status` once `failed`,
+ * `cancelled` or `expired`.
+ */
+export type ImportStartConflictResponse = Problem;
+
+/**
+ * `import.not-cancellable` with `details.status` once the write transaction has begun or the
+ * import is `completed`, `failed` or `expired`.
+ */
+export type ImportNotCancellableResponse = Problem;
+
+/**
+ * `import.report-unavailable` with `details.status` for an import not `completed`.
+ */
+export type ImportReportUnavailableResponse = Problem;
+
+/**
+ * `import.mapping-invalid` with `details.issues`, `import.member-invalid` with
+ * `details.userIds` for accounts that are not current members other than guests, or
+ * `import.status-hidden` with `details.statuses` and `details.values` for a mapping to a
+ * status the space no longer uses.
+ */
+export type ImportMappingRefusedResponse = Problem;
 
 /**
  * `organization.not-found`: task-service does not hold the actor as a member of the
@@ -5765,6 +6433,17 @@ export type GetHomeInternalParams = {
    * tasks, the tasks due that day and the current sprints are counted against it.
    */
   today: TodayParameter;
+};
+
+export type ListImportsInternalParams = {
+  /** Opaque cursor taken from the `nextCursor` of the previous page. */
+  cursor?: CursorParameter;
+  /**
+   * Page size.
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: LimitParameter;
 };
 
 export type ListSpaceGrantsInternalParams = {
@@ -9406,6 +10085,316 @@ const finishOnboardingInternal = async (userId: string,
 
 
 
+const getReserveImportUploadInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/import-uploads`
+}
+
+/**
+ * Allocates an upload id and a five-minute expiry for the actor's declared file, as
+ * `POST /v1/import-uploads` says, before the gateway asks Storage to sign the transfer with
+ * `signImportSourceTransferInternal`. Refuses a guest (`403 organization.role-forbidden`),
+ * a sixth unused reservation (`409 import.upload-limit-reached`), an oversized file
+ * (`422 import.file-too-large`) and an extension or media type that does not fit the
+ * source (`422 import.file-type-unsupported`). A reservation lapses one hour after it was
+ * made unless an import was created from it. The gateway forwards the Idempotency-Key; a
+ * matching replay returns the original reservation and expiry.
+ * Internal token: issuer `api-gateway`, actor `user`, organization required.
+ * @summary Reserve the upload of an import file
+ */
+const reserveImportUploadInternal = async (startImportUpload: StartImportUpload, options?: RequestInit): Promise<reserveImportUploadInternalResponse> => {
+
+  const res = await fetchFn(getReserveImportUploadInternalUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(startImportUpload)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: reserveImportUploadInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as reserveImportUploadInternalResponse
+}
+
+
+
+const getCreateImportInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/imports`
+}
+
+/**
+ * Creates the import in `analyzing`, as `POST /v1/imports` says, in the tenant transaction
+ * that consumes the reservation, and schedules its analysis job. The job reads the file with
+ * `readImportSourceInternal` of storage-service, under the `task-service` issuer and system
+ * actor in the same organization, and stores the analysis; nothing is written into the
+ * space before start. The gateway forwards the Idempotency-Key; a matching replay returns
+ * the original response.
+ * Internal token: issuer `api-gateway`, actor `user`, organization required.
+ * @summary Create an import from an uploaded file
+ */
+const createImportInternal = async (importCreation: ImportCreation, options?: RequestInit): Promise<createImportInternalResponse> => {
+
+  const res = await fetchFn(getCreateImportInternalUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(importCreation)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: createImportInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as createImportInternalResponse
+}
+
+
+
+const getListImportsInternalUrl = (params?: ListImportsInternalParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/internal/v1/imports?${stringifiedParams}` : `/internal/v1/imports`
+}
+
+/**
+ * Lists the actor's own imports in the organization, newest first by `(createdAt,id)`, as
+ * `GET /v1/imports` says. The opaque cursor is bound to the actor, the organization and the
+ * ordering.
+ * Internal token: issuer `api-gateway`, actor `user`, organization required.
+ * @summary List the actor's imports
+ */
+const listImportsInternal = async (params?: ListImportsInternalParams, options?: RequestInit): Promise<listImportsInternalResponse> => {
+
+  const res = await fetchFn(getListImportsInternalUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listImportsInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listImportsInternalResponse
+}
+
+
+
+const getGetImportInternalUrl = (importId: string,) => {
+
+
+
+
+  return `/internal/v1/imports/${importId}`
+}
+
+/**
+ * Reads one of the actor's imports, as `GET /v1/imports/{importId}` says.
+ * Internal token: issuer `api-gateway`, actor `user`, organization required.
+ * @summary Read an import
+ */
+const getImportInternal = async (importId: string, options?: RequestInit): Promise<getImportInternalResponse> => {
+
+  const res = await fetchFn(getGetImportInternalUrl(importId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getImportInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getImportInternalResponse
+}
+
+
+
+const getRemapImportColumnsInternalUrl = (importId: string,) => {
+
+
+
+
+  return `/internal/v1/imports/${importId}/columns`
+}
+
+/**
+ * Records the column fields of a `ready` `jira` or `csv` import, returns it to `analyzing`
+ * and schedules its analysis job again, as `POST /v1/imports/{importId}/columns` says. The
+ * job reads the file from Storage and replaces the analysis; the distinct values of the
+ * columns read as `status` and `assignees` (200 most used of each) become the only values
+ * `start` accepts. Fields equal to the current ones change nothing. The condition compares
+ * the import version.
+ * Internal token: issuer `api-gateway`, actor `user`, organization required.
+ * @summary Analyze a ready CSV or Jira import again with other columns
+ */
+const remapImportColumnsInternal = async (importId: string,
+    importColumns: ImportColumns, options?: RequestInit): Promise<remapImportColumnsInternalResponse> => {
+
+  const res = await fetchFn(getRemapImportColumnsInternalUrl(importId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(importColumns)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: remapImportColumnsInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as remapImportColumnsInternalResponse
+}
+
+
+
+const getStartImportInternalUrl = (importId: string,) => {
+
+
+
+
+  return `/internal/v1/imports/${importId}/start`
+}
+
+/**
+ * Validates the mapping against the stored analysis, the current members and the statuses
+ * the space uses, records it and queues the run job, as `POST /v1/imports/{importId}/start`
+ * says. The run reads the file again from Storage, prepares every list, task, checklist item
+ * and comment in memory, then writes them in one tenant transaction that rechecks the space
+ * and the actor's `edit`, reads the space's statuses and the membership state of every
+ * mapped account in that same transaction (a hidden status falls back to `todo` with
+ * `status-hidden`; an account no longer an active member, or now a guest, is not assigned,
+ * with `member-no-longer-eligible`; an unreadable membership state rolls back and fails the
+ * import with `membership-unavailable`), takes the keys of the space, records each creation in the activity logs and appends
+ * `list.created.v1` and `task.created.v1` (with `importId`) to the outbox, without
+ * `task.assigned.v1` or `comment.created.v1`. After the import ends, task-service deletes the
+ * file with `deleteImportSourceInternal`. The condition compares the import version.
+ * Internal token: issuer `api-gateway`, actor `user`, organization required.
+ * @summary Start a ready import with its mapping
+ */
+const startImportInternal = async (importId: string,
+    importStart: ImportStart, options?: RequestInit): Promise<startImportInternalResponse> => {
+
+  const res = await fetchFn(getStartImportInternalUrl(importId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(importStart)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: startImportInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as startImportInternalResponse
+}
+
+
+
+const getCancelImportInternalUrl = (importId: string,) => {
+
+
+
+
+  return `/internal/v1/imports/${importId}/cancel`
+}
+
+/**
+ * Cancels the import before its write transaction begins, as
+ * `POST /v1/imports/{importId}/cancel` says; a run job that finds the import cancelled stops
+ * without writing. Then deletes the file with `deleteImportSourceInternal`. The condition
+ * compares the import version.
+ * Internal token: issuer `api-gateway`, actor `user`, organization required.
+ * @summary Cancel an import before it writes
+ */
+const cancelImportInternal = async (importId: string,
+    emptyRequest: EmptyRequest, options?: RequestInit): Promise<cancelImportInternalResponse> => {
+
+  const res = await fetchFn(getCancelImportInternalUrl(importId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(emptyRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: cancelImportInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as cancelImportInternalResponse
+}
+
+
+
+const getGetImportReportInternalUrl = (importId: string,) => {
+
+
+
+
+  return `/internal/v1/imports/${importId}/report`
+}
+
+/**
+ * Streams the CSV report of a `completed` import, as `GET /v1/imports/{importId}/report`
+ * says, from the outcomes task-service kept for each source item, with the spreadsheet-safe
+ * encoding of every `sourceRef` cell that route specifies; the gateway relays the body and
+ * `Content-Disposition` unchanged.
+ * Internal token: issuer `api-gateway`, actor `user`, organization required.
+ * @summary Stream the report of a completed import
+ */
+const getImportReportInternal = async (importId: string, options?: RequestInit): Promise<getImportReportInternalResponse> => {
+
+  const res = await fetchFn(getGetImportReportInternalUrl(importId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+  const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getImportReportInternalResponse['data'] = body ? (contentType.includes('json') ? JSON.parse(body) : body) : {}
+  return { data, status: res.status, headers: res.headers } as getImportReportInternalResponse
+}
+
+
+
 const getListSpaceGrantsInternalUrl = (spaceId: string,
     params?: ListSpaceGrantsInternalParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -12081,7 +13070,7 @@ const releaseIntakeAttachmentInternal = async (publicKey: string,
 
 
 
-return { listTaskSearchProjectionsInternal, getListTaskSearchProjectionsInternalUrl, resolveTaskSearchProjectionsInternal, getResolveTaskSearchProjectionsInternalUrl, resolveTaskSearchAccessInternal, getResolveTaskSearchAccessInternalUrl, getOrganizationCountsInternal, getGetOrganizationCountsInternalUrl, createSpaceInternal, getCreateSpaceInternalUrl, listSpacesInternal, getListSpacesInternalUrl, getSpaceInternal, getGetSpaceInternalUrl, updateSpaceInternal, getUpdateSpaceInternalUrl, deleteSpaceInternal, getDeleteSpaceInternalUrl, listSpaceMilestonesInternal, getListSpaceMilestonesInternalUrl, getSpaceOverviewInternal, getGetSpaceOverviewInternalUrl, createListInternal, getCreateListInternalUrl, listListsInternal, getListListsInternalUrl, getListInternal, getGetListInternalUrl, updateListInternal, getUpdateListInternalUrl, deleteListInternal, getDeleteListInternalUrl, duplicateListInternal, getDuplicateListInternalUrl, getSprintReportInternal, getGetSprintReportInternalUrl, getListWorkloadInternal, getGetListWorkloadInternalUrl, queryGetListWorkloadInternal, getQueryGetListWorkloadInternalUrl, getListTimesheetInternal, getGetListTimesheetInternalUrl, exportListTasksInternal, getExportListTasksInternalUrl, queryExportListTasksInternal, getQueryExportListTasksInternalUrl, getListCountsInternal, getGetListCountsInternalUrl, listListActivityInternal, getListListActivityInternalUrl, queryListListActivityInternal, getQueryListListActivityInternalUrl, createTaskInternal, getCreateTaskInternalUrl, listTasksInternal, getListTasksInternalUrl, queryListTasksInternal, getQueryListTasksInternalUrl, countTaskGroupsInternal, getCountTaskGroupsInternalUrl, queryCountTaskGroupsInternal, getQueryCountTaskGroupsInternalUrl, executeBulkTaskActionInternal, getExecuteBulkTaskActionInternalUrl, getTaskVisibilityInternal, getGetTaskVisibilityInternalUrl, getTaskInternal, getGetTaskInternalUrl, updateTaskInternal, getUpdateTaskInternalUrl, applyGitTaskStatusActionInternal, getApplyGitTaskStatusActionInternalUrl, applyAutomationTaskActionInternal, getApplyAutomationTaskActionInternalUrl, applyAutomationTaskCommentInternal, getApplyAutomationTaskCommentInternalUrl, authorizeAutomationNotificationInternal, getAuthorizeAutomationNotificationInternalUrl, assignTaskInternal, getAssignTaskInternalUrl, unassignTaskInternal, getUnassignTaskInternalUrl, addTaskLabelInternal, getAddTaskLabelInternalUrl, removeTaskLabelInternal, getRemoveTaskLabelInternalUrl, duplicateTaskInternal, getDuplicateTaskInternalUrl, getTaskDetailInternal, getGetTaskDetailInternalUrl, listTaskTimeEntriesInternal, getListTaskTimeEntriesInternalUrl, createTaskTimeEntryInternal, getCreateTaskTimeEntryInternalUrl, getTaskTimeEntryInternal, getGetTaskTimeEntryInternalUrl, deleteTaskTimeEntryInternal, getDeleteTaskTimeEntryInternalUrl, getTaskTimeSummaryInternal, getGetTaskTimeSummaryInternalUrl, getTaskStatusDurationsInternal, getGetTaskStatusDurationsInternalUrl, getTaskApprovalInternal, getGetTaskApprovalInternalUrl, requestTaskApprovalInternal, getRequestTaskApprovalInternalUrl, voteOnTaskApprovalInternal, getVoteOnTaskApprovalInternalUrl, withdrawTaskApprovalVoteInternal, getWithdrawTaskApprovalVoteInternalUrl, listTaskCommentsInternal, getListTaskCommentsInternalUrl, createTaskCommentInternal, getCreateTaskCommentInternalUrl, getTaskCommentInternal, getGetTaskCommentInternalUrl, updateTaskCommentInternal, getUpdateTaskCommentInternalUrl, deleteTaskCommentInternal, getDeleteTaskCommentInternalUrl, listTaskParticipantsInternal, getListTaskParticipantsInternalUrl, listTaskWatchersInternal, getListTaskWatchersInternalUrl, followTaskWatcherInternal, getFollowTaskWatcherInternalUrl, unfollowTaskWatcherInternal, getUnfollowTaskWatcherInternalUrl, listTaskDependenciesInternal, getListTaskDependenciesInternalUrl, createTaskDependencyInternal, getCreateTaskDependencyInternalUrl, getTaskDependencyInternal, getGetTaskDependencyInternalUrl, deleteTaskDependencyInternal, getDeleteTaskDependencyInternalUrl, listDependencyCandidatesInternal, getListDependencyCandidatesInternalUrl, listSubtasksInternal, getListSubtasksInternalUrl, createSubtaskInternal, getCreateSubtaskInternalUrl, addChecklistItemInternal, getAddChecklistItemInternalUrl, updateChecklistItemInternal, getUpdateChecklistItemInternalUrl, deleteChecklistItemInternal, getDeleteChecklistItemInternalUrl, listTaskActivityInternal, getListTaskActivityInternalUrl, listLabelsInternal, getListLabelsInternalUrl, listMyTasksInternal, getListMyTasksInternalUrl, getHomeInternal, getGetHomeInternalUrl, getOnboardingInternal, getGetOnboardingInternalUrl, updateOnboardingInternal, getUpdateOnboardingInternalUrl, updateOnboardingChecklistInternal, getUpdateOnboardingChecklistInternalUrl, finishOnboardingInternal, getFinishOnboardingInternalUrl, listSpaceGrantsInternal, getListSpaceGrantsInternalUrl, setSpaceGrantInternal, getSetSpaceGrantInternalUrl, removeSpaceGrantInternal, getRemoveSpaceGrantInternalUrl, listListGrantsInternal, getListListGrantsInternalUrl, setListGrantInternal, getSetListGrantInternalUrl, removeListGrantInternal, getRemoveListGrantInternalUrl, createAccessRequestInternal, getCreateAccessRequestInternalUrl, listAccessRequestsInternal, getListAccessRequestsInternalUrl, approveAccessRequestInternal, getApproveAccessRequestInternalUrl, refuseAccessRequestInternal, getRefuseAccessRequestInternalUrl, archiveListInternal, getArchiveListInternalUrl, unarchiveListInternal, getUnarchiveListInternalUrl, archiveTaskInternal, getArchiveTaskInternalUrl, unarchiveTaskInternal, getUnarchiveTaskInternalUrl, listArchivedListsInternal, getListArchivedListsInternalUrl, listArchivedTasksInternal, getListArchivedTasksInternalUrl, trashTaskInternal, getTrashTaskInternalUrl, listTrashInternal, getListTrashInternalUrl, purgeTrashEntryInternal, getPurgeTrashEntryInternalUrl, restoreTrashEntryInternal, getRestoreTrashEntryInternalUrl, emptyTrashInternal, getEmptyTrashInternalUrl, resolveDocumentSpaceAccessInternal, getResolveDocumentSpaceAccessInternalUrl, checkListAccessInternal, getCheckListAccessInternalUrl, checkTaskAccessInternal, getCheckTaskAccessInternalUrl, checkTaskAttachmentAccessInternal, getCheckTaskAttachmentAccessInternalUrl, resolveNotificationSubjectsInternal, getResolveNotificationSubjectsInternalUrl, listTaskTemplatesInternal, getListTaskTemplatesInternalUrl, createTaskTemplateInternal, getCreateTaskTemplateInternalUrl, getTaskTemplateInternal, getGetTaskTemplateInternalUrl, deleteTaskTemplateInternal, getDeleteTaskTemplateInternalUrl, listSavedViewsInternal, getListSavedViewsInternalUrl, createSavedViewInternal, getCreateSavedViewInternalUrl, getSavedViewInternal, getGetSavedViewInternalUrl, updateSavedViewInternal, getUpdateSavedViewInternalUrl, deleteSavedViewInternal, getDeleteSavedViewInternalUrl, duplicateSavedViewInternal, getDuplicateSavedViewInternalUrl, listFavoritesInternal, getListFavoritesInternalUrl, createFavoriteInternal, getCreateFavoriteInternalUrl, getFavoriteInternal, getGetFavoriteInternalUrl, deleteFavoriteInternal, getDeleteFavoriteInternalUrl, listSpaceCustomFieldsInternal, getListSpaceCustomFieldsInternalUrl, createSpaceCustomFieldInternal, getCreateSpaceCustomFieldInternalUrl, getSpaceCustomFieldInternal, getGetSpaceCustomFieldInternalUrl, updateSpaceCustomFieldInternal, getUpdateSpaceCustomFieldInternalUrl, retireSpaceCustomFieldInternal, getRetireSpaceCustomFieldInternalUrl, listListCustomFieldsInternal, getListListCustomFieldsInternalUrl, listGoalsInternal, getListGoalsInternalUrl, createGoalInternal, getCreateGoalInternalUrl, getGoalInternal, getGetGoalInternalUrl, updateGoalInternal, getUpdateGoalInternalUrl, deleteGoalInternal, getDeleteGoalInternalUrl, createGoalResultInternal, getCreateGoalResultInternalUrl, getGoalResultInternal, getGetGoalResultInternalUrl, updateGoalResultInternal, getUpdateGoalResultInternalUrl, deleteGoalResultInternal, getDeleteGoalResultInternalUrl, getTeamDashboardInternal, getGetTeamDashboardInternalUrl, getIntakeFormConfigurationInternal, getGetIntakeFormConfigurationInternalUrl, updateIntakeFormConfigurationInternal, getUpdateIntakeFormConfigurationInternalUrl, publishIntakeFormInternal, getPublishIntakeFormInternalUrl, disableIntakeFormInternal, getDisableIntakeFormInternalUrl, getTaskIntakeContactInternal, getGetTaskIntakeContactInternalUrl, getPublicIntakeFormInternal, getGetPublicIntakeFormInternalUrl, submitPublicIntakeFormInternal, getSubmitPublicIntakeFormInternalUrl, allocateIntakeAttachmentInternal, getAllocateIntakeAttachmentInternalUrl, resolveIntakeAttachmentInternal, getResolveIntakeAttachmentInternalUrl, releaseIntakeAttachmentInternal, getReleaseIntakeAttachmentInternalUrl };
+return { listTaskSearchProjectionsInternal, getListTaskSearchProjectionsInternalUrl, resolveTaskSearchProjectionsInternal, getResolveTaskSearchProjectionsInternalUrl, resolveTaskSearchAccessInternal, getResolveTaskSearchAccessInternalUrl, getOrganizationCountsInternal, getGetOrganizationCountsInternalUrl, createSpaceInternal, getCreateSpaceInternalUrl, listSpacesInternal, getListSpacesInternalUrl, getSpaceInternal, getGetSpaceInternalUrl, updateSpaceInternal, getUpdateSpaceInternalUrl, deleteSpaceInternal, getDeleteSpaceInternalUrl, listSpaceMilestonesInternal, getListSpaceMilestonesInternalUrl, getSpaceOverviewInternal, getGetSpaceOverviewInternalUrl, createListInternal, getCreateListInternalUrl, listListsInternal, getListListsInternalUrl, getListInternal, getGetListInternalUrl, updateListInternal, getUpdateListInternalUrl, deleteListInternal, getDeleteListInternalUrl, duplicateListInternal, getDuplicateListInternalUrl, getSprintReportInternal, getGetSprintReportInternalUrl, getListWorkloadInternal, getGetListWorkloadInternalUrl, queryGetListWorkloadInternal, getQueryGetListWorkloadInternalUrl, getListTimesheetInternal, getGetListTimesheetInternalUrl, exportListTasksInternal, getExportListTasksInternalUrl, queryExportListTasksInternal, getQueryExportListTasksInternalUrl, getListCountsInternal, getGetListCountsInternalUrl, listListActivityInternal, getListListActivityInternalUrl, queryListListActivityInternal, getQueryListListActivityInternalUrl, createTaskInternal, getCreateTaskInternalUrl, listTasksInternal, getListTasksInternalUrl, queryListTasksInternal, getQueryListTasksInternalUrl, countTaskGroupsInternal, getCountTaskGroupsInternalUrl, queryCountTaskGroupsInternal, getQueryCountTaskGroupsInternalUrl, executeBulkTaskActionInternal, getExecuteBulkTaskActionInternalUrl, getTaskVisibilityInternal, getGetTaskVisibilityInternalUrl, getTaskInternal, getGetTaskInternalUrl, updateTaskInternal, getUpdateTaskInternalUrl, applyGitTaskStatusActionInternal, getApplyGitTaskStatusActionInternalUrl, applyAutomationTaskActionInternal, getApplyAutomationTaskActionInternalUrl, applyAutomationTaskCommentInternal, getApplyAutomationTaskCommentInternalUrl, authorizeAutomationNotificationInternal, getAuthorizeAutomationNotificationInternalUrl, assignTaskInternal, getAssignTaskInternalUrl, unassignTaskInternal, getUnassignTaskInternalUrl, addTaskLabelInternal, getAddTaskLabelInternalUrl, removeTaskLabelInternal, getRemoveTaskLabelInternalUrl, duplicateTaskInternal, getDuplicateTaskInternalUrl, getTaskDetailInternal, getGetTaskDetailInternalUrl, listTaskTimeEntriesInternal, getListTaskTimeEntriesInternalUrl, createTaskTimeEntryInternal, getCreateTaskTimeEntryInternalUrl, getTaskTimeEntryInternal, getGetTaskTimeEntryInternalUrl, deleteTaskTimeEntryInternal, getDeleteTaskTimeEntryInternalUrl, getTaskTimeSummaryInternal, getGetTaskTimeSummaryInternalUrl, getTaskStatusDurationsInternal, getGetTaskStatusDurationsInternalUrl, getTaskApprovalInternal, getGetTaskApprovalInternalUrl, requestTaskApprovalInternal, getRequestTaskApprovalInternalUrl, voteOnTaskApprovalInternal, getVoteOnTaskApprovalInternalUrl, withdrawTaskApprovalVoteInternal, getWithdrawTaskApprovalVoteInternalUrl, listTaskCommentsInternal, getListTaskCommentsInternalUrl, createTaskCommentInternal, getCreateTaskCommentInternalUrl, getTaskCommentInternal, getGetTaskCommentInternalUrl, updateTaskCommentInternal, getUpdateTaskCommentInternalUrl, deleteTaskCommentInternal, getDeleteTaskCommentInternalUrl, listTaskParticipantsInternal, getListTaskParticipantsInternalUrl, listTaskWatchersInternal, getListTaskWatchersInternalUrl, followTaskWatcherInternal, getFollowTaskWatcherInternalUrl, unfollowTaskWatcherInternal, getUnfollowTaskWatcherInternalUrl, listTaskDependenciesInternal, getListTaskDependenciesInternalUrl, createTaskDependencyInternal, getCreateTaskDependencyInternalUrl, getTaskDependencyInternal, getGetTaskDependencyInternalUrl, deleteTaskDependencyInternal, getDeleteTaskDependencyInternalUrl, listDependencyCandidatesInternal, getListDependencyCandidatesInternalUrl, listSubtasksInternal, getListSubtasksInternalUrl, createSubtaskInternal, getCreateSubtaskInternalUrl, addChecklistItemInternal, getAddChecklistItemInternalUrl, updateChecklistItemInternal, getUpdateChecklistItemInternalUrl, deleteChecklistItemInternal, getDeleteChecklistItemInternalUrl, listTaskActivityInternal, getListTaskActivityInternalUrl, listLabelsInternal, getListLabelsInternalUrl, listMyTasksInternal, getListMyTasksInternalUrl, getHomeInternal, getGetHomeInternalUrl, getOnboardingInternal, getGetOnboardingInternalUrl, updateOnboardingInternal, getUpdateOnboardingInternalUrl, updateOnboardingChecklistInternal, getUpdateOnboardingChecklistInternalUrl, finishOnboardingInternal, getFinishOnboardingInternalUrl, reserveImportUploadInternal, getReserveImportUploadInternalUrl, createImportInternal, getCreateImportInternalUrl, listImportsInternal, getListImportsInternalUrl, getImportInternal, getGetImportInternalUrl, remapImportColumnsInternal, getRemapImportColumnsInternalUrl, startImportInternal, getStartImportInternalUrl, cancelImportInternal, getCancelImportInternalUrl, getImportReportInternal, getGetImportReportInternalUrl, listSpaceGrantsInternal, getListSpaceGrantsInternalUrl, setSpaceGrantInternal, getSetSpaceGrantInternalUrl, removeSpaceGrantInternal, getRemoveSpaceGrantInternalUrl, listListGrantsInternal, getListListGrantsInternalUrl, setListGrantInternal, getSetListGrantInternalUrl, removeListGrantInternal, getRemoveListGrantInternalUrl, createAccessRequestInternal, getCreateAccessRequestInternalUrl, listAccessRequestsInternal, getListAccessRequestsInternalUrl, approveAccessRequestInternal, getApproveAccessRequestInternalUrl, refuseAccessRequestInternal, getRefuseAccessRequestInternalUrl, archiveListInternal, getArchiveListInternalUrl, unarchiveListInternal, getUnarchiveListInternalUrl, archiveTaskInternal, getArchiveTaskInternalUrl, unarchiveTaskInternal, getUnarchiveTaskInternalUrl, listArchivedListsInternal, getListArchivedListsInternalUrl, listArchivedTasksInternal, getListArchivedTasksInternalUrl, trashTaskInternal, getTrashTaskInternalUrl, listTrashInternal, getListTrashInternalUrl, purgeTrashEntryInternal, getPurgeTrashEntryInternalUrl, restoreTrashEntryInternal, getRestoreTrashEntryInternalUrl, emptyTrashInternal, getEmptyTrashInternalUrl, resolveDocumentSpaceAccessInternal, getResolveDocumentSpaceAccessInternalUrl, checkListAccessInternal, getCheckListAccessInternalUrl, checkTaskAccessInternal, getCheckTaskAccessInternalUrl, checkTaskAttachmentAccessInternal, getCheckTaskAttachmentAccessInternalUrl, resolveNotificationSubjectsInternal, getResolveNotificationSubjectsInternalUrl, listTaskTemplatesInternal, getListTaskTemplatesInternalUrl, createTaskTemplateInternal, getCreateTaskTemplateInternalUrl, getTaskTemplateInternal, getGetTaskTemplateInternalUrl, deleteTaskTemplateInternal, getDeleteTaskTemplateInternalUrl, listSavedViewsInternal, getListSavedViewsInternalUrl, createSavedViewInternal, getCreateSavedViewInternalUrl, getSavedViewInternal, getGetSavedViewInternalUrl, updateSavedViewInternal, getUpdateSavedViewInternalUrl, deleteSavedViewInternal, getDeleteSavedViewInternalUrl, duplicateSavedViewInternal, getDuplicateSavedViewInternalUrl, listFavoritesInternal, getListFavoritesInternalUrl, createFavoriteInternal, getCreateFavoriteInternalUrl, getFavoriteInternal, getGetFavoriteInternalUrl, deleteFavoriteInternal, getDeleteFavoriteInternalUrl, listSpaceCustomFieldsInternal, getListSpaceCustomFieldsInternalUrl, createSpaceCustomFieldInternal, getCreateSpaceCustomFieldInternalUrl, getSpaceCustomFieldInternal, getGetSpaceCustomFieldInternalUrl, updateSpaceCustomFieldInternal, getUpdateSpaceCustomFieldInternalUrl, retireSpaceCustomFieldInternal, getRetireSpaceCustomFieldInternalUrl, listListCustomFieldsInternal, getListListCustomFieldsInternalUrl, listGoalsInternal, getListGoalsInternalUrl, createGoalInternal, getCreateGoalInternalUrl, getGoalInternal, getGetGoalInternalUrl, updateGoalInternal, getUpdateGoalInternalUrl, deleteGoalInternal, getDeleteGoalInternalUrl, createGoalResultInternal, getCreateGoalResultInternalUrl, getGoalResultInternal, getGetGoalResultInternalUrl, updateGoalResultInternal, getUpdateGoalResultInternalUrl, deleteGoalResultInternal, getDeleteGoalResultInternalUrl, getTeamDashboardInternal, getGetTeamDashboardInternalUrl, getIntakeFormConfigurationInternal, getGetIntakeFormConfigurationInternalUrl, updateIntakeFormConfigurationInternal, getUpdateIntakeFormConfigurationInternalUrl, publishIntakeFormInternal, getPublishIntakeFormInternalUrl, disableIntakeFormInternal, getDisableIntakeFormInternalUrl, getTaskIntakeContactInternal, getGetTaskIntakeContactInternalUrl, getPublicIntakeFormInternal, getGetPublicIntakeFormInternalUrl, submitPublicIntakeFormInternal, getSubmitPublicIntakeFormInternalUrl, allocateIntakeAttachmentInternal, getAllocateIntakeAttachmentInternalUrl, resolveIntakeAttachmentInternal, getResolveIntakeAttachmentInternalUrl, releaseIntakeAttachmentInternal, getReleaseIntakeAttachmentInternalUrl };
 };
 
 export type listTaskSearchProjectionsInternalResponse200 = {
@@ -15427,6 +16416,351 @@ export type finishOnboardingInternalResponseError = (finishOnboardingInternalRes
 };
 
 export type finishOnboardingInternalResponse = (finishOnboardingInternalResponseSuccess | finishOnboardingInternalResponseError)
+
+
+export type reserveImportUploadInternalResponse201 = {
+  data: ImportUploadReservation
+  status: 201
+}
+
+export type reserveImportUploadInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type reserveImportUploadInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type reserveImportUploadInternalResponse403 = {
+  data: RoleForbiddenResponse
+  status: 403
+}
+
+export type reserveImportUploadInternalResponse404 = {
+  data: OrganizationNotFoundResponse
+  status: 404
+}
+
+export type reserveImportUploadInternalResponse409 = {
+  data: ImportUploadConflictResponse
+  status: 409
+}
+
+export type reserveImportUploadInternalResponse422 = {
+  data: ImportUploadRefusedResponse
+  status: 422
+}
+
+export type reserveImportUploadInternalResponseSuccess = (reserveImportUploadInternalResponse201) & {
+  headers: Headers;
+};
+export type reserveImportUploadInternalResponseError = (reserveImportUploadInternalResponse400 | reserveImportUploadInternalResponse401 | reserveImportUploadInternalResponse403 | reserveImportUploadInternalResponse404 | reserveImportUploadInternalResponse409 | reserveImportUploadInternalResponse422) & {
+  headers: Headers;
+};
+
+export type reserveImportUploadInternalResponse = (reserveImportUploadInternalResponseSuccess | reserveImportUploadInternalResponseError)
+
+
+export type createImportInternalResponse201 = {
+  data: Import
+  status: 201
+}
+
+export type createImportInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type createImportInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type createImportInternalResponse403 = {
+  data: ImportSpaceWriteForbiddenResponse
+  status: 403
+}
+
+export type createImportInternalResponse404 = {
+  data: ImportCreationTargetNotFoundResponse
+  status: 404
+}
+
+export type createImportInternalResponse409 = {
+  data: ImportCreationConflictResponse
+  status: 409
+}
+
+export type createImportInternalResponse422 = {
+  data: IdempotencyKeyReusedResponse
+  status: 422
+}
+
+export type createImportInternalResponseSuccess = (createImportInternalResponse201) & {
+  headers: Headers;
+};
+export type createImportInternalResponseError = (createImportInternalResponse400 | createImportInternalResponse401 | createImportInternalResponse403 | createImportInternalResponse404 | createImportInternalResponse409 | createImportInternalResponse422) & {
+  headers: Headers;
+};
+
+export type createImportInternalResponse = (createImportInternalResponseSuccess | createImportInternalResponseError)
+
+
+export type listImportsInternalResponse200 = {
+  data: ImportPage
+  status: 200
+}
+
+export type listImportsInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listImportsInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type listImportsInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type listImportsInternalResponse404 = {
+  data: OrganizationNotFoundResponse
+  status: 404
+}
+
+export type listImportsInternalResponseSuccess = (listImportsInternalResponse200) & {
+  headers: Headers;
+};
+export type listImportsInternalResponseError = (listImportsInternalResponse400 | listImportsInternalResponse401 | listImportsInternalResponse403 | listImportsInternalResponse404) & {
+  headers: Headers;
+};
+
+export type listImportsInternalResponse = (listImportsInternalResponseSuccess | listImportsInternalResponseError)
+
+
+export type getImportInternalResponse200 = {
+  data: Import
+  status: 200
+}
+
+export type getImportInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type getImportInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type getImportInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type getImportInternalResponse404 = {
+  data: ImportNotFoundResponse
+  status: 404
+}
+
+export type getImportInternalResponseSuccess = (getImportInternalResponse200) & {
+  headers: Headers;
+};
+export type getImportInternalResponseError = (getImportInternalResponse400 | getImportInternalResponse401 | getImportInternalResponse403 | getImportInternalResponse404) & {
+  headers: Headers;
+};
+
+export type getImportInternalResponse = (getImportInternalResponseSuccess | getImportInternalResponseError)
+
+
+export type remapImportColumnsInternalResponse202 = {
+  data: Import
+  status: 202
+}
+
+export type remapImportColumnsInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type remapImportColumnsInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type remapImportColumnsInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type remapImportColumnsInternalResponse404 = {
+  data: ImportNotFoundResponse
+  status: 404
+}
+
+export type remapImportColumnsInternalResponse409 = {
+  data: ImportStartConflictResponse
+  status: 409
+}
+
+export type remapImportColumnsInternalResponse412 = {
+  data: VersionMismatchResponse
+  status: 412
+}
+
+export type remapImportColumnsInternalResponse422 = {
+  data: ImportMappingRefusedResponse
+  status: 422
+}
+
+export type remapImportColumnsInternalResponseSuccess = (remapImportColumnsInternalResponse202) & {
+  headers: Headers;
+};
+export type remapImportColumnsInternalResponseError = (remapImportColumnsInternalResponse400 | remapImportColumnsInternalResponse401 | remapImportColumnsInternalResponse403 | remapImportColumnsInternalResponse404 | remapImportColumnsInternalResponse409 | remapImportColumnsInternalResponse412 | remapImportColumnsInternalResponse422) & {
+  headers: Headers;
+};
+
+export type remapImportColumnsInternalResponse = (remapImportColumnsInternalResponseSuccess | remapImportColumnsInternalResponseError)
+
+
+export type startImportInternalResponse202 = {
+  data: Import
+  status: 202
+}
+
+export type startImportInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type startImportInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type startImportInternalResponse403 = {
+  data: ImportSpaceWriteForbiddenResponse
+  status: 403
+}
+
+export type startImportInternalResponse404 = {
+  data: ImportNotFoundResponse
+  status: 404
+}
+
+export type startImportInternalResponse409 = {
+  data: ImportStartConflictResponse
+  status: 409
+}
+
+export type startImportInternalResponse412 = {
+  data: VersionMismatchResponse
+  status: 412
+}
+
+export type startImportInternalResponse422 = {
+  data: ImportMappingRefusedResponse
+  status: 422
+}
+
+export type startImportInternalResponseSuccess = (startImportInternalResponse202) & {
+  headers: Headers;
+};
+export type startImportInternalResponseError = (startImportInternalResponse400 | startImportInternalResponse401 | startImportInternalResponse403 | startImportInternalResponse404 | startImportInternalResponse409 | startImportInternalResponse412 | startImportInternalResponse422) & {
+  headers: Headers;
+};
+
+export type startImportInternalResponse = (startImportInternalResponseSuccess | startImportInternalResponseError)
+
+
+export type cancelImportInternalResponse200 = {
+  data: Import
+  status: 200
+}
+
+export type cancelImportInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type cancelImportInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type cancelImportInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type cancelImportInternalResponse404 = {
+  data: ImportNotFoundResponse
+  status: 404
+}
+
+export type cancelImportInternalResponse409 = {
+  data: ImportNotCancellableResponse
+  status: 409
+}
+
+export type cancelImportInternalResponse412 = {
+  data: VersionMismatchResponse
+  status: 412
+}
+
+export type cancelImportInternalResponseSuccess = (cancelImportInternalResponse200) & {
+  headers: Headers;
+};
+export type cancelImportInternalResponseError = (cancelImportInternalResponse400 | cancelImportInternalResponse401 | cancelImportInternalResponse403 | cancelImportInternalResponse404 | cancelImportInternalResponse409 | cancelImportInternalResponse412) & {
+  headers: Headers;
+};
+
+export type cancelImportInternalResponse = (cancelImportInternalResponseSuccess | cancelImportInternalResponseError)
+
+
+export type getImportReportInternalResponse200 = {
+  data: string
+  status: 200
+}
+
+export type getImportReportInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type getImportReportInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type getImportReportInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type getImportReportInternalResponse404 = {
+  data: ImportNotFoundResponse
+  status: 404
+}
+
+export type getImportReportInternalResponse409 = {
+  data: ImportReportUnavailableResponse
+  status: 409
+}
+
+export type getImportReportInternalResponseSuccess = (getImportReportInternalResponse200) & {
+  headers: Headers;
+};
+export type getImportReportInternalResponseError = (getImportReportInternalResponse400 | getImportReportInternalResponse401 | getImportReportInternalResponse403 | getImportReportInternalResponse404 | getImportReportInternalResponse409) & {
+  headers: Headers;
+};
+
+export type getImportReportInternalResponse = (getImportReportInternalResponseSuccess | getImportReportInternalResponseError)
 
 
 export type listSpaceGrantsInternalResponse200 = {
