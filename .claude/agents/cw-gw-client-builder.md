@@ -4,6 +4,7 @@ description: "Use to add or regenerate the client of an internal service in cade
 tools: Skill, Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 effort: medium
+color: blue
 ---
 
 ## Assignment and execution boundaries

@@ -4,6 +4,7 @@ description: "Use to trace a public route of cadenway-api-gateway end to end: au
 tools: Skill, Read, Grep, Glob, Bash
 model: sonnet
 effort: medium
+color: cyan
 ---
 
 ## Assignment and execution boundaries

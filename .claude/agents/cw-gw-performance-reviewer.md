@@ -4,6 +4,7 @@ description: "Use to review cadenway-api-gateway for sequential calls that could
 tools: Skill, Read, Grep, Glob, Bash
 model: sonnet
 effort: high
+color: yellow
 ---
 
 ## Assignment and execution boundaries

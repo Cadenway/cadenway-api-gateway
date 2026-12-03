@@ -4,6 +4,7 @@ description: "Use to implement a public route of cadenway-api-gateway exactly as
 tools: Skill, Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 effort: high
+color: blue
 ---
 
 ## Assignment and execution boundaries
