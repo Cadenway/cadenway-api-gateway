@@ -217,6 +217,50 @@ describe('onboarding HTTP routes', () => {
     expect(application.task.getOnboarding).toHaveBeenCalledTimes(2);
   });
 
+  describe('POST /v1/me/onboarding/finish language', () => {
+    /**
+     * Finishes the wizard with the session of Camille.
+     *
+     * @param body - Public body.
+     * @returns The answer.
+     */
+    function finishWith(body: object): Promise<request.Response> {
+      return request(application.server)
+        .post('/v1/me/onboarding/finish')
+        .set({
+          Cookie: `__Host-cw_session=${CAMILLE_ORGANIZATION_TOKEN}`,
+          Origin: ALLOWED_ORIGIN,
+          'If-Match': '"3"',
+          'Idempotency-Key': 'finish-key',
+        })
+        .send(body);
+    }
+
+    it('omits language toward task-service when the request has none', async () => {
+      const response = await finishWith(finish);
+
+      expect(response.status).toBe(201);
+      expect(application.task.finishOnboarding).toHaveBeenCalledTimes(1);
+      expect(application.task.finishOnboarding.mock.calls[0]?.[1]).toEqual(finish);
+      expect(application.task.finishOnboarding.mock.calls[0]?.[1]).not.toHaveProperty('language');
+    });
+
+    it.each(['en', 'fr', 'FR-ca'])(
+      'forwards the language %s to task-service exactly as sent',
+      async (language: string) => {
+        const response = await finishWith({ ...finish, language });
+
+        expect(response.status).toBe(201);
+        expect(application.task.finishOnboarding).toHaveBeenCalledWith(
+          CAMILLE.id,
+          { ...finish, language },
+          '"3"',
+          'finish-key',
+        );
+      },
+    );
+  });
+
   describe.each(routes.filter((route) => route.method !== 'get'))(
     '$method $path organization precondition',
     (route) => {

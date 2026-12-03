@@ -48,6 +48,10 @@ These routes accept an optional `If-Organization-Match` UUID. A mismatch returns
   `400 request.invalid` before any call. The
   `ETag` of an answer is the `version` of the space. The creation answers `201` with
   `Location: /v1/spaces/<spaceId>` and the `ETag` of the space.
+- The creation relays the optional `language` to `createSpaceInternal` unchanged, as part of the
+  validated body, and omits it when the request had none: task-service names the first list from
+  it ("First list" without one), the gateway never reads it nor picks a default. Deploy order:
+  task-service accepting `language` first, then this gateway release.
 - The overview relays the `today` of the caller, the day its counts are computed on.
 - `callerRole` and `callerCanManage` of a space, and `organizationAccess`, `archivedAt`,
   `archivedBy` and `callerRole` of the first list of a creation, come from task-service and reach

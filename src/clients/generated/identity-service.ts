@@ -282,7 +282,10 @@ export interface RealtimeSession {
 export type Email = string;
 
 /**
- * BCP 47 language tag of the account, used for its emails. `fr` by default.
+ * BCP 47 language tag of the account, used for its emails. `en` by default: an account
+ * created without a language is in `en`. Its emails are in French when the tag, compared
+ * without regard to case as BCP 47 requires, is `fr` or starts with `fr-` (`fr`, `fr-FR`,
+ * `FR-ca`), in English otherwise.
  */
 export type Language = string;
 
@@ -419,6 +422,13 @@ export interface SignUpRequest {
      */
   password: string;
   acceptTerms: boolean;
+  /**
+     * Locale of the web application build the person signs up from, as the public request
+     * carried it; the gateway forwards it unchanged and omits it when the request had none.
+     * It becomes the language of the account and of its emails. Optional: without it the
+     * account is in `en`.
+     */
+  language?: Language;
 }
 
 export interface CodeRequest {
@@ -2511,7 +2521,13 @@ const getSignUpInternalUrl = () => {
  * `password` that differs from it, and requires `password` once the address was signed up
  * more than once, so that a replacement never lets the code verify a password the owner of
  * the address did not choose. Every sign-up is a code request of the address and follows the
- * throttle of `CodeThrottled`. Internal token: actor `anonymous`, no organization.
+ * throttle of `CodeThrottled`.
+ *
+ * `language`, forwarded by the gateway from the public request, becomes the language of the
+ * account (`user.signed-up.v1`) and of the `email-verification` code
+ * (`one-time-code.issued.v1`). Without it the account is in `en`. A repeated sign-up also
+ * replaces the language, with `en` when it sends none. This is the only route that creates
+ * an account. Internal token: actor `anonymous`, no organization.
  * @summary Create an account
  */
 const signUpInternal = async (signUpRequest: SignUpRequest, options?: RequestInit): Promise<signUpInternalResponse> => {

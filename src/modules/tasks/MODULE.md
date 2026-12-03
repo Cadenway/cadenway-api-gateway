@@ -68,6 +68,11 @@ returning its public path. The producer owns all work log authorization and dura
   reads normally: `GET /v1/tasks/{taskKey}` and the detail answer it with `archivedAt` and
   `archivedBy`. The archive, unarchive and trash routes of a task belong to the `archives` and
   `trash` modules.
+- `POST /v1/me/onboarding/finish` relays the optional `language` to `finishOnboardingInternal`
+  unchanged, as part of the validated body, and omits it when the request had none: task-service
+  picks the language of the preset content (English without one), the gateway never reads it nor
+  picks a default. Deploy order: task-service accepting `language` first (its `OnboardingFinish`
+  is a closed object), then this gateway release.
 - A task is named by its key in every path. `assignee=me` is relayed for task-service to resolve;
   the array filters (`status`, `priority`, `assignee`, `label`, `kind`) are comma-separated.
 - `GET /v1/me/tasks` and `GET /v1/me/home` call task-service with the user of the verified

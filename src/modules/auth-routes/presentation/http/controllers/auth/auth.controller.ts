@@ -525,9 +525,10 @@ export class AuthController {
    *
    * @description
    * `POST /v1/auth/sign-up`: creates an unverified account and sends a code. `202`, no session.
+   * `language` is forwarded unchanged and omitted when the request had none.
    *
-   * @param {z.output<typeof SignUpBody>} body - Name, address, password and acceptance of the
-   * terms.
+   * @param {z.output<typeof SignUpBody>} body - Name, address, password, acceptance of the
+   * terms and the optional language.
    * @param {Response} response - Response, for `Retry-After`.
    * @returns {Promise<CodeSent>} When the code expires and when another can be asked for.
    */
@@ -545,6 +546,7 @@ export class AuthController {
           email: body.email,
           password: body.password,
           acceptTerms: body.acceptTerms,
+          ...(body.language === undefined ? {} : { language: body.language }),
         }),
       ),
     );
