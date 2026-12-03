@@ -57,7 +57,7 @@ export interface IdentityAuth {
    * @description
    * `POST /internal/v1/auth/sign-up`.
    *
-   * @param {SignUpInput} request - Name, address, password and acceptance of the terms.
+   * @param {SignUpInput} request - Name, address, password, acceptance of the terms and the optional language.
    * @returns {Promise<CodeSent>} When the code expires and when another can be asked for.
    */
   signUp(request: SignUpInput): Promise<CodeSent>;

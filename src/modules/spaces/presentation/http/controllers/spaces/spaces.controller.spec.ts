@@ -221,6 +221,32 @@ const EXPLICIT_CASES: readonly RouteCase[] = [
     },
   },
   {
+    name: 'POST /v1/spaces omits language toward task-service when the request has none',
+    method: 'post',
+    path: '/v1/spaces',
+    url: '/v1/spaces',
+    body: SPACE_CREATION,
+    arrange: ({ task }) => task.createSpace.mockResolvedValue(CREATED_SPACE),
+    status: 201,
+    check: (_response, { task }) => {
+      expect(task.createSpace).toHaveBeenCalledTimes(1);
+      expect(task.createSpace.mock.calls[0]?.[0]).toEqual(SPACE_CREATION);
+      expect(task.createSpace.mock.calls[0]?.[0]).not.toHaveProperty('language');
+    },
+  },
+  ...['en', 'fr', 'FR-ca'].map((language: string): RouteCase => ({
+    name: `POST /v1/spaces forwards the language ${language} to task-service exactly as sent`,
+    method: 'post',
+    path: '/v1/spaces',
+    url: '/v1/spaces',
+    body: { ...SPACE_CREATION, language },
+    arrange: ({ task }) => task.createSpace.mockResolvedValue(CREATED_SPACE),
+    status: 201,
+    check: (_response, { task }) => {
+      expect(task.createSpace).toHaveBeenCalledWith({ ...SPACE_CREATION, language }, undefined);
+    },
+  })),
+  {
     name: 'DELETE /v1/spaces/{spaceId} without If-Match calls task-service without one',
     method: 'delete',
     path: '/v1/spaces/{spaceId}',

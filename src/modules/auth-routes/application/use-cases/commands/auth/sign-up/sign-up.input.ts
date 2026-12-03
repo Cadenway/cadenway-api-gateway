@@ -49,5 +49,17 @@ export interface SignUpInput {
    * @readonly
    */
   readonly acceptTerms: boolean;
+
+  /**
+   * Property language
+   *
+   * @description
+   * BCP 47 tag the public request carried, forwarded unchanged; absent when the request had
+   * none, so identity-service applies its own default. The gateway never chooses one.
+   *
+   * @type {string | undefined}
+   * @readonly
+   */
+  readonly language?: string;
   // #endregion
 }

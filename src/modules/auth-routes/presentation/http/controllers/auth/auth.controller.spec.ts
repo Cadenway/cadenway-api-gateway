@@ -299,6 +299,32 @@ describe('routes of /v1/auth', () => {
       expect(identity.signUp).toHaveBeenCalledWith(body);
     });
 
+    it('omits language toward identity-service when the request has none', async () => {
+      identity.signUp.mockResolvedValue(CODE_SENT);
+
+      const response: request.Response = await post(application, '/v1/auth/sign-up', body);
+
+      expect(response.status).toBe(202);
+      expect(identity.signUp).toHaveBeenCalledTimes(1);
+      expect(identity.signUp.mock.calls[0]?.[0]).not.toHaveProperty('language');
+    });
+
+    it.each(['en', 'fr', 'FR-ca'])(
+      'forwards the language %s to identity-service exactly as sent',
+      async (language: string) => {
+        identity.signUp.mockResolvedValue(CODE_SENT);
+
+        const response: request.Response = await post(application, '/v1/auth/sign-up', {
+          ...body,
+          language,
+        });
+
+        expectPublicResponse('post', '/v1/auth/sign-up', response);
+        expect(response.status).toBe(202);
+        expect(identity.signUp).toHaveBeenCalledWith({ ...body, language });
+      },
+    );
+
     it.each([
       [409, 'auth.email-taken', {}, 'Un compte existe déjà avec cette adresse.'],
       [422, 'auth.terms-not-accepted', {}, 'Acceptez les conditions pour créer votre compte.'],

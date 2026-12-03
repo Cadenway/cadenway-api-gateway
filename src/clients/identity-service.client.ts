@@ -579,7 +579,7 @@ export class IdentityServiceClient {
    * @description
    * `POST /internal/v1/auth/sign-up` as the actor `anonymous`.
    *
-   * @param {SignUpRequest} request - Name, address, password and acceptance of the terms.
+   * @param {SignUpRequest} request - Name, address, password, acceptance of the terms and the optional language.
    * @returns {Promise<CodeSent>} When the code expires and when another can be asked for.
    */
   public async signUp(request: SignUpRequest): Promise<CodeSent> {

@@ -25,6 +25,11 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   sends identity-service the session the introspection returned, in the path.
   `404 session.not-found` means that session ended after its introspection:
   `401 auth.session-expired`.
+- `POST /v1/auth/sign-up` forwards the optional `language` to `signUpInternal` exactly as the
+  request carried it (`FR-ca` stays `FR-ca`) and omits it when the request had none: the gateway
+  never picks a default nor reads the tag; identity-service decides the account language (`en`
+  without one). Deploy order: identity-service accepting `language` first, then this gateway
+  release.
 - The routes that sign in pass `deletionCancelled` on when identity-service sends it.
 - The two sign-ins (password, email code) send the trusted device cookie
   `__Host-cw_trusted_device` as `trustedDeviceToken` when it holds 1 to 256 characters, and no other

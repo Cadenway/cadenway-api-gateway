@@ -2223,6 +2223,17 @@ export interface SpaceCreation {
   color?: SpaceCreationColor;
   /** `organization` ("Tout Atelier Nord", the default) or `private` ("Privé"). */
   visibility?: SpaceCreationVisibility;
+  /**
+     * BCP 47 tag of the language of the name of the first list the space is created with:
+     * "Première liste" when the tag, compared without regard to case as BCP 47 requires, is
+     * `fr` or starts with `fr-` (`fr`, `fr-FR`, `FR-ca`), "First list" otherwise.
+     * The web application sends the locale of its build (`en`, or `fr` under `/fr/`).
+     * Optional: without it the first list is "First list", so a client that predates the
+     * field, which sends none, now gets English. Status labels do not depend on it: the
+     * statuses of the new space keep their default labels (`name: null`), which each client
+     * shows in its own language.
+     */
+  language?: string;
 }
 
 /**
@@ -3453,9 +3464,12 @@ export const OnboardingWizardStep = {
 } as const;
 
 /**
- * `dev` creates Backlog, Sprint 1 and Bugs. `mkt` creates Calendrier éditorial and
- * Campagnes. `agency` creates Projets clients and Demandes. Those presets include the
- * corresponding example tasks. `blank` creates only Première liste, with no example tasks.
+ * `dev` creates Backlog, Sprint 1 and Bugs. `mkt` creates Editorial calendar and Campaigns
+ * ("Calendrier éditorial", "Campagnes"). `agency` creates Client projects and Requests
+ * ("Projets clients", "Demandes"). Those presets include the corresponding example tasks.
+ * `blank` creates only First list ("Première liste"), with no example tasks. The names are
+ * in the `language` of `OnboardingFinish`, English by default; `POST /v1/me/onboarding/finish`
+ * lists them in English and in French.
  */
 export type OnboardingPreset = typeof OnboardingPreset[keyof typeof OnboardingPreset];
 
@@ -3567,13 +3581,25 @@ export interface OnboardingChecklistPatch {
 
 /**
  * Provision the first space from the selected preset. The caller supplies the prefix
- * required by regular space creation. The command uses violet when color is omitted.
+ * required by regular space creation. The command uses violet when color is omitted and
+ * English when language is omitted.
  */
 export interface OnboardingFinish {
   name: SpaceName;
   prefix: SpacePrefix;
   preset: OnboardingPreset;
   color?: LookColor;
+  /**
+     * BCP 47 tag of the language of the content the preset creates: the names of its lists
+     * and of its example tasks. The web application sends the locale of its build (`en`, or
+     * `fr` under `/fr/`). The content is in French when the tag, compared without regard to
+     * case as BCP 47 requires, is `fr` or starts with `fr-` (`fr`, `fr-FR`, `FR-ca`), in
+     * English otherwise. Optional: without it the content is in English, so a
+     * client that predates the field, which sends none, now gets English. Status labels do
+     * not depend on it: the statuses of the new space keep their default labels
+     * (`name: null`), which each client shows in its own language.
+     */
+  language?: string;
 }
 
 /**
@@ -6903,10 +6929,14 @@ const getCreateSpaceInternalUrl = () => {
 }
 
 /**
- * Creates a space owned by the actor and its list "Première liste", in one transaction, as
- * `POST /v1/spaces` says. A guest gets `403 organization.role-forbidden`; a current or former
- * prefix of another space, `409 space.prefix-taken`. Emits `space.created.v1` and
- * `list.created.v1`. Internal token: actor `user`, organization required.
+ * Creates a space owned by the actor and its first list, in one transaction, as
+ * `POST /v1/spaces` says. The first list is "Première liste" when `language`, compared
+ * without regard to case, is `fr` or starts with `fr-` (`FR-ca` included), "First list"
+ * otherwise or without `language`; the gateway forwards
+ * `language` unchanged and omits it when the public request had none. A guest gets
+ * `403 organization.role-forbidden`; a current or former prefix of another space,
+ * `409 space.prefix-taken`. Emits `space.created.v1` and `list.created.v1`. Internal token:
+ * actor `user`, organization required.
  * @summary Create a space
  */
 const createSpaceInternal = async (spaceCreation: SpaceCreation, options?: RequestInit): Promise<createSpaceInternalResponse> => {
@@ -10060,8 +10090,11 @@ const getFinishOnboardingInternalUrl = (userId: string,) => {
  * list and task creation policies and outbox facts. Applies the prefix and role checks of
  * space creation. The condition compares the onboarding aggregate version. The gateway
  * forwards the idempotency key and a matching replay returns the original response.
- * The internal token must be from the API gateway, with a user actor and an organization.
- * A `userId` other than the verified actor answers `404 user.not-found`.
+ * The gateway forwards `language` unchanged and omits it when the public request had none;
+ * the lists and example tasks are created in it, in English without it (see
+ * `OnboardingFinish`). The internal token must be from the API gateway, with a user actor
+ * and an organization. A `userId` other than the verified actor answers
+ * `404 user.not-found`.
  * @summary Provision the space selected in the first-launch wizard
  */
 const finishOnboardingInternal = async (userId: string,
