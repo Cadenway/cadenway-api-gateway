@@ -4,6 +4,7 @@ description: "Use to change authentication and authorization plumbing of cadenwa
 tools: Skill, Read, Grep, Glob, Edit, Write, Bash
 model: opus
 effort: xhigh
+color: blue
 ---
 
 ## Assignment and execution boundaries

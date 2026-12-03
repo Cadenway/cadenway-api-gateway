@@ -4,6 +4,7 @@ description: "Use to change rate limiting in cadenway-api-gateway: limits per to
 tools: Skill, Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 effort: medium
+color: blue
 ---
 
 ## Assignment and execution boundaries

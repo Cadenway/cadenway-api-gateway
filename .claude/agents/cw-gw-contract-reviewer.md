@@ -4,6 +4,7 @@ description: "Use to compare cadenway-api-gateway routes with openapi/public and
 tools: Skill, Read, Grep, Glob, Bash
 model: opus
 effort: high
+color: yellow
 ---
 
 ## Assignment and execution boundaries

@@ -4,6 +4,7 @@ description: "Use to build or change an aggregate of cadenway-api-gateway (task 
 tools: Skill, Read, Grep, Glob, Edit, Write, Bash
 model: opus
 effort: high
+color: blue
 ---
 
 ## Assignment and execution boundaries
