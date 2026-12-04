@@ -16,6 +16,7 @@ services:
     environment:
       PORT: '3000'
       REDIS_URL: ${REDIS_URL}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       # The web application and the website, the only origins CORS and the CSRF check accept.
       ALLOWED_ORIGINS: ${PUBLIC_SCHEME:-https}://app.${DOMAIN},${PUBLIC_SCHEME:-https}://${DOMAIN}
       # Enable after the Webapp serves the continuation route on its configured origin.
