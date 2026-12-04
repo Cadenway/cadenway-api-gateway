@@ -1662,14 +1662,14 @@ export interface CurrentStatusMessage {
 }
 
 /**
- * Pictogram of a status message, in the order of the picker of the dialog ("Icône du
- * message"): `chat` ("Message"), `users` ("Réunion"), `airplane` ("Voyage"), `car`
+ * Pictogram of a status message ("Icône du message"). The mockup choices include `chat`
+ * ("Message"), `users` ("Réunion"), `airplane` ("Voyage"), `car`
  * ("Trajet"), `train` ("Train"), `house` ("Télétravail"), `headphones` ("Concentration"),
  * `code` ("Développement"), `pencil` ("Rédaction"), `lightbulb` ("Idée"), `calendar`
  * ("Agenda"), `coffee` ("Pause"), `fork-knife` ("Repas"), `barbell` ("Sport"), `book`
- * ("Formation"), `thermometer` ("Malade"), `sun-horizon` ("Congé") or `moon` ("Repos"), the
- * entries of `STATUS_ICONS` of the mockup. The web application sends `chat` when the person
- * picked none.
+ * ("Formation"), `thermometer` ("Malade"), `sun-horizon` ("Congé") and `moon` ("Repos"). The
+ * catalog also includes pictograms for the office, appointments, availability and
+ * celebrations. The web application sends `chat` when the person picked none.
  */
 export type StatusMessageIcon = typeof StatusMessageIcon[keyof typeof StatusMessageIcon];
 
@@ -1693,6 +1693,18 @@ export const StatusMessageIcon = {
   thermometer: 'thermometer',
   'sun-horizon': 'sun-horizon',
   moon: 'moon',
+  buildings: 'buildings',
+  desktop: 'desktop',
+  'calendar-check': 'calendar-check',
+  'clock-countdown': 'clock-countdown',
+  'bell-slash': 'bell-slash',
+  leaf: 'leaf',
+  mountains: 'mountains',
+  trophy: 'trophy',
+  briefcase: 'briefcase',
+  lightning: 'lightning',
+  'shield-check': 'shield-check',
+  flag: 'flag',
 } as const;
 
 /**
