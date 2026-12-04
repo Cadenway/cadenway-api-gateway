@@ -62,6 +62,17 @@ export interface Organization {
   readonly website: string | null;
 
   /**
+   * Property logoId
+   *
+   * @description
+   * Opaque reference of the current logo, null without one, or absent from an older response.
+   *
+   * @type {string | null | undefined}
+   * @readonly
+   */
+  readonly logoId?: string | null;
+
+  /**
    * Property defaultLanguage
    *
    * @description
