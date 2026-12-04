@@ -29,6 +29,7 @@ export function toOrganization(organization: Organization): PublicOrganization {
     slug: organization.slug,
     description: organization.description,
     website: organization.website,
+    ...(organization.logoId === undefined ? {} : { logoId: organization.logoId }),
     defaultLanguage: organization.defaultLanguage,
     plan: organization.plan,
     memberCount: organization.memberCount,

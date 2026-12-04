@@ -383,6 +383,33 @@ const CASES: readonly RouteCase[] = [
     },
   },
   {
+    name: 'GET /v1/organization includes the logo reference returned by organization-service',
+    method: 'get',
+    path: '/v1/organization',
+    url: '/v1/organization',
+    arrange: ({ organization }) =>
+      organization.getOrganization.mockResolvedValue({
+        ...ATELIER_NORD,
+        logoId: '019a6b10-3c4d-7e5f-8a6b-7c8d9e0f1a73',
+      }),
+    status: 200,
+    check: (response) => {
+      expect(response.body).toHaveProperty('logoId', '019a6b10-3c4d-7e5f-8a6b-7c8d9e0f1a73');
+    },
+  },
+  {
+    name: 'GET /v1/organization preserves a null logo reference',
+    method: 'get',
+    path: '/v1/organization',
+    url: '/v1/organization',
+    arrange: ({ organization }) =>
+      organization.getOrganization.mockResolvedValue({ ...ATELIER_NORD, logoId: null }),
+    status: 200,
+    check: (response) => {
+      expect(response.body).toHaveProperty('logoId', null);
+    },
+  },
+  {
     name: 'GET /v1/organization answers 401 without a credential',
     method: 'get',
     path: '/v1/organization',
