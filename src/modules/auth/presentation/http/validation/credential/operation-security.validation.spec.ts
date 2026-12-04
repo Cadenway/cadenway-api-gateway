@@ -45,6 +45,7 @@ const BODYLESS_POSTS = new Set([
   'markInboxNotificationRead',
   'archiveInboxNotification',
   'completeReminder',
+  'requestReauthenticationEmailCode',
 ]);
 
 /**

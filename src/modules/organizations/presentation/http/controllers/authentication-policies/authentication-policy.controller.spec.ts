@@ -394,29 +394,45 @@ const PATCH_CASES: readonly RouteCase[] = [
       ),
     status: 403,
     code: 'organization.role-forbidden',
+    check: (_response, { identity }) => {
+      expect(identity.getRecentAuthentication).not.toHaveBeenCalled();
+    },
   },
   {
-    name: 'PATCH relays 403 auth.reauthentication-required with details.methods and its French title',
+    name: 'PATCH offers both codes when the session requires email and authenticator confirmation',
     method: 'patch',
     path: PATH,
     url: PATH,
     body: { twoStepVerificationRequiredFor: 'nobody' },
-    arrange: ({ identity }) =>
+    arrange: ({ identity }) => {
       identity.updateAuthenticationPolicy.mockRejectedValue(
         identityProblem(403, 'auth.reauthentication-required', {
           methods: ['authenticator-app'],
         }),
-      ),
+      );
+      identity.getRecentAuthentication.mockRejectedValue(
+        identityProblem(403, 'auth.reauthentication-required', {
+          methods: ['email-code-and-authenticator-app'],
+        }),
+      );
+    },
     status: 403,
     code: 'auth.reauthentication-required',
-    check: (response) => {
+    check: (response, { identity }) => {
       expect(response.body).toEqual({
         type: 'about:blank',
         title: 'Confirmez votre identité pour continuer.',
         status: 403,
         code: 'auth.reauthentication-required',
-        details: { methods: ['authenticator-app'] },
+        details: { methods: ['email-code-and-authenticator-app'] },
       });
+      expect(identity.updateAuthenticationPolicy).toHaveBeenCalledOnce();
+      expect(identity.getRecentAuthentication).toHaveBeenCalledExactlyOnceWith(
+        CAMILLE_ORGANIZATION_SESSION.sessionId,
+      );
+      expect(identity.updateAuthenticationPolicy).toHaveBeenCalledBefore(
+        identity.getRecentAuthentication,
+      );
     },
   },
   {

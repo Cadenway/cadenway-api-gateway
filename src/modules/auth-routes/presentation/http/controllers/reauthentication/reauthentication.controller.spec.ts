@@ -258,6 +258,36 @@ const CASES: readonly RouteCase[] = [
     },
   },
   {
+    name: 'POST /v1/auth/reauthentication forwards both email and authenticator codes',
+    method: 'post',
+    path: '/v1/auth/reauthentication',
+    url: '/v1/auth/reauthentication',
+    body: { emailCode: '482913', code: CODE },
+    arrange: ({ identity }) =>
+      identity.reauthenticate.mockResolvedValue({
+        authenticatedAt: '2026-11-09T13:12:00Z',
+        expiresAt: '2026-11-09T13:22:00Z',
+      }),
+    status: 200,
+    check: (_response, { identity }) => {
+      expect(identity.reauthenticate).toHaveBeenCalledWith(CAMILLE_ORGANIZATION_SESSION.sessionId, {
+        emailCode: '482913',
+        code: CODE,
+      });
+    },
+  },
+  ...(['auth.code-invalid', 'auth.code-expired'] as const).map((code): RouteCase => ({
+    name: `POST /v1/auth/reauthentication relays ${code}`,
+    method: 'post',
+    path: '/v1/auth/reauthentication',
+    url: '/v1/auth/reauthentication',
+    body: { emailCode: '482913' },
+    arrange: ({ identity }) =>
+      identity.reauthenticate.mockRejectedValue(identityProblem(422, code)),
+    status: 422,
+    code,
+  })),
+  {
     name: 'POST /v1/auth/reauthentication sends both members as the browser sent them, for identity-service to refuse',
     method: 'post',
     path: '/v1/auth/reauthentication',
@@ -435,12 +465,20 @@ describe('POST /v1/auth/reauthentication', () => {
     );
     await runRouteCase(application, identity, { ...confirm, body: { code: CODE }, status: 422 });
 
+    identity.reauthenticate.mockRejectedValueOnce(identityProblem(422, 'auth.code-invalid'));
+    await runRouteCase(application, identity, {
+      ...confirm,
+      body: { emailCode: '482913' },
+      status: 422,
+    });
+
     expect(application.logLines.length).toBeGreaterThan(0);
     expect(application.logLines.join('\n')).not.toContain(PASSWORD);
     expect(application.logLines.join('\n')).not.toContain(CODE);
+    expect(application.logLines.join('\n')).not.toContain('482913');
     expect(identity.reauthenticate).toHaveBeenLastCalledWith(
       CAMILLE_ORGANIZATION_SESSION.sessionId,
-      { code: CODE },
+      { emailCode: '482913' },
     );
   });
 });

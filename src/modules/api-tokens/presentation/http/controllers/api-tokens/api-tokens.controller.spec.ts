@@ -172,26 +172,54 @@ const CASES: readonly RouteCase[] = [
     code: 'auth.api-token-not-accepted',
   },
   {
-    name: 'POST /v1/api-tokens relays 403 auth.reauthentication-required with its methods, creating nothing',
+    name: 'POST /v1/api-tokens offers the email code when the session requires it',
     method: 'post',
     path: '/v1/api-tokens',
     url: '/v1/api-tokens',
     body: CREATION,
-    arrange: ({ identity }) =>
+    arrange: ({ identity }) => {
       identity.createApiToken.mockRejectedValue(
         identityProblem(403, 'auth.reauthentication-required', { methods: ['password'] }),
-      ),
+      );
+      identity.getRecentAuthentication.mockRejectedValue(
+        identityProblem(403, 'auth.reauthentication-required', { methods: ['email-code'] }),
+      );
+    },
     status: 403,
     code: 'auth.reauthentication-required',
-    check: (response) => {
+    check: (response, { identity }) => {
       expect(response.body).toEqual({
         type: 'about:blank',
         title: 'Confirmez votre identité pour continuer.',
         status: 403,
         code: 'auth.reauthentication-required',
-        details: { methods: ['password'] },
+        details: { methods: ['email-code'] },
       });
       expect(response.headers.location).toBeUndefined();
+      expect(identity.createApiToken).toHaveBeenCalledOnce();
+      expect(identity.getRecentAuthentication).toHaveBeenCalledExactlyOnceWith(
+        CAMILLE_ORGANIZATION_SESSION.sessionId,
+      );
+      expect(identity.createApiToken).toHaveBeenCalledBefore(identity.getRecentAuthentication);
+    },
+  },
+  {
+    name: 'POST /v1/api-tokens keeps the original refusal when the method lookup is unavailable',
+    method: 'post',
+    path: '/v1/api-tokens',
+    url: '/v1/api-tokens',
+    body: CREATION,
+    arrange: ({ identity }) => {
+      identity.createApiToken.mockRejectedValue(
+        identityProblem(403, 'auth.reauthentication-required', { methods: ['password'] }),
+      );
+      identity.getRecentAuthentication.mockRejectedValue(identityUnavailable());
+    },
+    status: 403,
+    code: 'auth.reauthentication-required',
+    check: (response, { identity }) => {
+      expect(response.body).toMatchObject({ details: { methods: ['password'] } });
+      expect(identity.createApiToken).toHaveBeenCalledOnce();
     },
   },
   {

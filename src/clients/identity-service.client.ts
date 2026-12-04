@@ -45,6 +45,7 @@ import type {
   ProfilePatch,
   ProfileMediaReservation,
   ProfileMediaReservationState,
+  ReauthenticationEmailCodeSent,
   ReauthenticationRequest,
   RecentAuthentication,
   RealtimeTicket,
@@ -111,6 +112,7 @@ import {
   RegenerateBackupCodesInternalResponse,
   RequestEmailChangeInternalResponse,
   RequestPasswordResetInternalResponse,
+  RequestReauthenticationEmailCodeInternalResponse,
   RequestSignInCodeInternalResponse,
   ResendSignUpCodeInternalResponse,
   ReserveAvatarUploadInternalResponse,
@@ -1382,6 +1384,33 @@ export class IdentityServiceClient {
       200,
       ReauthenticateInternalResponse,
     );
+  }
+
+  /**
+   * Requests a code for the account of the verified session. The write uses the user actor
+   * without organization claims and the internal HTTP client's non-retrying POST policy.
+   *
+   * @param sessionId - The verified session.
+   * @returns The verified recipient and the validity of the code.
+   */
+  public async requestReauthenticationEmailCode(
+    sessionId: string,
+  ): Promise<ReauthenticationEmailCodeSent> {
+    const operation = 'requestReauthenticationEmailCodeInternal';
+    const response = await answered(
+      operation,
+      this.routes.requestReauthenticationEmailCodeInternal(sessionId, accountClaims(operation)),
+    );
+    const delivery = expectBody(
+      operation,
+      response,
+      202,
+      RequestReauthenticationEmailCodeInternalResponse,
+    );
+    if (response.headers.get('Cache-Control')?.trim().toLowerCase() !== 'no-store') {
+      throw outsideContract(IDENTITY_SERVICE, operation, 'missing no-store');
+    }
+    return delivery;
   }
 
   /**

@@ -14,6 +14,7 @@ import type { PasswordResetLink } from '../../../../models/auth/password-reset-l
 import type { ConfirmPasswordResetInput } from '../../../../use-cases/commands/auth/confirm-password-reset/confirm-password-reset.input.js';
 import type { PasswordResetCompleted } from '../../../../models/auth/password-reset-completed.model.js';
 import type { RecentAuthentication } from '../../../../models/auth/recent-authentication.model.js';
+import type { ReauthenticationEmailCodeSent } from '../../../../models/auth/reauthentication-email-code-sent.model.js';
 import type { ReauthenticateInput } from '../../../../use-cases/commands/auth/reauthenticate/reauthenticate.input.js';
 import type { SignInOutcome } from '../../../../models/auth/sign-in-outcome.model.js';
 import type { SignInChallenge } from '../../../../models/auth/sign-in-challenge.model.js';
@@ -262,5 +263,8 @@ export interface IdentityAuth {
    * @returns {Promise<RecentAuthentication>} The window of recent authentication.
    */
   reauthenticate(request: ReauthenticateInput): Promise<RecentAuthentication>;
+
+  /** Requests a session-bound confirmation code sent to the verified address. */
+  requestReauthenticationEmailCode(sessionId: string): Promise<ReauthenticationEmailCodeSent>;
   // #endregion
 }

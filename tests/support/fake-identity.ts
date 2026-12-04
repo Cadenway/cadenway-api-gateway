@@ -194,6 +194,7 @@ export function createFakeIdentity(): FakeIdentity {
     inspectPasswordResetLink: vi.fn(unexpected),
     confirmPasswordReset: vi.fn(unexpected),
     reauthenticate: vi.fn(unexpected),
+    requestReauthenticationEmailCode: vi.fn(unexpected),
     getRecentAuthentication: vi.fn(unexpected),
     changePassword: vi.fn(unexpected),
     requestEmailChange: vi.fn(unexpected),

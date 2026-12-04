@@ -952,10 +952,8 @@ export interface PasswordResetCompleted {
 export type TwoStepCode = string;
 
 /**
- * `password` for an account without two-step verification, `code` for an account with it.
- * Both or neither answer `400 request.invalid`, `password` for an account with two-step
- * verification `403 auth.reauthentication-required`, and `code` without an authenticator
- * app `409 auth.two-step-not-enabled`, checked here.
+ * The proof required by the account: `password`, `code`, `emailCode` or both codes together.
+ * A password cannot be combined with either code.
  */
 export interface ReauthenticationRequest {
   /**
@@ -965,6 +963,20 @@ export interface ReauthenticationRequest {
      */
   password?: string;
   code?: TwoStepCode;
+  /**
+     * The single-use verification code emailed for this session. Never logged.
+     * @pattern ^[0-9]{6}$
+     */
+  emailCode?: string;
+}
+
+export interface ReauthenticationEmailCodeSent {
+  /** The current verified address of this session's account. */
+  email: Email;
+  /** When the code expires, 10 minutes after issuance. */
+  expiresAt: string;
+  /** When the address can receive another code under the shared sending limit. */
+  resendAvailableAt: string;
 }
 
 export interface RecentAuthentication {
@@ -2090,7 +2102,8 @@ export type AccountLockedResponse = Problem;
 /**
  * `auth.code-throttled`, with `details.resendAvailableAt`: the code requests of the address
  * are throttled whatever their purpose, account or not, so the sign-up, the sign-up code,
- * the sign-in code and the change of address, counted on the new address, count together. A
+ * the sign-in code, the re-authentication email code and the change of address, counted on
+ * the new address, count together. A
  * request is refused less than 30 seconds after
  * the last accepted one, and once 5 were accepted in the current hour, which starts with the
  * first request accepted after the previous hour ended. `details.resendAvailableAt` is 30
@@ -2162,6 +2175,8 @@ export type PasswordResetRefusedResponse = Problem;
  * before the lockout of the password sign-in of the address of the account. On the
  * re-authentication with a `code`: `auth.two-step-code-invalid`, with
  * `details.remainingAttempts` before the lockout of the two-step answers of the account.
+ * A wrong email code or a missing code for the session and current verified address answers
+ * `auth.code-invalid`. An expired, used or exhausted email code answers `auth.code-expired`.
  */
 export type PasswordRefusedResponse = Problem;
 
@@ -2174,10 +2189,10 @@ export type PasswordChangeRefusedResponse = Problem;
 
 /**
  * - `auth.reauthentication-required`: the session has no authentication in the last 10
- *   minutes that counts for its account, or the re-authentication sent a password for an
- *   account with two-step verification. `details.methods` lists the ways its person can
- *   confirm: `[password]` without two-step verification, `[authenticator-app]` with it; the
- *   gateway forwards the code, its `details` and the French title of
+ *   minutes that counts for its account, the provided proof does not match the account, or
+ *   the account is ineligible for an email code. `details.methods` can contain `password`,
+ *   `authenticator-app`, `email-code` or `email-code-and-authenticator-app` as described in
+ *   "Recent authentication". The gateway forwards the code, details and French title of
  *   `openapi/public/auth.yaml`;
  * - `auth.issuer-not-allowed`, `auth.actor-not-allowed`, and `auth.organization-required` on
  *   a route that requires an organization: see the internal token.
@@ -3775,19 +3790,23 @@ const getReauthenticateInternalUrl = (sessionId: string,) => {
 }
 
 /**
- * Checks the password of an actor without two-step verification, or the `code` of the
- * authenticator app of an actor with it, and records a recent authentication of the session,
- * which opens the 10-minute window of the guarded routes. Both or neither answer
- * `400 request.invalid`; a `password` for an account with two-step verification answers
- * `403 auth.reauthentication-required` with `details.methods: [authenticator-app]`, without
- * checking or counting the password; a `code` for an account without an authenticator app
- * answers `409 auth.two-step-not-enabled`. A wrong password answers
- * `422 auth.password-incorrect` and counts with the failed sign-ins of the address
- * (`429 auth.account-locked` once locked); a wrong or used code answers
- * `422 auth.two-step-code-invalid` and counts with the wrong answers of the two-step
- * challenges of the account (`429 auth.two-step-locked` once locked); the session stays open
- * either way. A session of another user, an unknown or an ended one, answers
- * `404 session.not-found`. Internal token: actor `user`, no organization.
+ * Checks the proof required by the account and opens the 10-minute window of recent
+ * authentication for this session. The proof is one of `password`, `code`, `emailCode` or
+ * both codes together. An empty request or a password combined with either code answers
+ * `400 request.invalid`. A proof that does not match the required method answers
+ * `403 auth.reauthentication-required` with `details.methods` without counting an attempt,
+ * except that a standalone `code` without an authenticator app answers
+ * `409 auth.two-step-not-enabled`.
+ *
+ * A wrong password answers `422 auth.password-incorrect` and counts with the failed
+ * sign-ins of the address (`429 auth.account-locked` once locked). A wrong or used
+ * authenticator code answers `422 auth.two-step-code-invalid` and counts with the two-step
+ * challenge failures of the account (`429 auth.two-step-locked` once locked).
+ * A wrong email code or the absence of a code for the session and current verified address
+ * answers `422 auth.code-invalid`; an expired, used or exhausted email code answers
+ * `422 auth.code-expired`. A successful confirmation consumes the email code once.
+ * A session of another user, an unknown or an ended one, answers `404 session.not-found`.
+ * Internal token: actor `user`, no organization.
  * @summary Confirm who the person of a session is
  */
 const reauthenticateInternal = async (sessionId: string,
@@ -3807,6 +3826,48 @@ const reauthenticateInternal = async (sessionId: string,
 
   const data: reauthenticateInternalResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as reauthenticateInternalResponse
+}
+
+
+
+const getRequestReauthenticationEmailCodeInternalUrl = (sessionId: string,) => {
+
+
+
+
+  return `/internal/v1/sessions/${sessionId}/reauthentication/email-code`
+}
+
+/**
+ * Issues a 6-digit, single-use code for 10 minutes and queues the restricted
+ * `reauthentication-code.issued.v1` event. The session's account must have a linked
+ * federated provider, a verified address and no password. A new accepted request replaces
+ * the account's previous code for recent authentication, even if another session requested
+ * it. The new code only verifies the requesting session and its current verified address.
+ * It must be submitted with the authenticator app code when two-step verification is enabled.
+ *
+ * Issuance does not open or extend the window of recent authentication. The verified
+ * address shares the code requests limit of 30 seconds between accepted requests and at
+ * most 5 per hour. A session of another user, an unknown or an ended one, answers
+ * `404 session.not-found`. Internal token: actor `user`, no organization.
+ * @summary Issue an email code for recent authentication of a session
+ */
+const requestReauthenticationEmailCodeInternal = async (sessionId: string, options?: RequestInit): Promise<requestReauthenticationEmailCodeInternalResponse> => {
+
+  const res = await fetchFn(getRequestReauthenticationEmailCodeInternalUrl(sessionId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: requestReauthenticationEmailCodeInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as requestReauthenticationEmailCodeInternalResponse
 }
 
 
@@ -5081,7 +5142,7 @@ const introspectApiToken = async (apiTokenIntrospectionRequest: ApiTokenIntrospe
 
 
 
-return { discoverSignInMethodsInternal, getDiscoverSignInMethodsInternalUrl, startFederatedSignInInternal, getStartFederatedSignInInternalUrl, completeOAuthSignInInternal, getCompleteOAuthSignInInternalUrl, completeSamlSignInInternal, getCompleteSamlSignInInternalUrl, finishFederatedSignInInternal, getFinishFederatedSignInInternalUrl, listEnabledSignInProvidersInternal, getListEnabledSignInProvidersInternalUrl, listEnabledSignUpProvidersInternal, getListEnabledSignUpProvidersInternalUrl, startFederatedSignUpInternal, getStartFederatedSignUpInternalUrl, signUpInternal, getSignUpInternalUrl, resendSignUpCodeInternal, getResendSignUpCodeInternalUrl, verifySignUpInternal, getVerifySignUpInternalUrl, signInWithPasswordInternal, getSignInWithPasswordInternalUrl, requestSignInCodeInternal, getRequestSignInCodeInternalUrl, signInWithCodeInternal, getSignInWithCodeInternalUrl, inspectSignInChallengeInternal, getInspectSignInChallengeInternalUrl, answerSignInChallengeWithAuthenticatorAppInternal, getAnswerSignInChallengeWithAuthenticatorAppInternalUrl, answerSignInChallengeWithBackupCodeInternal, getAnswerSignInChallengeWithBackupCodeInternalUrl, getSignInChallengeSecurityKeyOptionsInternal, getGetSignInChallengeSecurityKeyOptionsInternalUrl, answerSignInChallengeWithSecurityKeyInternal, getAnswerSignInChallengeWithSecurityKeyInternalUrl, introspectToken, getIntrospectTokenUrl, revokeSession, getRevokeSessionUrl, reserveAvatarUploadInternal, getReserveAvatarUploadInternalUrl, getAvatarUploadStateInternal, getGetAvatarUploadStateInternalUrl, setAvatarInternal, getSetAvatarInternalUrl, deleteAvatarInternal, getDeleteAvatarInternalUrl, getAvatarReferenceInternal, getGetAvatarReferenceInternalUrl, getStatusMessageInternal, getGetStatusMessageInternalUrl, setStatusMessageInternal, getSetStatusMessageInternalUrl, clearStatusMessageInternal, getClearStatusMessageInternalUrl, lookupStatusMessagesInternal, getLookupStatusMessagesInternalUrl, getUser, getGetUserUrl, updateUser, getUpdateUserUrl, switchSessionOrganization, getSwitchSessionOrganizationUrl, requestPasswordResetInternal, getRequestPasswordResetInternalUrl, inspectPasswordResetLinkInternal, getInspectPasswordResetLinkInternalUrl, confirmPasswordResetInternal, getConfirmPasswordResetInternalUrl, reauthenticateInternal, getReauthenticateInternalUrl, getRecentAuthenticationInternal, getGetRecentAuthenticationInternalUrl, revokeOtherSessionsInternal, getRevokeOtherSessionsInternalUrl, getNotificationRecipientInternal, getGetNotificationRecipientInternalUrl, getVerifiedEmailInternal, getGetVerifiedEmailInternalUrl, listUserSessionsInternal, getListUserSessionsInternalUrl, changePasswordInternal, getChangePasswordInternalUrl, requestEmailChangeInternal, getRequestEmailChangeInternalUrl, confirmEmailChangeInternal, getConfirmEmailChangeInternalUrl, scheduleAccountDeletionInternal, getScheduleAccountDeletionInternalUrl, getTwoStepVerificationInternal, getGetTwoStepVerificationInternalUrl, disableTwoStepVerificationInternal, getDisableTwoStepVerificationInternalUrl, startAuthenticatorAppSetupInternal, getStartAuthenticatorAppSetupInternalUrl, confirmAuthenticatorAppSetupInternal, getConfirmAuthenticatorAppSetupInternalUrl, regenerateBackupCodesInternal, getRegenerateBackupCodesInternalUrl, startSecurityKeyRegistrationInternal, getStartSecurityKeyRegistrationInternalUrl, addSecurityKeyInternal, getAddSecurityKeyInternalUrl, removeSecurityKeyInternal, getRemoveSecurityKeyInternalUrl, listLinkedSignInProvidersInternal, getListLinkedSignInProvidersInternalUrl, startSignInProviderLinkInternal, getStartSignInProviderLinkInternalUrl, finishSignInProviderLinkInternal, getFinishSignInProviderLinkInternalUrl, unlinkSignInProviderInternal, getUnlinkSignInProviderInternalUrl, getAuthenticationPolicyInternal, getGetAuthenticationPolicyInternalUrl, updateAuthenticationPolicyInternal, getUpdateAuthenticationPolicyInternalUrl, issueRealtimeTicketInternal, getIssueRealtimeTicketInternalUrl, redeemRealtimeTicketInternal, getRedeemRealtimeTicketInternalUrl, createApiTokenInternal, getCreateApiTokenInternalUrl, listApiTokensInternal, getListApiTokensInternalUrl, revokeApiTokenInternal, getRevokeApiTokenInternalUrl, introspectApiToken, getIntrospectApiTokenUrl };
+return { discoverSignInMethodsInternal, getDiscoverSignInMethodsInternalUrl, startFederatedSignInInternal, getStartFederatedSignInInternalUrl, completeOAuthSignInInternal, getCompleteOAuthSignInInternalUrl, completeSamlSignInInternal, getCompleteSamlSignInInternalUrl, finishFederatedSignInInternal, getFinishFederatedSignInInternalUrl, listEnabledSignInProvidersInternal, getListEnabledSignInProvidersInternalUrl, listEnabledSignUpProvidersInternal, getListEnabledSignUpProvidersInternalUrl, startFederatedSignUpInternal, getStartFederatedSignUpInternalUrl, signUpInternal, getSignUpInternalUrl, resendSignUpCodeInternal, getResendSignUpCodeInternalUrl, verifySignUpInternal, getVerifySignUpInternalUrl, signInWithPasswordInternal, getSignInWithPasswordInternalUrl, requestSignInCodeInternal, getRequestSignInCodeInternalUrl, signInWithCodeInternal, getSignInWithCodeInternalUrl, inspectSignInChallengeInternal, getInspectSignInChallengeInternalUrl, answerSignInChallengeWithAuthenticatorAppInternal, getAnswerSignInChallengeWithAuthenticatorAppInternalUrl, answerSignInChallengeWithBackupCodeInternal, getAnswerSignInChallengeWithBackupCodeInternalUrl, getSignInChallengeSecurityKeyOptionsInternal, getGetSignInChallengeSecurityKeyOptionsInternalUrl, answerSignInChallengeWithSecurityKeyInternal, getAnswerSignInChallengeWithSecurityKeyInternalUrl, introspectToken, getIntrospectTokenUrl, revokeSession, getRevokeSessionUrl, reserveAvatarUploadInternal, getReserveAvatarUploadInternalUrl, getAvatarUploadStateInternal, getGetAvatarUploadStateInternalUrl, setAvatarInternal, getSetAvatarInternalUrl, deleteAvatarInternal, getDeleteAvatarInternalUrl, getAvatarReferenceInternal, getGetAvatarReferenceInternalUrl, getStatusMessageInternal, getGetStatusMessageInternalUrl, setStatusMessageInternal, getSetStatusMessageInternalUrl, clearStatusMessageInternal, getClearStatusMessageInternalUrl, lookupStatusMessagesInternal, getLookupStatusMessagesInternalUrl, getUser, getGetUserUrl, updateUser, getUpdateUserUrl, switchSessionOrganization, getSwitchSessionOrganizationUrl, requestPasswordResetInternal, getRequestPasswordResetInternalUrl, inspectPasswordResetLinkInternal, getInspectPasswordResetLinkInternalUrl, confirmPasswordResetInternal, getConfirmPasswordResetInternalUrl, reauthenticateInternal, getReauthenticateInternalUrl, requestReauthenticationEmailCodeInternal, getRequestReauthenticationEmailCodeInternalUrl, getRecentAuthenticationInternal, getGetRecentAuthenticationInternalUrl, revokeOtherSessionsInternal, getRevokeOtherSessionsInternalUrl, getNotificationRecipientInternal, getGetNotificationRecipientInternalUrl, getVerifiedEmailInternal, getGetVerifiedEmailInternalUrl, listUserSessionsInternal, getListUserSessionsInternalUrl, changePasswordInternal, getChangePasswordInternalUrl, requestEmailChangeInternal, getRequestEmailChangeInternalUrl, confirmEmailChangeInternal, getConfirmEmailChangeInternalUrl, scheduleAccountDeletionInternal, getScheduleAccountDeletionInternalUrl, getTwoStepVerificationInternal, getGetTwoStepVerificationInternalUrl, disableTwoStepVerificationInternal, getDisableTwoStepVerificationInternalUrl, startAuthenticatorAppSetupInternal, getStartAuthenticatorAppSetupInternalUrl, confirmAuthenticatorAppSetupInternal, getConfirmAuthenticatorAppSetupInternalUrl, regenerateBackupCodesInternal, getRegenerateBackupCodesInternalUrl, startSecurityKeyRegistrationInternal, getStartSecurityKeyRegistrationInternalUrl, addSecurityKeyInternal, getAddSecurityKeyInternalUrl, removeSecurityKeyInternal, getRemoveSecurityKeyInternalUrl, listLinkedSignInProvidersInternal, getListLinkedSignInProvidersInternalUrl, startSignInProviderLinkInternal, getStartSignInProviderLinkInternalUrl, finishSignInProviderLinkInternal, getFinishSignInProviderLinkInternalUrl, unlinkSignInProviderInternal, getUnlinkSignInProviderInternalUrl, getAuthenticationPolicyInternal, getGetAuthenticationPolicyInternalUrl, updateAuthenticationPolicyInternal, getUpdateAuthenticationPolicyInternalUrl, issueRealtimeTicketInternal, getIssueRealtimeTicketInternalUrl, redeemRealtimeTicketInternal, getRedeemRealtimeTicketInternalUrl, createApiTokenInternal, getCreateApiTokenInternalUrl, listApiTokensInternal, getListApiTokensInternalUrl, revokeApiTokenInternal, getRevokeApiTokenInternalUrl, introspectApiToken, getIntrospectApiTokenUrl };
 };
 
 export type discoverSignInMethodsInternalResponse200 = {
@@ -6502,6 +6563,46 @@ export type reauthenticateInternalResponseError = (reauthenticateInternalRespons
 };
 
 export type reauthenticateInternalResponse = (reauthenticateInternalResponseSuccess | reauthenticateInternalResponseError)
+
+
+export type requestReauthenticationEmailCodeInternalResponse202 = {
+  data: ReauthenticationEmailCodeSent
+  status: 202
+}
+
+export type requestReauthenticationEmailCodeInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type requestReauthenticationEmailCodeInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type requestReauthenticationEmailCodeInternalResponse403 = {
+  data: RecentAuthenticationRequiredResponse
+  status: 403
+}
+
+export type requestReauthenticationEmailCodeInternalResponse404 = {
+  data: SessionNotFoundResponse
+  status: 404
+}
+
+export type requestReauthenticationEmailCodeInternalResponse429 = {
+  data: CodeThrottledResponse
+  status: 429
+}
+
+export type requestReauthenticationEmailCodeInternalResponseSuccess = (requestReauthenticationEmailCodeInternalResponse202) & {
+  headers: Headers;
+};
+export type requestReauthenticationEmailCodeInternalResponseError = (requestReauthenticationEmailCodeInternalResponse400 | requestReauthenticationEmailCodeInternalResponse401 | requestReauthenticationEmailCodeInternalResponse403 | requestReauthenticationEmailCodeInternalResponse404 | requestReauthenticationEmailCodeInternalResponse429) & {
+  headers: Headers;
+};
+
+export type requestReauthenticationEmailCodeInternalResponse = (requestReauthenticationEmailCodeInternalResponseSuccess | requestReauthenticationEmailCodeInternalResponseError)
 
 
 export type getRecentAuthenticationInternalResponse200 = {

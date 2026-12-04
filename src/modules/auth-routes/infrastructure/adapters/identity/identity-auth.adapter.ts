@@ -81,6 +81,9 @@ export function createIdentityAuthAdapter(client: IdentityServiceClient): Identi
       client.reauthenticate(request.sessionId, {
         ...(request.password === undefined ? {} : { password: request.password }),
         ...(request.code === undefined ? {} : { code: request.code }),
+        ...(request.emailCode === undefined ? {} : { emailCode: request.emailCode }),
       }),
+    requestReauthenticationEmailCode: (sessionId) =>
+      client.requestReauthenticationEmailCode(sessionId),
   };
 }

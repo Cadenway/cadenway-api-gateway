@@ -47,7 +47,10 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
 - The policy is read and changed as the user of the current organization of the session; the
   change sends the session of the introspection (`?sessionId=`) for its recent authentication and
   relays `403 auth.reauthentication-required`, `403 organization.role-forbidden`,
-  `409 auth.two-step-not-enabled` and `412 request.version-mismatch`.
+  `409 auth.two-step-not-enabled` and `412 request.version-mismatch`. After a recent-authentication
+  refusal, the adapter reads the confirmation methods with
+  `GET /internal/v1/sessions/{sessionId}/recent-authentication`. An unavailable read preserves the
+  original refusal. The adapter makes a single update attempt.
 - The creation answers `201` with `Location: /v1/organization` and the `ETag` of the organization;
   the other answers carry the `ETag` of their `version`. `If-Match` is relayed unchanged; a
   blank one answers `400 request.invalid` before any call.
