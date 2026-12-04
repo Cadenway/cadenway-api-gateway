@@ -1899,6 +1899,28 @@ describe('IdentityServiceClient', () => {
       });
     });
 
+    it('discovers and starts GitHub sign-up as an organization-free anonymous caller', async () => {
+      const request = { provider: 'github', acceptTerms: true, language: 'fr' } as const;
+      const flow = {
+        authorizationUrl: 'https://github.com/login/oauth/authorize',
+        browserBinding: 'ExampleOnlyFederatedBrowserBinding0000000000',
+        expiresAt: '2026-11-09T13:34:00Z',
+      };
+      answer
+        .mockReturnValueOnce(json(200, { providers: [{ provider: 'github' }] }))
+        .mockReturnValueOnce(json(200, flow));
+
+      await expect(client.listEnabledSignUpProviders()).resolves.toEqual({
+        providers: [{ provider: 'github' }],
+      });
+      await expect(client.startFederatedSignUp(request)).resolves.toEqual(flow);
+      const principal = { actor: { type: 'anonymous', id: null }, organizationId: null };
+      expect(calls).toMatchObject([
+        { method: 'GET', url: `${BASE}/auth/sign-up/providers`, principal },
+        { method: 'POST', url: `${BASE}/auth/sign-up/federated/start`, body: request, principal },
+      ]);
+    });
+
     it('calls the account routes as the user, without the organization of the session', async () => {
       answer
         .mockReturnValueOnce(json(200, { items: [LINK], hasPassword: true }))
@@ -1964,6 +1986,11 @@ describe('IdentityServiceClient', () => {
 
     it.each([
       ['listEnabledSignInProviders', () => client.listEnabledSignInProviders()],
+      ['listEnabledSignUpProviders', () => client.listEnabledSignUpProviders()],
+      [
+        'startFederatedSignUp',
+        () => client.startFederatedSignUp({ provider: 'github', acceptTerms: true }),
+      ],
       [
         'startSignInProviderLink',
         () =>

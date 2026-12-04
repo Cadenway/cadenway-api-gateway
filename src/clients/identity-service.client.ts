@@ -27,6 +27,7 @@ import type {
   FederatedSamlCallback,
   FederatedSignInFinish,
   FederatedSignInStart,
+  FederatedSignUpStart,
   EnabledSignInProviders,
   LinkedSignInProvider,
   LinkedSignInProviders,
@@ -101,6 +102,7 @@ import {
   IssueRealtimeTicketInternalResponse,
   ListApiTokensInternalResponse,
   ListEnabledSignInProvidersInternalResponse,
+  ListEnabledSignUpProvidersInternalResponse,
   ListLinkedSignInProvidersInternalResponse,
   ListUserSessionsInternalResponse,
   LookupStatusMessagesInternalResponse,
@@ -120,6 +122,7 @@ import {
   SignUpInternalResponse,
   StartAuthenticatorAppSetupInternalResponse,
   StartFederatedSignInInternalResponse,
+  StartFederatedSignUpInternalResponse,
   StartSecurityKeyRegistrationInternalResponse,
   StartSignInProviderLinkInternalResponse,
   SwitchSessionOrganizationResponse,
@@ -410,6 +413,7 @@ const SIGN_IN_PROVIDER_NOT_FOUND_CODES: readonly string[] = [
 async function signInProvidersServed<TResponse>(
   operation: string,
   pending: Promise<TResponse>,
+  declaredNotFound: readonly string[] = SIGN_IN_PROVIDER_NOT_FOUND_CODES,
 ): Promise<TResponse> {
   try {
     return await answered(operation, pending);
@@ -417,7 +421,7 @@ async function signInProvidersServed<TResponse>(
     if (
       error instanceof ProblemException &&
       error.problem.status === 404 &&
-      !SIGN_IN_PROVIDER_NOT_FOUND_CODES.includes(error.problem.code)
+      !declaredNotFound.includes(error.problem.code)
     ) {
       throw routeNotServed(
         IDENTITY_SERVICE,
@@ -669,6 +673,17 @@ export class IdentityServiceClient {
       this.routes.startFederatedSignInInternal(request, callerClaims('anonymous')),
     );
     return expectBody(operation, response, 200, StartFederatedSignInInternalResponse);
+  }
+
+  /** Starts an anonymous GitHub sign-up and returns its internal browser binding. */
+  public async startFederatedSignUp(request: FederatedSignUpStart): Promise<FederatedFlowStarted> {
+    const operation = 'startFederatedSignUpInternal';
+    const response = await signInProvidersServed(
+      operation,
+      this.routes.startFederatedSignUpInternal(request, callerClaims('anonymous')),
+      [],
+    );
+    return expectBody(operation, response, 200, StartFederatedSignUpInternalResponse);
   }
 
   /** Exchanges an OAuth callback once for an opaque continuation receipt. */
@@ -1759,6 +1774,21 @@ export class IdentityServiceClient {
       ),
       200,
       ListEnabledSignInProvidersInternalResponse,
+    );
+  }
+
+  /** Lists the configured sign-up providers as an anonymous, organization-free caller. */
+  public async listEnabledSignUpProviders(): Promise<EnabledSignInProviders> {
+    const operation = 'listEnabledSignUpProvidersInternal';
+    return expectBody(
+      operation,
+      await signInProvidersServed(
+        operation,
+        this.routes.listEnabledSignUpProvidersInternal(callerClaims('anonymous')),
+        [],
+      ),
+      200,
+      ListEnabledSignUpProvidersInternalResponse,
     );
   }
 

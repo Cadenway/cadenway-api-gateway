@@ -1570,6 +1570,15 @@ export interface EnabledSignInProviders {
   providers: EnabledSignInProvider[];
 }
 
+export interface FederatedSignUpStart {
+  provider: 'github';
+  /** The person accepts the terms of use and privacy policy before leaving Cadenway. */
+  acceptTerms: true;
+  /** BCP 47 language tag of the sign-up screen. The account defaults to `en` when omitted. */
+  language?: string;
+  rememberMe?: boolean;
+}
+
 /**
  * An avatar source is a square PNG, JPEG or WebP image at least 256 pixels on each side.
  */
@@ -2354,6 +2363,11 @@ const getCompleteOAuthSignInInternalUrl = () => {
  * access tokens are short-lived inputs for this flow and are never returned to Gateway.
  * Success issues only a continuation receipt and does not create a Cadenway session.
  *
+ * A matched sign-up flow requires the verified primary GitHub email and stable subject.
+ * It creates a new verified account and a provider link together or refuses without
+ * disclosing a missing verified primary email or a collision with an existing account or
+ * provider link. A sign-up never links an existing account by matching its email.
+ *
  * The receipt of a sign-in flow carries no `intent`. For a flow of intent `link`, a
  * matched state always answers `200` with a receipt of intent `link`: a provider denial, a response that does not verify or an unavailable
  * provider is recorded as the outcome of the receipt instead of answering `422` or `503`,
@@ -2434,7 +2448,8 @@ const getFinishFederatedSignInInternalUrl = () => {
 
 /**
  * Consumes the unexpired receipt once and proves the account through the existing link for
- * the verified provider, issuer and subject. A receipt of intent `link` is refused
+ * the verified provider, issuer and subject, including the link created by a federated
+ * sign-up. A receipt of intent `link` is refused
  * (`422 auth.federated-sign-in-refused`). A sign-in that opens a session or a challenge
  * through a social link records its `lastUsedAt` and refreshes its display label from the verified response. SAML additionally requires an active
  * membership in the organization bound to the flow, verified with Organization before
@@ -2498,6 +2513,76 @@ const listEnabledSignInProvidersInternal = async ( options?: RequestInit): Promi
 
   const data: listEnabledSignInProvidersInternalResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as listEnabledSignInProvidersInternalResponse
+}
+
+
+
+const getListEnabledSignUpProvidersInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/auth/sign-up/providers`
+}
+
+/**
+ * Returns GitHub when GitHub sign-up is enabled and an empty list otherwise. Reads deployment
+ * configuration only. Internal token: actor `anonymous`, no organization.
+ * @summary List the enabled federated sign-up providers
+ */
+const listEnabledSignUpProvidersInternal = async ( options?: RequestInit): Promise<listEnabledSignUpProvidersInternalResponse> => {
+
+  const res = await fetchFn(getListEnabledSignUpProvidersInternalUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listEnabledSignUpProvidersInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listEnabledSignUpProvidersInternalResponse
+}
+
+
+
+const getStartFederatedSignUpInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/auth/sign-up/federated/start`
+}
+
+/**
+ * Binds the GitHub sign-up intent, the acceptance of the terms, the account language and
+ * session preference to an expiring flow. Uses the configured GitHub client, authorization
+ * code and S256 PKCE. The scopes allow retrieval of the verified primary email at the
+ * existing OAuth callback. Keep the verifier server-side and retain only digests of the
+ * one-use opaque browser credentials. No account is created at this stage.
+ * Internal token: actor `anonymous`, no organization.
+ * @summary Start GitHub sign-up and create its browser binding
+ */
+const startFederatedSignUpInternal = async (federatedSignUpStart: FederatedSignUpStart, options?: RequestInit): Promise<startFederatedSignUpInternalResponse> => {
+
+  const res = await fetchFn(getStartFederatedSignUpInternalUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(federatedSignUpStart)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: startFederatedSignUpInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as startFederatedSignUpInternalResponse
 }
 
 
@@ -4984,7 +5069,7 @@ const introspectApiToken = async (apiTokenIntrospectionRequest: ApiTokenIntrospe
 
 
 
-return { discoverSignInMethodsInternal, getDiscoverSignInMethodsInternalUrl, startFederatedSignInInternal, getStartFederatedSignInInternalUrl, completeOAuthSignInInternal, getCompleteOAuthSignInInternalUrl, completeSamlSignInInternal, getCompleteSamlSignInInternalUrl, finishFederatedSignInInternal, getFinishFederatedSignInInternalUrl, listEnabledSignInProvidersInternal, getListEnabledSignInProvidersInternalUrl, signUpInternal, getSignUpInternalUrl, resendSignUpCodeInternal, getResendSignUpCodeInternalUrl, verifySignUpInternal, getVerifySignUpInternalUrl, signInWithPasswordInternal, getSignInWithPasswordInternalUrl, requestSignInCodeInternal, getRequestSignInCodeInternalUrl, signInWithCodeInternal, getSignInWithCodeInternalUrl, inspectSignInChallengeInternal, getInspectSignInChallengeInternalUrl, answerSignInChallengeWithAuthenticatorAppInternal, getAnswerSignInChallengeWithAuthenticatorAppInternalUrl, answerSignInChallengeWithBackupCodeInternal, getAnswerSignInChallengeWithBackupCodeInternalUrl, getSignInChallengeSecurityKeyOptionsInternal, getGetSignInChallengeSecurityKeyOptionsInternalUrl, answerSignInChallengeWithSecurityKeyInternal, getAnswerSignInChallengeWithSecurityKeyInternalUrl, introspectToken, getIntrospectTokenUrl, revokeSession, getRevokeSessionUrl, reserveAvatarUploadInternal, getReserveAvatarUploadInternalUrl, getAvatarUploadStateInternal, getGetAvatarUploadStateInternalUrl, setAvatarInternal, getSetAvatarInternalUrl, deleteAvatarInternal, getDeleteAvatarInternalUrl, getAvatarReferenceInternal, getGetAvatarReferenceInternalUrl, getStatusMessageInternal, getGetStatusMessageInternalUrl, setStatusMessageInternal, getSetStatusMessageInternalUrl, clearStatusMessageInternal, getClearStatusMessageInternalUrl, lookupStatusMessagesInternal, getLookupStatusMessagesInternalUrl, getUser, getGetUserUrl, updateUser, getUpdateUserUrl, switchSessionOrganization, getSwitchSessionOrganizationUrl, requestPasswordResetInternal, getRequestPasswordResetInternalUrl, inspectPasswordResetLinkInternal, getInspectPasswordResetLinkInternalUrl, confirmPasswordResetInternal, getConfirmPasswordResetInternalUrl, reauthenticateInternal, getReauthenticateInternalUrl, getRecentAuthenticationInternal, getGetRecentAuthenticationInternalUrl, revokeOtherSessionsInternal, getRevokeOtherSessionsInternalUrl, getNotificationRecipientInternal, getGetNotificationRecipientInternalUrl, getVerifiedEmailInternal, getGetVerifiedEmailInternalUrl, listUserSessionsInternal, getListUserSessionsInternalUrl, changePasswordInternal, getChangePasswordInternalUrl, requestEmailChangeInternal, getRequestEmailChangeInternalUrl, confirmEmailChangeInternal, getConfirmEmailChangeInternalUrl, scheduleAccountDeletionInternal, getScheduleAccountDeletionInternalUrl, getTwoStepVerificationInternal, getGetTwoStepVerificationInternalUrl, disableTwoStepVerificationInternal, getDisableTwoStepVerificationInternalUrl, startAuthenticatorAppSetupInternal, getStartAuthenticatorAppSetupInternalUrl, confirmAuthenticatorAppSetupInternal, getConfirmAuthenticatorAppSetupInternalUrl, regenerateBackupCodesInternal, getRegenerateBackupCodesInternalUrl, startSecurityKeyRegistrationInternal, getStartSecurityKeyRegistrationInternalUrl, addSecurityKeyInternal, getAddSecurityKeyInternalUrl, removeSecurityKeyInternal, getRemoveSecurityKeyInternalUrl, listLinkedSignInProvidersInternal, getListLinkedSignInProvidersInternalUrl, startSignInProviderLinkInternal, getStartSignInProviderLinkInternalUrl, finishSignInProviderLinkInternal, getFinishSignInProviderLinkInternalUrl, unlinkSignInProviderInternal, getUnlinkSignInProviderInternalUrl, getAuthenticationPolicyInternal, getGetAuthenticationPolicyInternalUrl, updateAuthenticationPolicyInternal, getUpdateAuthenticationPolicyInternalUrl, issueRealtimeTicketInternal, getIssueRealtimeTicketInternalUrl, redeemRealtimeTicketInternal, getRedeemRealtimeTicketInternalUrl, createApiTokenInternal, getCreateApiTokenInternalUrl, listApiTokensInternal, getListApiTokensInternalUrl, revokeApiTokenInternal, getRevokeApiTokenInternalUrl, introspectApiToken, getIntrospectApiTokenUrl };
+return { discoverSignInMethodsInternal, getDiscoverSignInMethodsInternalUrl, startFederatedSignInInternal, getStartFederatedSignInInternalUrl, completeOAuthSignInInternal, getCompleteOAuthSignInInternalUrl, completeSamlSignInInternal, getCompleteSamlSignInInternalUrl, finishFederatedSignInInternal, getFinishFederatedSignInInternalUrl, listEnabledSignInProvidersInternal, getListEnabledSignInProvidersInternalUrl, listEnabledSignUpProvidersInternal, getListEnabledSignUpProvidersInternalUrl, startFederatedSignUpInternal, getStartFederatedSignUpInternalUrl, signUpInternal, getSignUpInternalUrl, resendSignUpCodeInternal, getResendSignUpCodeInternalUrl, verifySignUpInternal, getVerifySignUpInternalUrl, signInWithPasswordInternal, getSignInWithPasswordInternalUrl, requestSignInCodeInternal, getRequestSignInCodeInternalUrl, signInWithCodeInternal, getSignInWithCodeInternalUrl, inspectSignInChallengeInternal, getInspectSignInChallengeInternalUrl, answerSignInChallengeWithAuthenticatorAppInternal, getAnswerSignInChallengeWithAuthenticatorAppInternalUrl, answerSignInChallengeWithBackupCodeInternal, getAnswerSignInChallengeWithBackupCodeInternalUrl, getSignInChallengeSecurityKeyOptionsInternal, getGetSignInChallengeSecurityKeyOptionsInternalUrl, answerSignInChallengeWithSecurityKeyInternal, getAnswerSignInChallengeWithSecurityKeyInternalUrl, introspectToken, getIntrospectTokenUrl, revokeSession, getRevokeSessionUrl, reserveAvatarUploadInternal, getReserveAvatarUploadInternalUrl, getAvatarUploadStateInternal, getGetAvatarUploadStateInternalUrl, setAvatarInternal, getSetAvatarInternalUrl, deleteAvatarInternal, getDeleteAvatarInternalUrl, getAvatarReferenceInternal, getGetAvatarReferenceInternalUrl, getStatusMessageInternal, getGetStatusMessageInternalUrl, setStatusMessageInternal, getSetStatusMessageInternalUrl, clearStatusMessageInternal, getClearStatusMessageInternalUrl, lookupStatusMessagesInternal, getLookupStatusMessagesInternalUrl, getUser, getGetUserUrl, updateUser, getUpdateUserUrl, switchSessionOrganization, getSwitchSessionOrganizationUrl, requestPasswordResetInternal, getRequestPasswordResetInternalUrl, inspectPasswordResetLinkInternal, getInspectPasswordResetLinkInternalUrl, confirmPasswordResetInternal, getConfirmPasswordResetInternalUrl, reauthenticateInternal, getReauthenticateInternalUrl, getRecentAuthenticationInternal, getGetRecentAuthenticationInternalUrl, revokeOtherSessionsInternal, getRevokeOtherSessionsInternalUrl, getNotificationRecipientInternal, getGetNotificationRecipientInternalUrl, getVerifiedEmailInternal, getGetVerifiedEmailInternalUrl, listUserSessionsInternal, getListUserSessionsInternalUrl, changePasswordInternal, getChangePasswordInternalUrl, requestEmailChangeInternal, getRequestEmailChangeInternalUrl, confirmEmailChangeInternal, getConfirmEmailChangeInternalUrl, scheduleAccountDeletionInternal, getScheduleAccountDeletionInternalUrl, getTwoStepVerificationInternal, getGetTwoStepVerificationInternalUrl, disableTwoStepVerificationInternal, getDisableTwoStepVerificationInternalUrl, startAuthenticatorAppSetupInternal, getStartAuthenticatorAppSetupInternalUrl, confirmAuthenticatorAppSetupInternal, getConfirmAuthenticatorAppSetupInternalUrl, regenerateBackupCodesInternal, getRegenerateBackupCodesInternalUrl, startSecurityKeyRegistrationInternal, getStartSecurityKeyRegistrationInternalUrl, addSecurityKeyInternal, getAddSecurityKeyInternalUrl, removeSecurityKeyInternal, getRemoveSecurityKeyInternalUrl, listLinkedSignInProvidersInternal, getListLinkedSignInProvidersInternalUrl, startSignInProviderLinkInternal, getStartSignInProviderLinkInternalUrl, finishSignInProviderLinkInternal, getFinishSignInProviderLinkInternalUrl, unlinkSignInProviderInternal, getUnlinkSignInProviderInternalUrl, getAuthenticationPolicyInternal, getGetAuthenticationPolicyInternalUrl, updateAuthenticationPolicyInternal, getUpdateAuthenticationPolicyInternalUrl, issueRealtimeTicketInternal, getIssueRealtimeTicketInternalUrl, redeemRealtimeTicketInternal, getRedeemRealtimeTicketInternalUrl, createApiTokenInternal, getCreateApiTokenInternalUrl, listApiTokensInternal, getListApiTokensInternalUrl, revokeApiTokenInternal, getRevokeApiTokenInternalUrl, introspectApiToken, getIntrospectApiTokenUrl };
 };
 
 export type discoverSignInMethodsInternalResponse200 = {
@@ -5205,6 +5290,71 @@ export type listEnabledSignInProvidersInternalResponseError = (listEnabledSignIn
 };
 
 export type listEnabledSignInProvidersInternalResponse = (listEnabledSignInProvidersInternalResponseSuccess | listEnabledSignInProvidersInternalResponseError)
+
+
+export type listEnabledSignUpProvidersInternalResponse200 = {
+  data: EnabledSignInProviders
+  status: 200
+}
+
+export type listEnabledSignUpProvidersInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type listEnabledSignUpProvidersInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type listEnabledSignUpProvidersInternalResponseSuccess = (listEnabledSignUpProvidersInternalResponse200) & {
+  headers: Headers;
+};
+export type listEnabledSignUpProvidersInternalResponseError = (listEnabledSignUpProvidersInternalResponse401 | listEnabledSignUpProvidersInternalResponse403) & {
+  headers: Headers;
+};
+
+export type listEnabledSignUpProvidersInternalResponse = (listEnabledSignUpProvidersInternalResponseSuccess | listEnabledSignUpProvidersInternalResponseError)
+
+
+export type startFederatedSignUpInternalResponse200 = {
+  data: FederatedFlowStarted
+  status: 200
+}
+
+export type startFederatedSignUpInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type startFederatedSignUpInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type startFederatedSignUpInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type startFederatedSignUpInternalResponse422 = {
+  data: FederatedSignInRefusedResponse
+  status: 422
+}
+
+export type startFederatedSignUpInternalResponse503 = {
+  data: FederatedAuthorityUnavailableResponse
+  status: 503
+}
+
+export type startFederatedSignUpInternalResponseSuccess = (startFederatedSignUpInternalResponse200) & {
+  headers: Headers;
+};
+export type startFederatedSignUpInternalResponseError = (startFederatedSignUpInternalResponse400 | startFederatedSignUpInternalResponse401 | startFederatedSignUpInternalResponse403 | startFederatedSignUpInternalResponse422 | startFederatedSignUpInternalResponse503) & {
+  headers: Headers;
+};
+
+export type startFederatedSignUpInternalResponse = (startFederatedSignUpInternalResponseSuccess | startFederatedSignUpInternalResponseError)
 
 
 export type signUpInternalResponse202 = {

@@ -12,6 +12,7 @@ import { reminderCursorProvider } from './composition/providers/use-cases/remind
 import { sprintReportCursorProvider } from './composition/providers/use-cases/reporting/sprint-report-cursor.provider.js';
 import { verifySessionProvider } from './composition/providers/use-cases/session/verify-session.provider.js';
 import { FederatedSignInController } from './presentation/http/controllers/federated-sign-in/federated-sign-in.controller.js';
+import { FederatedSignUpController } from './presentation/http/controllers/federated-sign-up/federated-sign-up.controller.js';
 import { VerifyApiToken } from './public/api-token/verify-api-token.js';
 import { PrepareCredentialIntrospection } from './public/credential/prepare-credential-introspection.js';
 import { CredentialGuard } from './public/credential/credential-guard.js';
@@ -31,7 +32,7 @@ import { VerifySession } from './public/session/verify-session.js';
  */
 @Module({
   imports: [ClientsModule, RateLimitModule],
-  controllers: [FederatedSignInController],
+  controllers: [FederatedSignInController, FederatedSignUpController],
   providers: [
     sessionIntrospectorProvider,
     apiTokenIntrospectorProvider,

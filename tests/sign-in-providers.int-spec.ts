@@ -230,6 +230,60 @@ describe('sign-in providers against identity-service over HTTP', () => {
     });
   });
 
+  it('discovers and starts GitHub sign-up without a session', async () => {
+    const discovery = '/v1/auth/sign-up/providers';
+    const start = '/v1/auth/sign-up/federated/start';
+    identityAnswer = (call) => {
+      switch (new URL(call.url).pathname) {
+        case `/internal${discovery}`:
+          return HttpResponse.json({ providers: [{ provider: 'github' }] });
+        case `/internal${start}`:
+          return HttpResponse.json({
+            authorizationUrl: AUTHORIZATION_URL,
+            browserBinding: BINDING,
+            expiresAt: new Date(Date.now() + 1_200_000).toISOString(),
+          });
+        default:
+          return problem(500, 'unexpected');
+      }
+    };
+
+    const providers = await send('get', discovery, discovery);
+    expect(providers.body).toEqual({ providers: [{ provider: 'github' }] });
+    expect(providers.headers['cache-control']).toBe('private, no-store');
+
+    const body = { provider: 'github', acceptTerms: true, language: 'fr' };
+    const started = await send('post', start, start, { body });
+    expect(started.body).toEqual({ authorizationUrl: AUTHORIZATION_URL });
+    expect(started.headers['cache-control']).toBe('private, no-store');
+    expect(started.headers['set-cookie']).toEqual([
+      `__Host-cw_federated_flow=${BINDING}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600`,
+      '__Host-cw_federated_receipt=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0',
+    ]);
+    const principal = { actor: { type: 'anonymous' }, organizationId: null };
+    expect(calls).toMatchObject([
+      { method: 'GET', path: `/internal${discovery}`, principal },
+      {
+        method: 'POST',
+        path: `/internal${start}`,
+        body: { ...body, rememberMe: false },
+        principal,
+      },
+    ]);
+  });
+
+  it('keeps malformed sign-up start responses private and uncacheable', async () => {
+    const response = await request(server)
+      .post('/v1/auth/sign-up/federated/start')
+      .set('Origin', ALLOWED_ORIGIN)
+      .set('Content-Type', 'application/json')
+      .send('{invalid');
+
+    expect(response.status).toBe(400);
+    expect(response.headers['cache-control']).toBe('private, no-store');
+    expect(calls).toHaveLength(0);
+  });
+
   it('links GitHub from the start to the finish through the shared callback', async () => {
     identityAnswer = (call) => {
       const path = new URL(call.url).pathname;
