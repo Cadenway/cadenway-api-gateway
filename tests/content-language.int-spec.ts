@@ -293,6 +293,24 @@ describe('the language of sign-up, onboarding and space creation over HTTP', () 
         expect(onlyBody('POST /internal/v1/spaces')).toEqual(SPACE_CREATION);
       });
 
+      it('relays a newly supported icon through space creation', async () => {
+        introspection();
+        const example = responseExample('post', '/v1/spaces', 201) as {
+          space: { icon: string };
+        };
+        const created = { ...example, space: { ...example.space, icon: 'buildings' } };
+        upstream(`${TASK_URL}/internal/v1/spaces`, () =>
+          HttpResponse.json(created as JsonBodyType, { status: 201 }),
+        );
+
+        const creation = { ...SPACE_CREATION, icon: 'buildings' };
+        const response: request.Response = await postAsCamille('/v1/spaces', creation);
+
+        expect(response.status).toBe(201);
+        expect(onlyBody('POST /internal/v1/spaces')).toEqual(creation);
+        expect(response.body).toEqual(created);
+      });
+
       it.each(LANGUAGES)(
         'sends task-service the language %s exactly as sent',
         async (language: string) => {

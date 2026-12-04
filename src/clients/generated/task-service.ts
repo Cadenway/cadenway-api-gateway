@@ -1270,12 +1270,14 @@ export interface SavedView {
 export type SavedItemName = string;
 
 /**
- * Icon of a space or a list ("Icône"): `rocket` ("Fusée"), `paint` ("Pinceau"), `megaphone`
+ * Icon of a space, list or saved view ("Icône"). The mockup choices include `rocket`
+ * ("Fusée"), `paint` ("Pinceau"), `megaphone`
  * ("Mégaphone"), `gear` ("Engrenage"), `code` ("Code"), `bug` ("Bogue"), `lightning`
  * ("Éclair"), `target` ("Cible"), `flag` ("Drapeau"), `briefcase` ("Mallette"), `chart`
  * ("Courbe"), `users` ("Équipe"), `book` ("Livre"), `cube` ("Cube"), `headset` ("Casque"),
- * `globe` ("Globe") or `star` ("Étoile"), the keys of `LOOK_ICONS` of the mockup; `null` for
- * none ("Initiale" for a space, "Par défaut" for a list).
+ * `globe` ("Globe") and `star` ("Étoile"). The catalog also includes icons for documents,
+ * planning, administration and support. Use `null` for the default icon of the resource:
+ * the initial of a space, the list or sprint icon, or the layout icon of a saved view.
  * @nullable
  */
 export type LookIcon = typeof LookIcon[keyof typeof LookIcon] | null;
@@ -1299,6 +1301,24 @@ export const LookIcon = {
   headset: 'headset',
   globe: 'globe',
   star: 'star',
+  buildings: 'buildings',
+  calendar: 'calendar',
+  'bar-chart': 'bar-chart',
+  'check-square': 'check-square',
+  clipboard: 'clipboard',
+  'credit-card': 'credit-card',
+  document: 'document',
+  gauge: 'gauge',
+  house: 'house',
+  kanban: 'kanban',
+  key: 'key',
+  lifebuoy: 'lifebuoy',
+  lock: 'lock',
+  plug: 'plug',
+  pulse: 'pulse',
+  shield: 'shield',
+  table: 'table',
+  'user-circle': 'user-circle',
 } as const;
 
 /**
@@ -2156,6 +2176,24 @@ export const SpaceCreationIcon = {
   headset: 'headset',
   globe: 'globe',
   star: 'star',
+  buildings: 'buildings',
+  calendar: 'calendar',
+  'bar-chart': 'bar-chart',
+  'check-square': 'check-square',
+  clipboard: 'clipboard',
+  'credit-card': 'credit-card',
+  document: 'document',
+  gauge: 'gauge',
+  house: 'house',
+  kanban: 'kanban',
+  key: 'key',
+  lifebuoy: 'lifebuoy',
+  lock: 'lock',
+  plug: 'plug',
+  pulse: 'pulse',
+  shield: 'shield',
+  table: 'table',
+  'user-circle': 'user-circle',
 } as const;
 
 /**
@@ -2348,6 +2386,24 @@ export const ListCreationIcon = {
   headset: 'headset',
   globe: 'globe',
   star: 'star',
+  buildings: 'buildings',
+  calendar: 'calendar',
+  'bar-chart': 'bar-chart',
+  'check-square': 'check-square',
+  clipboard: 'clipboard',
+  'credit-card': 'credit-card',
+  document: 'document',
+  gauge: 'gauge',
+  house: 'house',
+  kanban: 'kanban',
+  key: 'key',
+  lifebuoy: 'lifebuoy',
+  lock: 'lock',
+  plug: 'plug',
+  pulse: 'pulse',
+  shield: 'shield',
+  table: 'table',
+  'user-circle': 'user-circle',
 } as const;
 
 /**
