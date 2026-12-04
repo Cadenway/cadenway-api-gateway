@@ -22,6 +22,7 @@ import { requestPasswordResetProvider } from './composition/providers/use-cases/
 import { inspectPasswordResetLinkProvider } from './composition/providers/use-cases/auth/inspect-password-reset-link.provider.js';
 import { confirmPasswordResetProvider } from './composition/providers/use-cases/auth/confirm-password-reset.provider.js';
 import { reauthenticateProvider } from './composition/providers/use-cases/auth/reauthenticate.provider.js';
+import { requestReauthenticationEmailCodeProvider } from './composition/providers/use-cases/auth/request-reauthentication-email-code.provider.js';
 import { inspectSignInChallengeProvider } from './composition/providers/use-cases/auth/inspect-sign-in-challenge.provider.js';
 import { answerSignInChallengeWithAuthenticatorAppProvider } from './composition/providers/use-cases/auth/answer-sign-in-challenge-with-authenticator-app.provider.js';
 import { answerSignInChallengeWithBackupCodeProvider } from './composition/providers/use-cases/auth/answer-sign-in-challenge-with-backup-code.provider.js';
@@ -53,6 +54,7 @@ import { answerSignInChallengeWithSecurityKeyProvider } from './composition/prov
     inspectPasswordResetLinkProvider,
     confirmPasswordResetProvider,
     reauthenticateProvider,
+    requestReauthenticationEmailCodeProvider,
     inspectSignInChallengeProvider,
     answerSignInChallengeWithAuthenticatorAppProvider,
     answerSignInChallengeWithBackupCodeProvider,

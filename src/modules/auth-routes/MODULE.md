@@ -42,9 +42,12 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   device cookie with exactly the attributes of the contract (`SameSite=Strict`,
   `Max-Age=2592000`). The contract clears the device cookie nowhere: identity-service forgets the
   devices and ignores a stale cookie.
-- `POST /v1/auth/reauthentication` sends `password` or `code` as the browser sent them and relays
+- `POST /v1/auth/reauthentication` sends `password`, `code` and `emailCode` as the browser sent them and relays
   `403 auth.reauthentication-required`, `409 auth.two-step-not-enabled`,
   `422 auth.two-step-code-invalid` and `429 auth.two-step-locked` besides the refusals of the
   password.
+- `POST /v1/auth/reauthentication/email-code` uses the session returned by introspection and asks
+  Identity to send a confirmation code to its verified address. It carries no body. It relays the
+  required method and the code throttle, with `Retry-After`, and never retries the request.
 - Passwords, codes, backup codes, challenge and device tokens and WebAuthn answers are never
   logged.

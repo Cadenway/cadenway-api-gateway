@@ -2,9 +2,8 @@
  * Interface ReauthenticateInput
  *
  * @description
- * A password, or a code of the authenticator app, confirmed in the session of the request.
- * identity-service decides which one the account needs: both or neither answer
- * `400 request.invalid`.
+ * Proofs confirmed in the session of the request. Identity decides which proof or combination
+ * the account needs and refuses invalid combinations.
  */
 export interface ReauthenticateInput {
   // #region Properties
@@ -42,5 +41,8 @@ export interface ReauthenticateInput {
    * @readonly
    */
   readonly code?: string;
+
+  /** One-time code sent to the verified address. Never logged. */
+  readonly emailCode?: string;
   // #endregion
 }

@@ -6,9 +6,8 @@ import type { IdentityAuth } from '../../../../ports/outbound/identity/auth/iden
  * Class Reauthenticate
  *
  * @description
- * Confirms the password, or a code of the authenticator app, of the person of a session through
- * Identity, which opens the window of recent authentication of that session and counts a wrong
- * password or code towards its lockout.
+ * Confirms the proofs of the person of a session through Identity, which opens the window of
+ * recent authentication of that session and applies its attempt limits.
  */
 export class Reauthenticate {
   // #region Properties
@@ -44,9 +43,9 @@ export class Reauthenticate {
    * Method execute
    *
    * @description
-   * Confirms the password or the code in the session.
+   * Confirms the proofs in the session.
    *
-   * @param {ReauthenticateInput} input - Session of the request, and the password or the code.
+   * @param {ReauthenticateInput} input - Session of the request and its proofs.
    * @returns {Promise<RecentAuthentication>} The window of recent authentication.
    */
   public execute(input: ReauthenticateInput): Promise<RecentAuthentication> {

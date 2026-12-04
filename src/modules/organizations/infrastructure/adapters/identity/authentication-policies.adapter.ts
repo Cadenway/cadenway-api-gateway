@@ -1,5 +1,6 @@
 import type { AuthenticationPolicies } from '../../../application/ports/outbound/identity/authentication-policies/authentication-policies.port.js';
 import type { IdentityServiceClient } from '../../../../../clients/identity-service.client.js';
+import { withCurrentReauthenticationMethods } from '../../../../../infrastructure/http/reauthentication-challenge.js';
 
 /**
  * Function createAuthenticationPoliciesAdapter
@@ -18,17 +19,26 @@ export function createAuthenticationPoliciesAdapter(
   return {
     getAuthenticationPolicy: () => client.getAuthenticationPolicy(),
     updateAuthenticationPolicy: (request) =>
-      client.updateAuthenticationPolicy(
-        request.sessionId,
-        {
-          ...(request.changes.twoStepVerificationRequiredFor === undefined
-            ? {}
-            : { twoStepVerificationRequiredFor: request.changes.twoStepVerificationRequiredFor }),
-          ...(request.changes.sessionInactivityTimeoutMinutes === undefined
-            ? {}
-            : { sessionInactivityTimeoutMinutes: request.changes.sessionInactivityTimeoutMinutes }),
-        },
-        request.ifMatch,
+      withCurrentReauthenticationMethods(
+        () =>
+          client.updateAuthenticationPolicy(
+            request.sessionId,
+            {
+              ...(request.changes.twoStepVerificationRequiredFor === undefined
+                ? {}
+                : {
+                    twoStepVerificationRequiredFor: request.changes.twoStepVerificationRequiredFor,
+                  }),
+              ...(request.changes.sessionInactivityTimeoutMinutes === undefined
+                ? {}
+                : {
+                    sessionInactivityTimeoutMinutes:
+                      request.changes.sessionInactivityTimeoutMinutes,
+                  }),
+            },
+            request.ifMatch,
+          ),
+        () => client.getRecentAuthentication(request.sessionId),
       ),
   };
 }
