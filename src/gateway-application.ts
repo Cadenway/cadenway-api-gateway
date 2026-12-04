@@ -135,7 +135,7 @@ const SEARCH_PATH = /^\/v1\/search\/?$/iu;
 const BILLING_PRIVATE_PATH =
   /^\/v1\/billing\/(?:subscription(?:\/(?:details|seats|scheduled-seat-change|scheduled-plan-change))?|usage|checkout|invoices|portal|plans|sales-requests)\/?$/iu;
 const FEDERATED_AUTH_PATH =
-  /^\/v1\/auth\/sign-in\/federated\/(?:start|finish|saml\/callback|providers\/[^/]+\/callback)\/?$/iu;
+  /^\/v1\/auth\/(?:sign-in\/federated\/(?:start|finish|saml\/callback|providers\/[^/]+\/callback)|sign-up\/(?:providers|federated\/start))\/?$/iu;
 // The start and finish of the link of a sign-in provider: private, errors and parser errors included.
 const SIGN_IN_PROVIDER_LINK_PATH = /^\/v1\/me\/sign-in-providers\/linking(?:\/finish)?\/?$/iu;
 const SIGN_IN_PROVIDER_LINK_FINISH_PATH = /^\/v1\/me\/sign-in-providers\/linking\/finish\/?$/iu;
