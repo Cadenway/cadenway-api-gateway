@@ -56,7 +56,7 @@ describe('TaskReportingController', () => {
         listId,
         weekStart,
         days: Array.from({ length: 7 }, (_, index) => ({
-          date: `2026-11-${16 + index}`,
+          date: `2026-11-${String(16 + index)}`,
           totalMinutes: index === 0 ? 30 : 0,
         })),
         totalMinutes: 30,
