@@ -4109,6 +4109,14 @@ export interface TaskTimeEntryPage {
      * @minimum 0
      */
   totalMinutes: number;
+  /**
+     * Sum over time entries on currently attached descendants at every depth in the same list
+     * and organization. Archived and cancelled descendants still contribute. Descendants in
+     * the trash and their branches are excluded. The task itself does not contribute to this
+     * field. Older deployments may omit this field.
+     * @minimum 0
+     */
+  subtaskMinutes?: number;
 }
 
 export interface TaskTimeEntryCreation {
@@ -8789,9 +8797,10 @@ const getListTaskTimeEntriesInternalUrl = (taskKey: string,
 }
 
 /**
- * Lists entries on the visible task in descending `(createdAt,id)` order, with totals
- * before pagination. The cursor is bound to the task and ordering. Internal token: issuer
- * api-gateway, actor user and organization required.
+ * Lists entries on the visible task in descending `(createdAt,id)` order, with direct totals
+ * before pagination and a separate recorded time total for attached descendants. The cursor
+ * is bound to the task and ordering. Internal token: issuer api-gateway, actor user and
+ * organization required.
  * @summary List task time entries
  */
 const listTaskTimeEntriesInternal = async (taskKey: string,
