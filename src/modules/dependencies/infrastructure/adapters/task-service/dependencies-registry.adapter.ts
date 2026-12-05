@@ -4,6 +4,7 @@ import type { DependenciesRegistry } from '../../../application/ports/outbound/t
 /** Binds the port to the validating task-service client. */
 export function createDependenciesRegistry(client: TaskServiceClient): DependenciesRegistry {
   return {
+    listListDependencies: (listId, query) => client.listListDependencies(listId, query),
     listTaskDependencies: (taskKey, query) => client.listTaskDependencies(taskKey, query),
     createTaskDependency: (taskKey, body, ifMatch, key) =>
       client.createTaskDependency(taskKey, body, ifMatch, key),

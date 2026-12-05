@@ -4,6 +4,9 @@ import type { VersionedDependency } from '../../../../models/dependencies/versio
 /** Dependency operations provided by task-service. */
 export interface DependenciesRegistry {
   // #region Methods
+  /** Relays listListDependencies to task-service. */
+  listListDependencies(listId: string, query: TaskServiceDocument): Promise<TaskServiceDocument>;
+
   /** Relays listTaskDependencies to task-service. */
   listTaskDependencies(taskKey: string, query: TaskServiceDocument): Promise<TaskServiceDocument>;
 

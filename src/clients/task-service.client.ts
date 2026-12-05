@@ -71,6 +71,8 @@ import {
   ListLabelsInternalResponse,
   ListListActivityInternalQueryParams,
   ListListActivityInternalResponse,
+  ListListDependenciesInternalQueryParams,
+  ListListDependenciesInternalResponse,
   ListListGrantsInternalQueryParams,
   ListListGrantsInternalResponse,
   ListListsInternalQueryParams,
@@ -1622,6 +1624,23 @@ export class TaskServiceClient {
       this.routes.listListActivityInternal(
         listId,
         toRequest(operation, ListListActivityInternalQueryParams, query),
+      ),
+    );
+  }
+
+  /** Lists dependency edges between live tasks in a readable list. */
+  public listListDependencies(
+    listId: string,
+    query: unknown,
+  ): Promise<z.output<typeof ListListDependenciesInternalResponse>> {
+    const operation = 'listListDependenciesInternal';
+    return call(
+      operation,
+      200,
+      ListListDependenciesInternalResponse,
+      this.routes.listListDependenciesInternal(
+        listId,
+        toRequest(operation, ListListDependenciesInternalQueryParams, query),
       ),
     );
   }
