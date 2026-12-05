@@ -1,4 +1,5 @@
 import { ProblemException } from '@cadenway/nest-common';
+import type { InternalHttpClient } from '@cadenway/nest-common';
 import type { Response } from 'express';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -20,6 +21,8 @@ import {
   type TaskRoute,
 } from '../../../../../../../tests/support/task-route-matrix.js';
 
+import { TaskServiceClient } from '../../../../../../clients/task-service.client.js';
+import { createTaskTimeRegistry } from '../../../../infrastructure/adapters/task-service/time/task-time-registry.adapter.js';
 import { CreateTaskTimeEntry } from '../../../../application/use-cases/commands/time/create-task-time-entry/create-task-time-entry.use-case.js';
 import { DeleteTaskTimeEntry } from '../../../../application/use-cases/commands/time/delete-task-time-entry/delete-task-time-entry.use-case.js';
 import { ListTaskTimeEntries } from '../../../../application/use-cases/queries/time/list-task-time-entries/list-task-time-entries.use-case.js';
@@ -81,6 +84,60 @@ function setup(): {
 }
 
 describe('TaskTimeController', () => {
+  it.each([undefined, 0, 180])(
+    'relays descendant minutes %s through internal and public validation',
+    async (subtaskMinutes) => {
+      const page = {
+        items: [entry],
+        total: 1,
+        totalMinutes: 150,
+        nextCursor: null,
+        ...(subtaskMinutes === undefined ? {} : { subtaskMinutes }),
+      };
+      const fetch = vi.fn().mockResolvedValue(Response.json(page));
+      const client = new TaskServiceClient({ fetch } as unknown as InternalHttpClient);
+      const controller = new TaskTimeController(
+        new ListTaskTimeEntries(createTaskTimeRegistry(client)),
+        {} as CreateTaskTimeEntry,
+        {} as GetTaskTimeEntry,
+        {} as DeleteTaskTimeEntry,
+        {} as GetTaskTimeSummary,
+        {} as GetTaskStatusDurations,
+      );
+
+      expect(await controller.list({ taskKey }, { limit: 20 })).toEqual(page);
+      expect(fetch).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([-1, 1.5])(
+    'rejects an invalid descendant total of %s from task-service',
+    async (value) => {
+      const fetch = vi.fn().mockResolvedValue(
+        Response.json({
+          items: [entry],
+          total: 1,
+          totalMinutes: 150,
+          nextCursor: null,
+          subtaskMinutes: value,
+        }),
+      );
+      const client = new TaskServiceClient({ fetch } as unknown as InternalHttpClient);
+      const controller = new TaskTimeController(
+        new ListTaskTimeEntries(createTaskTimeRegistry(client)),
+        {} as CreateTaskTimeEntry,
+        {} as GetTaskTimeEntry,
+        {} as DeleteTaskTimeEntry,
+        {} as GetTaskTimeSummary,
+        {} as GetTaskStatusDurations,
+      );
+
+      await expect(controller.list({ taskKey }, { limit: 20 })).rejects.toMatchObject({
+        problem: { status: 503, code: 'upstream.failed' },
+      });
+    },
+  );
+
   it('forwards creation and the idempotency key, validating the public location', async () => {
     const { controller, registry, response, setHeader } = setup();
     const body = { minutes: 150, workDate: '2026-11-07' };

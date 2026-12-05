@@ -11,7 +11,9 @@ limits, assignees, labels, who sees a task); the gateway decides none.
 This module exposes its HTTP routes. It publishes no TypeScript entry points to other modules.
 The six operations in `openapi/public/time.yaml` relay work logs, totals and status durations to
 task-service. The creation relays `Idempotency-Key` and verifies the internal `Location` before
-returning its public path. The producer owns all work log authorization and duration calculations.
+returning its public path. The entries page relays the optional descendant minutes when the
+producer supplies them, and keeps the originating task's own totals separate. The producer owns
+all work log authorization and duration calculations.
 
 | Entry point | Consumers |
 | ----------- | --------- |
