@@ -13,11 +13,17 @@ import {
   ListDependencyCandidatesQueryParams,
   ListDependencyCandidatesResponse,
 } from '@cadenway/contracts/validators/public/tasks';
+import {
+  ListListDependenciesParams,
+  ListListDependenciesQueryParams,
+  ListListDependenciesResponse,
+} from '@cadenway/contracts/validators/public/lists';
 import { formatEtag, ZodValidationPipe } from '@cadenway/nest-common';
 import {
   Controller,
   Delete,
   Get,
+  Header,
   Headers,
   HttpCode,
   Inject,
@@ -42,6 +48,7 @@ import {
 import { CredentialGuard } from '../../../../../auth/public/credential/credential-guard.js';
 import { RateLimitGuard } from '../../../../../rate-limit/public/requests/rate-limit-guard.js';
 import { ListTaskDependencies } from '../../../../application/use-cases/queries/dependencies/list-task-dependencies/list-task-dependencies.use-case.js';
+import { ListListDependencies } from '../../../../application/use-cases/queries/dependencies/list-list-dependencies/list-list-dependencies.use-case.js';
 import { CreateTaskDependency } from '../../../../application/use-cases/commands/dependencies/create-task-dependency/create-task-dependency.use-case.js';
 import { GetTaskDependency } from '../../../../application/use-cases/queries/dependencies/get-task-dependency/get-task-dependency.use-case.js';
 import { DeleteTaskDependency } from '../../../../application/use-cases/commands/dependencies/delete-task-dependency/delete-task-dependency.use-case.js';
@@ -51,6 +58,11 @@ import { ListDependencyCandidates } from '../../../../application/use-cases/quer
 const TASK_READ: AcceptedProblems = {
   400: ['request.invalid'],
   404: ['task.not-found', 'task.trashed', 'organization.not-found'],
+};
+/** Errors of list visibility. */
+const LIST_READ: AcceptedProblems = {
+  400: ['request.invalid'],
+  404: ['list.not-found', 'organization.not-found'],
 };
 /** Errors of dependency visibility. */
 const DEPENDENCY_READ: AcceptedProblems = {
@@ -80,6 +92,9 @@ const CANDIDATES: AcceptedProblems = { ...TASK_READ, 403: ['access.role-insuffic
 @UseGuards(CredentialGuard, RateLimitGuard)
 export class DependenciesController {
   // #region Properties
+  /** Use case for listListDependencies. */
+  private readonly listListDependenciesUseCase: ListListDependencies;
+
   /** Use case for listTaskDependencies. */
   private readonly listTaskDependenciesUseCase: ListTaskDependencies;
 
@@ -99,12 +114,14 @@ export class DependenciesController {
   // #region Constructor
   /** Binds the route use cases. */
   public constructor(
+    @Inject(ListListDependencies) listListDependencies: ListListDependencies,
     @Inject(ListTaskDependencies) listTaskDependencies: ListTaskDependencies,
     @Inject(CreateTaskDependency) createTaskDependency: CreateTaskDependency,
     @Inject(GetTaskDependency) getTaskDependency: GetTaskDependency,
     @Inject(DeleteTaskDependency) deleteTaskDependency: DeleteTaskDependency,
     @Inject(ListDependencyCandidates) listDependencyCandidates: ListDependencyCandidates,
   ) {
+    this.listListDependenciesUseCase = listListDependencies;
     this.listTaskDependenciesUseCase = listTaskDependencies;
     this.createTaskDependencyUseCase = createTaskDependency;
     this.getTaskDependencyUseCase = getTaskDependency;
@@ -114,6 +131,31 @@ export class DependenciesController {
   // #endregion
 
   // #region Methods
+  /** Lists dependencies between the live tasks of a visible list. */
+  @Get('lists/:listId/dependencies')
+  @Header('Cache-Control', 'private, no-store')
+  @CredentialGuard.requires({
+    operationId: 'listListDependencies',
+    security: [{ sessionCookie: [] }, { apiToken: ['tasks:read'] }],
+    organization: true,
+    organizationPrecondition: true,
+  })
+  public async listListDependencies(
+    @Param(new ZodValidationPipe(ListListDependenciesParams))
+    params: z.output<typeof ListListDependenciesParams>,
+    @Query(new ZodValidationPipe(ListListDependenciesQueryParams))
+    query: z.output<typeof ListListDependenciesQueryParams>,
+  ): Promise<z.output<typeof ListListDependenciesResponse>> {
+    return conformBody(
+      'task-service',
+      'listListDependencies',
+      ListListDependenciesResponse,
+      await relayProblems(LIST_READ, () =>
+        this.listListDependenciesUseCase.execute(params.listId, query),
+      ),
+    );
+  }
+
   /** Lists the task dependencies. */
   @Get('tasks/:taskKey/dependencies')
   @CredentialGuard.requires({

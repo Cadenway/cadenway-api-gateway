@@ -48,6 +48,7 @@ import {
   ListArchivedTasksInternalResponse,
   ListLabelsInternalResponse,
   ListListActivityInternalResponse,
+  ListListDependenciesInternalResponse,
   ListListGrantsInternalResponse,
   ListListsInternalResponse,
   ListMyTasksInternalResponse,
@@ -412,6 +413,9 @@ export function createFakeTask(): FakeTask {
     getListCounts: vi.fn(task(GetListCountsInternalResponse, 'get', '/v1/lists/{listId}/counts')),
     listListActivity: vi.fn(
       task(ListListActivityInternalResponse, 'get', '/v1/lists/{listId}/activity'),
+    ),
+    listListDependencies: vi.fn(
+      task(ListListDependenciesInternalResponse, 'get', '/v1/lists/{listId}/dependencies'),
     ),
     listTasks: vi.fn(task(ListTasksInternalResponse, 'get', '/v1/lists/{listId}/tasks')),
     queryListTasks: vi.fn(task(ListTasksInternalResponse, 'get', '/v1/lists/{listId}/tasks')),

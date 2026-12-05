@@ -7,6 +7,7 @@ import type { DependenciesRegistry } from './application/ports/outbound/task-ser
 import { createDependenciesRegistry } from './infrastructure/adapters/task-service/dependencies-registry.adapter.js';
 import { DependenciesController } from './presentation/http/controllers/dependencies/dependencies.controller.js';
 import { ListTaskDependencies } from './application/use-cases/queries/dependencies/list-task-dependencies/list-task-dependencies.use-case.js';
+import { ListListDependencies } from './application/use-cases/queries/dependencies/list-list-dependencies/list-list-dependencies.use-case.js';
 import { CreateTaskDependency } from './application/use-cases/commands/dependencies/create-task-dependency/create-task-dependency.use-case.js';
 import { GetTaskDependency } from './application/use-cases/queries/dependencies/get-task-dependency/get-task-dependency.use-case.js';
 import { DeleteTaskDependency } from './application/use-cases/commands/dependencies/delete-task-dependency/delete-task-dependency.use-case.js';
@@ -21,6 +22,12 @@ const REGISTRY = Symbol('DependenciesRegistry');
   controllers: [DependenciesController],
   providers: [
     { provide: REGISTRY, inject: [TaskServiceClient], useFactory: createDependenciesRegistry },
+    {
+      provide: ListListDependencies,
+      inject: [REGISTRY],
+      useFactory: (registry: DependenciesRegistry): ListListDependencies =>
+        new ListListDependencies(registry),
+    },
     {
       provide: ListTaskDependencies,
       inject: [REGISTRY],

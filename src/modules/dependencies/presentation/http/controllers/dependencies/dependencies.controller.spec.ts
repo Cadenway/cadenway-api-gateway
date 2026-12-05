@@ -21,8 +21,23 @@ import {
 const TASK = 'CAD-482';
 /** Edge identifier from the contract example. */
 const EDGE = '019a7007-8b9c-7d0e-8f1a-2b3c4d5e6f01';
+/** List identifier from the contract example. */
+const LIST = '019a7000-1a2b-7c3d-8e4f-5a6b7c8d9e02';
 /** Public dependency operations. */
 const ROUTES: readonly TaskRoute[] = [
+  {
+    method: 'get',
+    path: '/v1/lists/{listId}/dependencies',
+    url: `/v1/lists/${LIST}/dependencies?limit=20&cursor=next-page`,
+    call: 'listListDependencies',
+    scope: 'tasks:read',
+    status: 200,
+    calledWith: [LIST, { limit: 20, cursor: 'next-page' }],
+    invalid: { url: `/v1/lists/${LIST}/dependencies?limit=0` },
+    check: (response) => {
+      expect(response.headers['cache-control']).toBe('private, no-store');
+    },
+  },
   {
     method: 'get',
     path: '/v1/tasks/{taskKey}/dependencies',
