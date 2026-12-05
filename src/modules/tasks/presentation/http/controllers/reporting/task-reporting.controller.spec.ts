@@ -39,6 +39,43 @@ function exportCsv(
 }
 
 describe('TaskReportingController', () => {
+  it.each([90, null, undefined])(
+    'relays a weekly task estimate of %s through public response validation',
+    async (estimateMinutes) => {
+      const weekStart = '2026-11-16';
+      const row = {
+        author: { userId },
+        taskKey: 'CAD-42',
+        name: 'Write the report',
+        status: 'todo',
+        ...(estimateMinutes === undefined ? {} : { estimateMinutes }),
+        minutesByDay: [30, 0, 0, 0, 0, 0, 0],
+        totalMinutes: 30,
+      };
+      const upstream = {
+        listId,
+        weekStart,
+        days: Array.from({ length: 7 }, (_, index) => ({
+          date: `2026-11-${16 + index}`,
+          totalMinutes: index === 0 ? 30 : 0,
+        })),
+        totalMinutes: 30,
+        items: [row],
+        nextCursor: null,
+      };
+      const execute = vi.fn().mockResolvedValue(upstream);
+      const controller = new TaskReportingController(
+        { execute } as unknown as ReadTaskReports,
+        {} as ExportListTasks,
+        {} as AuthenticateReportCursor,
+      );
+      const query = { weekStart, limit: 100 };
+
+      expect(await controller.timesheet({ listId }, query)).toEqual(upstream);
+      expect(execute).toHaveBeenCalledExactlyOnceWith('timesheet', query, listId);
+    },
+  );
+
   it('opens and reseals a sprint cursor for the verified request scope', async () => {
     const report = {
       listId,

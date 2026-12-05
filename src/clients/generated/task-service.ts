@@ -4002,6 +4002,13 @@ export interface ListTimesheetRow {
   name: string;
   status: StatusKey;
   /**
+     * Current estimate for the task, repeated on each author's row. Count it once per task
+     * when totaling estimates. Null means the task has no estimate. Older servers may omit it.
+     * @minimum 0
+     * @nullable
+     */
+  estimateMinutes?: number | null;
+  /**
      * Whole minutes aligned with the seven dates of the timesheet.
      * @minItems 7
      * @maxItems 7
