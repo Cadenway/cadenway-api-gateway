@@ -17,15 +17,16 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
 
 ## API
 
-| Public route                                   | Internal call                                                                         |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `POST /v1/organizations`                       | `POST /internal/v1/organizations` (organization-service)                              |
-| `GET /v1/organizations`                        | `GET /internal/v1/organizations` (organization-service)                               |
-| `GET /v1/organization`                         | `GET /internal/v1/organization` (organization-service)                                |
-| `PATCH /v1/organization`                       | `PATCH /internal/v1/organization` (organization-service)                              |
-| `PUT /v1/session/organization`                 | `PUT /internal/v1/sessions/{sessionId}/organization` (identity-service)               |
-| `GET /v1/organization/authentication-policy`   | `GET /internal/v1/organization/authentication-policy` (identity-service)              |
-| `PATCH /v1/organization/authentication-policy` | `PATCH /internal/v1/organization/authentication-policy?sessionId=` (identity-service) |
+| Public route                                    | Internal call                                                                         |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `POST /v1/organizations`                        | `POST /internal/v1/organizations` (organization-service)                              |
+| `POST /v1/organizations` with `Idempotency-Key` | `POST /internal/v1/organization-creations` (organization-service)                     |
+| `GET /v1/organizations`                         | `GET /internal/v1/organizations` (organization-service)                               |
+| `GET /v1/organization`                          | `GET /internal/v1/organization` (organization-service)                                |
+| `PATCH /v1/organization`                        | `PATCH /internal/v1/organization` (organization-service)                              |
+| `PUT /v1/session/organization`                  | `PUT /internal/v1/sessions/{sessionId}/organization` (identity-service)               |
+| `GET /v1/organization/authentication-policy`    | `GET /internal/v1/organization/authentication-policy` (identity-service)              |
+| `PATCH /v1/organization/authentication-policy`  | `PATCH /internal/v1/organization/authentication-policy?sessionId=` (identity-service) |
 
 ## Decisions
 
@@ -54,6 +55,28 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
 - The creation answers `201` with `Location: /v1/organization` and the `ETag` of the organization;
   the other answers carry the `ETag` of their `version`. `If-Match` is relayed unchanged; a
   blank one answers `400 request.invalid` before any call.
+- Keyed creation (`@cadenway/contracts` 0.68.0). Without `Idempotency-Key`, the creation is
+  unchanged. With one, the key must be a UUIDv7 (otherwise `400 request.invalid`, one issue on the
+  header, before any call), and the creation goes to `POST /internal/v1/organization-creations`
+  only, never to the plain route, and is never retried by the gateway.
+  - `Idempotency-Key-Status` and `Retry-After` pass on as organization-service sent them, on the
+    `201` and on its refusals (`404 user.not-synchronized`, `409 organization.slug-taken` and
+    `idempotency.request-in-progress`, `422` of the address and `idempotency.key-reused` /
+    `idempotency.key-expired`, `429 invitation.daily-limit-reached` and
+    `organization.keyed-creation-limit-reached`). The internal HTTP client drops problem headers,
+    so the organization-service client reads them through `observingFetch`
+    (`src/infrastructure/http/response-observation.ts`), on this route only.
+  - The gateway never adds `Idempotency-Key-Status`. Any keyed answer without it (a `401` or `403`
+    of the internal token guard, a `400` of its validation, a `404` of a release without the route,
+    a `5xx`, a `201` without it), no answer, or a refusal the public operation does not declare,
+    leaves the outcome unknown: `503 upstream.unavailable` with `Retry-After: 10`.
+  - `KeyedCreationProblemFilter` gives every `503` to a keyed request a `Retry-After`, the
+    identity-service `503` of the credential guard included. The answers of the guards (`401`,
+    `403`, `429 rate-limit.exceeded`, `503`) never carry `Idempotency-Key-Status`.
+  - Deployment barrier: this release ships after organization-service serves the keyed route and
+    before the web application sends keys; rolling it back while keys are sent reopens duplicate
+    creations ("Deployment barrier" of the public operation). `GET /v1/me` advertises the routing
+    with `Idempotency-Key-Support: organization-creation` (module `me`).
 - The list of the organizations of the caller keeps `deletion` (`@cadenway/contracts` 0.56.0): on
   the owner's entry of an organization whose deletion is pending, its id and `deleteAt`, so that
   the picker offers to cancel it; `null` on the others; absent when organization-service leaves it

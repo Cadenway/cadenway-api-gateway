@@ -65,5 +65,17 @@ export interface CreateOrganizationInput {
    * @readonly
    */
   readonly inviteEmails: readonly string[];
+
+  /**
+   * Property idempotencyKey
+   *
+   * @description
+   * `Idempotency-Key` of the request, a UUIDv7 already validated, relayed unchanged; absent for a
+   * creation sent without one.
+   *
+   * @type {string | undefined}
+   * @readonly
+   */
+  readonly idempotencyKey?: string;
   // #endregion
 }

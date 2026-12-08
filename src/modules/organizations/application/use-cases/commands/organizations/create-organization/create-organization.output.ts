@@ -30,5 +30,18 @@ export interface CreateOrganizationOutput {
    * @readonly
    */
   readonly invitations: readonly InvitationOutcome[];
+
+  /**
+   * Property idempotencyKeyStatus
+   *
+   * @description
+   * `Idempotency-Key-Status` organization-service gave a keyed creation, as received: `recorded`
+   * for a creation of this request, `replayed` for the one recorded under the key. Absent for a
+   * creation sent without a key.
+   *
+   * @type {string | undefined}
+   * @readonly
+   */
+  readonly idempotencyKeyStatus?: string;
   // #endregion
 }

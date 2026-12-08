@@ -363,6 +363,23 @@ Phase P2b of the integration plan and its security follow-ups, `@cadenway/contra
   deadline and is retried once after a connection error or a `503`: the key makes the repeat
   replay. Deploy order: organization-service with the keyed route can ship before or after this
   gateway release; until it ships, keyed batches answer that `503` and unkeyed ones work as before.
+- **Keyed organization creations.** `POST /v1/organizations` with an `Idempotency-Key` (a UUIDv7,
+  otherwise `400 request.invalid` before any call) calls `POST /internal/v1/organization-creations`
+  with the key unchanged, never retried; without a key it keeps `POST /internal/v1/organizations`.
+  This is the one route whose internal client keeps the headers of problem answers (the exception
+  to the "Errors" of the internal contract): `Idempotency-Key-Status` and `Retry-After` pass on
+  as organization-service sent them, on the `201` and on its refusals, read through
+  `observingFetch` (`src/infrastructure/http/response-observation.ts`), since the internal HTTP
+  client throws client errors without their headers. The gateway never adds
+  `Idempotency-Key-Status`. An answer without it (internal `401`, `403`, `400`, `5xx`, a `404` of a
+  release without the route, a `201` without it), no answer, or a refusal the public operation does
+  not declare is `503 upstream.unavailable` (`details.service: organization-service`) with
+  `Retry-After: 10`; every `503` to a keyed creation carries `Retry-After`, the identity-service
+  one of the credential guard included. `GET /v1/me` answers
+  `Idempotency-Key-Support: organization-creation`, and CORS exposes both headers. Deploy order:
+  organization-service with the keyed route, then this gateway release on every instance, then
+  the web application sending keys; a gateway rollback below it first stops the web application
+  from sending keys.
 - **One invitation.** `GET /v1/invitations/{invitationId}` reads an invitation in any state from
   `GET /internal/v1/invitations/{invitationId}`; organization-service decides who may (owner and
   admins). It answers `Cache-Control: private, no-store` and ignores `If-None-Match` and

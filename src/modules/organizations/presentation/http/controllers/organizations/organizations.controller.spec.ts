@@ -28,6 +28,10 @@ import {
   type RouteCase,
 } from '../../../../../../../tests/support/route-cases.js';
 import { ALLOWED_ORIGIN } from '../../../../../../../tests/support/test-environment.js';
+import {
+  KeyedAnswerProblemException,
+  outcomeUnknown,
+} from '../../../../../../problems/upstream-answer.js';
 
 /**
  * Function organizationProblem
@@ -88,6 +92,325 @@ const CREATED: {
   ],
 };
 
+/** An answer of the gateway itself or of a creation sent without a key: never the key status. */
+const UNKEYED: readonly string[] = ['Idempotency-Key-Status'];
+
+/** A UUIDv7 `Idempotency-Key`, as the web application generates one per submitted creation. */
+const KEY = '019afb2c-4d1e-7a3b-8c5d-6e7f8a9b0c1d';
+
+/** The creation of `CREATION` as the keyed route receives it, defaults applied. */
+const KEYED_CREATION = {
+  name: 'Atelier Nord',
+  teamSize: '6-20',
+  primaryUse: 'product-engineering',
+  inviteEmails: ['ines.robert@ateliernord.fr'],
+};
+
+/**
+ * Function keyedRefusal
+ *
+ * @description
+ * What the organization-service client throws for a refusal of the keyed creation: the problem
+ * with the `Idempotency-Key-Status` and `Retry-After` of its answer.
+ *
+ * @param {400 | 403 | 404 | 409 | 412 | 422 | 429} status - Status organization-service answered.
+ * @param {string} code - Code of its problem.
+ * @param {string} keyStatus - `Idempotency-Key-Status` of the answer.
+ * @param {Readonly<Record<string, unknown>>} details - Details of its problem.
+ * @param {string | undefined} retryAfter - `Retry-After` of the answer.
+ * @returns {KeyedAnswerProblemException} The problem.
+ */
+function keyedRefusal(
+  status: 400 | 403 | 404 | 409 | 412 | 422 | 429,
+  code: string,
+  keyStatus: string,
+  details: Readonly<Record<string, unknown>> = {},
+  retryAfter?: string,
+): KeyedAnswerProblemException {
+  return new KeyedAnswerProblemException(
+    {
+      status,
+      code,
+      detail: 'Internal wording that never reaches the browser.',
+      details: { ...details, service: 'organization-service' },
+    },
+    keyStatus,
+    retryAfter,
+  );
+}
+
+/**
+ * Function keyedCase
+ *
+ * @description
+ * A keyed creation whose refusal organization-service decided: relayed with its status, its code
+ * and the `Idempotency-Key-Status` it carried, after a call to the keyed route only.
+ *
+ * @param {string} name - What the case shows.
+ * @param {KeyedAnswerProblemException} refusal - What the client throws.
+ * @param {(response: request.Response) => void} check - Further checks.
+ * @returns {RouteCase} The case.
+ */
+function keyedCase(
+  name: string,
+  refusal: KeyedAnswerProblemException,
+  check?: (response: request.Response) => void,
+): RouteCase {
+  return {
+    name: `POST /v1/organizations with a key ${name}`,
+    method: 'post',
+    path: '/v1/organizations',
+    url: '/v1/organizations',
+    body: CREATION,
+    headers: { 'Idempotency-Key': KEY },
+    arrange: ({ organization }) => organization.createOrganizationKeyed.mockRejectedValue(refusal),
+    status: refusal.problem.status,
+    code: refusal.problem.code,
+    check: (response, { organization }) => {
+      expect(response.headers['idempotency-key-status']).toBe(refusal.idempotencyKeyStatus);
+      expect(response.headers.location).toBeUndefined();
+      expect(response.body).not.toHaveProperty('details.service');
+      expect(organization.createOrganizationKeyed).toHaveBeenCalledWith(KEYED_CREATION, KEY);
+      expect(organization.createOrganization).not.toHaveBeenCalled();
+      check?.(response);
+    },
+  };
+}
+
+/**
+ * Function unknownOutcomeCase
+ *
+ * @description
+ * A keyed creation whose outcome stays unknown: `503 upstream.unavailable` with `Retry-After`,
+ * never with `Idempotency-Key-Status`.
+ *
+ * @param {string} name - What the case shows.
+ * @param {(fakes: Parameters<NonNullable<RouteCase['arrange']>>[0]) => void} arrange - Gives the fakes their answers.
+ * @returns {RouteCase} The case.
+ */
+function unknownOutcomeCase(name: string, arrange: NonNullable<RouteCase['arrange']>): RouteCase {
+  return {
+    name: `POST /v1/organizations with a key answers 503 with Retry-After ${name}`,
+    method: 'post',
+    path: '/v1/organizations',
+    url: '/v1/organizations',
+    body: CREATION,
+    headers: { 'Idempotency-Key': KEY },
+    arrange,
+    status: 503,
+    code: 'upstream.unavailable',
+    absentHeaders: UNKEYED,
+    check: (response) => {
+      expect(response.headers['retry-after']).toBe('10');
+    },
+  };
+}
+
+/**
+ * Constant KEYED_CASES
+ *
+ * @description
+ * `POST /v1/organizations` with an `Idempotency-Key`: the keyed route, the passthrough of
+ * `Idempotency-Key-Status` and `Retry-After` on every answer of the creation, and the answers
+ * given without the header, before the creation or with an unknown outcome.
+ *
+ * @type {readonly RouteCase[]}
+ */
+const KEYED_CASES: readonly RouteCase[] = [
+  ...(['recorded', 'replayed'] as const).map((keyStatus): RouteCase => ({
+    name: `POST /v1/organizations with a key creates through the keyed route, ${keyStatus}`,
+    method: 'post',
+    path: '/v1/organizations',
+    url: '/v1/organizations',
+    credential: 'session-without-organization',
+    body: CREATION,
+    headers: { 'Idempotency-Key': KEY },
+    arrange: ({ organization }) =>
+      organization.createOrganizationKeyed.mockResolvedValue({
+        created: CREATED,
+        idempotencyKeyStatus: keyStatus,
+      }),
+    status: 201,
+    check: (response, { organization }) => {
+      expect(response.body).toEqual(CREATED);
+      expect(response.headers['idempotency-key-status']).toBe(keyStatus);
+      expect(response.headers.location).toBe('/v1/organization');
+      expect(response.headers.etag).toBe('"1"');
+      expect(organization.createOrganizationKeyed).toHaveBeenCalledWith(KEYED_CREATION, KEY);
+      expect(organization.createOrganization).not.toHaveBeenCalled();
+    },
+  })),
+  ...[
+    ['a UUID that is not version 7', '019afb2c-4d1e-4a3b-8c5d-6e7f8a9b0c1d'],
+    ['a value that is not a UUID', 'retry-1'],
+    ['two keys', `${KEY}, ${KEY}`],
+  ].map(([name, key]): RouteCase => ({
+    name: `POST /v1/organizations refuses ${String(name)} as a key before any call`,
+    method: 'post',
+    path: '/v1/organizations',
+    url: '/v1/organizations',
+    body: CREATION,
+    headers: { 'Idempotency-Key': String(key) },
+    status: 400,
+    code: 'request.invalid',
+    absentHeaders: UNKEYED,
+    check: (response, { organization }) => {
+      // One issue, on the header: an array matches only with as many entries.
+      expect(response.body).toMatchObject({
+        details: { issues: [{ in: 'header', path: 'Idempotency-Key' }] },
+      });
+      expect(organization.createOrganizationKeyed).not.toHaveBeenCalled();
+      expect(organization.createOrganization).not.toHaveBeenCalled();
+    },
+  })),
+  {
+    name: 'POST /v1/organizations with a key answers 401 without a credential, without the key status',
+    method: 'post',
+    path: '/v1/organizations',
+    url: '/v1/organizations',
+    credential: 'none',
+    body: CREATION,
+    headers: { 'Idempotency-Key': KEY },
+    status: 401,
+    code: 'auth.session-required',
+    absentHeaders: UNKEYED,
+  },
+  {
+    name: 'POST /v1/organizations with a key refuses a personal API token, without the key status',
+    method: 'post',
+    path: '/v1/organizations',
+    url: '/v1/organizations',
+    credential: 'members-token',
+    body: CREATION,
+    origin: null,
+    headers: { 'Idempotency-Key': KEY },
+    status: 403,
+    code: 'auth.api-token-not-accepted',
+    absentHeaders: UNKEYED,
+  },
+  {
+    name: 'POST /v1/organizations with a key answers the gateway rate limit without the key status',
+    method: 'post',
+    path: '/v1/organizations',
+    url: '/v1/organizations',
+    body: CREATION,
+    headers: { 'Idempotency-Key': KEY },
+    arrange: ({ counter }) =>
+      counter.consume.mockResolvedValue({ allowed: false, retryAfterSeconds: 30 }),
+    status: 429,
+    code: 'rate-limit.exceeded',
+    absentHeaders: UNKEYED,
+    check: (response, { organization }) => {
+      expect(response.headers['retry-after']).toBe('30');
+      expect(organization.createOrganizationKeyed).not.toHaveBeenCalled();
+    },
+  },
+  keyedCase(
+    'relays 404 user.not-synchronized, refused',
+    keyedRefusal(404, 'user.not-synchronized', 'refused'),
+    (response) => {
+      expect(response.body).toMatchObject({
+        title: 'Votre compte est en cours de préparation : réessayez dans un instant.',
+      });
+    },
+  ),
+  keyedCase(
+    'relays a replayed 404 user.not-synchronized',
+    keyedRefusal(404, 'user.not-synchronized', 'replayed'),
+  ),
+  keyedCase(
+    'relays a replayed 409 organization.slug-taken with the slug',
+    keyedRefusal(409, 'organization.slug-taken', 'replayed', { slug: 'atelier-nord' }),
+    (response) => {
+      expect(response.body).toMatchObject({ details: { slug: 'atelier-nord' } });
+    },
+  ),
+  keyedCase(
+    'relays 409 idempotency.request-in-progress, refused',
+    keyedRefusal(409, 'idempotency.request-in-progress', 'refused'),
+    (response) => {
+      expect(response.body).toMatchObject({ title: 'Conflict' });
+    },
+  ),
+  keyedCase(
+    'relays 422 idempotency.key-reused, refused',
+    keyedRefusal(422, 'idempotency.key-reused', 'refused'),
+    (response) => {
+      expect(response.body).toMatchObject({ title: 'Unprocessable Content' });
+    },
+  ),
+  keyedCase(
+    'relays 422 idempotency.key-expired, refused',
+    keyedRefusal(422, 'idempotency.key-expired', 'refused'),
+  ),
+  keyedCase(
+    'relays 422 organization.slug-reserved, refused',
+    keyedRefusal(422, 'organization.slug-reserved', 'refused', { slug: 'home' }),
+  ),
+  keyedCase(
+    'relays a replayed 429 invitation.daily-limit-reached with the Retry-After it received',
+    keyedRefusal(
+      429,
+      'invitation.daily-limit-reached',
+      'replayed',
+      { remaining: 0, nextAvailableAt: CREATION_INVITE_RETRY_AT },
+      '7',
+    ),
+    (response) => {
+      expect(response.headers['retry-after']).toBe('7');
+      expect(response.body).toMatchObject({
+        details: { remaining: 0, nextAvailableAt: CREATION_INVITE_RETRY_AT },
+      });
+    },
+  ),
+  keyedCase(
+    'relays 429 organization.keyed-creation-limit-reached, refused, with its Retry-After',
+    keyedRefusal(
+      429,
+      'organization.keyed-creation-limit-reached',
+      'refused',
+      { nextAvailableAt: CREATION_INVITE_RETRY_AT },
+      '120',
+    ),
+    (response) => {
+      expect(response.headers['retry-after']).toBe('120');
+      expect(response.body).toMatchObject({
+        title: 'Too Many Requests',
+        details: { nextAvailableAt: CREATION_INVITE_RETRY_AT },
+      });
+    },
+  ),
+  keyedCase(
+    'derives Retry-After from details when a 429 of the creation came without one',
+    keyedRefusal(429, 'organization.keyed-creation-limit-reached', 'refused', {
+      nextAvailableAt: CREATION_INVITE_RETRY_AT,
+    }),
+    (response) => {
+      expect(Number(response.headers['retry-after'])).toBeGreaterThan(3500);
+    },
+  ),
+  unknownOutcomeCase('when the outcome of the creation is unknown', ({ organization }) =>
+    organization.createOrganizationKeyed.mockRejectedValue(
+      outcomeUnknown('organization-service', new Error('no Idempotency-Key-Status')),
+    ),
+  ),
+  unknownOutcomeCase('for any other 503 of organization-service', ({ organization }) =>
+    organization.createOrganizationKeyed.mockRejectedValue(
+      identityUnavailable('timeout', 'organization-service'),
+    ),
+  ),
+  unknownOutcomeCase(
+    'for a refusal whose code the operation does not declare',
+    ({ organization }) =>
+      organization.createOrganizationKeyed.mockRejectedValue(
+        keyedRefusal(409, 'organization.unexpected', 'refused'),
+      ),
+  ),
+  unknownOutcomeCase('when identity-service cannot introspect the session', ({ identity }) =>
+    identity.introspect.mockRejectedValue(identityUnavailable()),
+  ),
+];
+
 /**
  * Constant CASES
  *
@@ -97,6 +420,7 @@ const CREATED: {
  * @type {readonly RouteCase[]}
  */
 const CASES: readonly RouteCase[] = [
+  ...KEYED_CASES,
   {
     name: 'POST /v1/organizations creates the organization, with Location and ETag',
     method: 'post',
@@ -105,6 +429,7 @@ const CASES: readonly RouteCase[] = [
     credential: 'session-without-organization',
     body: { name: 'Atelier Nord' },
     arrange: ({ organization }) => organization.createOrganization.mockResolvedValue(CREATED),
+    absentHeaders: UNKEYED,
     status: 201,
     check: (response, { organization }) => {
       expect(response.body).toEqual(CREATED);
@@ -124,6 +449,7 @@ const CASES: readonly RouteCase[] = [
     path: '/v1/organizations',
     url: '/v1/organizations',
     body: { name: '', slug: 'Atelier Nord' },
+    absentHeaders: UNKEYED,
     status: 400,
     code: 'request.invalid',
   },
@@ -134,6 +460,7 @@ const CASES: readonly RouteCase[] = [
     url: '/v1/organizations',
     credential: 'none',
     body: CREATION,
+    absentHeaders: UNKEYED,
     status: 401,
     code: 'auth.session-required',
   },
@@ -145,6 +472,7 @@ const CASES: readonly RouteCase[] = [
     credential: 'members-token',
     body: CREATION,
     origin: null,
+    absentHeaders: UNKEYED,
     status: 403,
     code: 'auth.api-token-not-accepted',
     check: (response) => {
@@ -163,6 +491,7 @@ const CASES: readonly RouteCase[] = [
       organization.createOrganization.mockRejectedValue(
         organizationProblem(404, 'user.not-synchronized'),
       ),
+    absentHeaders: UNKEYED,
     status: 404,
     code: 'user.not-synchronized',
     check: (response) => {
@@ -181,6 +510,7 @@ const CASES: readonly RouteCase[] = [
       organization.createOrganization.mockRejectedValue(
         organizationProblem(409, 'organization.slug-taken', { slug: 'atelier-nord' }),
       ),
+    absentHeaders: UNKEYED,
     status: 409,
     code: 'organization.slug-taken',
     check: (response) => {
@@ -198,6 +528,7 @@ const CASES: readonly RouteCase[] = [
       organization.createOrganization.mockRejectedValue(
         organizationProblem(422, 'organization.slug-invalid', { slug: 'e' }),
       ),
+    absentHeaders: UNKEYED,
     status: 422,
     code: 'organization.slug-invalid',
   },
@@ -211,6 +542,7 @@ const CASES: readonly RouteCase[] = [
       organization.createOrganization.mockRejectedValue(
         organizationProblem(422, 'organization.slug-reserved', { slug: 'home' }),
       ),
+    absentHeaders: UNKEYED,
     status: 422,
     code: 'organization.slug-reserved',
     check: (response) => {
@@ -229,6 +561,7 @@ const CASES: readonly RouteCase[] = [
     body: CREATION,
     arrange: ({ counter }) =>
       counter.consume.mockResolvedValue({ allowed: false, retryAfterSeconds: 30 }),
+    absentHeaders: UNKEYED,
     status: 429,
     code: 'rate-limit.exceeded',
   },
@@ -245,6 +578,7 @@ const CASES: readonly RouteCase[] = [
           nextAvailableAt: CREATION_INVITE_RETRY_AT,
         }),
       ),
+    absentHeaders: UNKEYED,
     status: 429,
     code: 'invitation.daily-limit-reached',
     check: (response) => {
@@ -265,6 +599,7 @@ const CASES: readonly RouteCase[] = [
       organization.createOrganization.mockRejectedValue(
         identityUnavailable('unavailable', 'organization-service'),
       ),
+    absentHeaders: ['Idempotency-Key-Status', 'Retry-After'],
     status: 503,
     code: 'upstream.unavailable',
   },
@@ -831,11 +1166,76 @@ describe('routes of organizations.yaml', () => {
       path: '/v1/organizations',
       url: '/v1/organizations',
       body: CREATION,
+      absentHeaders: UNKEYED,
       status: 201,
     });
 
     expect(application.logLines.join('\n')).not.toContain('ines.robert@ateliernord.fr');
   });
+
+  it('lets an allowed web origin send Idempotency-Key in the preflight of a creation', async () => {
+    const response: request.Response = await request(application.server)
+      .options('/v1/organizations')
+      .set('Origin', ALLOWED_ORIGIN)
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'content-type,idempotency-key');
+
+    expect(response.status).toBe(204);
+    expect(response.headers['access-control-allow-origin']).toBe(ALLOWED_ORIGIN);
+    expect(response.headers['access-control-allow-credentials']).toBe('true');
+    expect(response.headers['access-control-allow-methods']).toContain('POST');
+    expect(response.headers['access-control-allow-headers']?.split(',')).toEqual(
+      expect.arrayContaining(['Content-Type', 'Idempotency-Key']),
+    );
+  });
+
+  it.each([
+    [
+      'a 201',
+      (organization: RouteApplication['organization']): void => {
+        organization.createOrganizationKeyed.mockResolvedValue({
+          created: CREATED,
+          idempotencyKeyStatus: 'recorded',
+        });
+      },
+      201,
+    ],
+    [
+      'a refusal',
+      (organization: RouteApplication['organization']): void => {
+        organization.createOrganizationKeyed.mockRejectedValue(
+          keyedRefusal(
+            429,
+            'organization.keyed-creation-limit-reached',
+            'refused',
+            { nextAvailableAt: CREATION_INVITE_RETRY_AT },
+            '120',
+          ),
+        );
+      },
+      429,
+    ],
+  ] as const)(
+    'exposes Idempotency-Key-Status and Retry-After of %s of a keyed creation to an allowed web origin',
+    async (_name, arrange, status) => {
+      arrange(application.organization);
+
+      const response: request.Response = await request(application.server)
+        .post('/v1/organizations')
+        .set('Cookie', `__Host-cw_session=${CAMILLE_ORGANIZATION_TOKEN}`)
+        .set('Origin', ALLOWED_ORIGIN)
+        .set('Idempotency-Key', KEY)
+        .send(CREATION);
+
+      expectPublicResponse('post', '/v1/organizations', response);
+      expect(response.status).toBe(status);
+      expect(response.headers['access-control-allow-origin']).toBe(ALLOWED_ORIGIN);
+      expect(response.headers['access-control-expose-headers']?.split(',')).toEqual(
+        expect.arrayContaining(['Idempotency-Key-Status', 'Retry-After']),
+      );
+      expect(response.headers['idempotency-key-status']).toBeDefined();
+    },
+  );
 
   it.each([
     ['put', '/v1/session/organization'],

@@ -20,6 +20,10 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
 
 - Session only: a personal API token gets `403 auth.api-token-not-accepted` from the credential
   guard of `auth`.
+- The `200` of `GET /v1/me` carries `Idempotency-Key-Support: organization-creation`, exposed to
+  the allowed web origins: this release sends every keyed `POST /v1/organizations` to
+  `POST /internal/v1/organization-creations` (module `organizations`). Error answers never carry
+  it. Drop the name before any release that would stop routing keyed creations so.
 - `404 user.not-found` of identity-service, on any route, answers `401 auth.session-expired`:
   the public routes declare no `404`, and the session can no longer be used. The routes about the
   security of the account send identity-service the session the introspection returned

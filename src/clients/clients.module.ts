@@ -2,6 +2,7 @@ import { CONFIG, InternalHttpClient, InternalTokenSigner } from '@cadenway/nest-
 import { Module } from '@nestjs/common';
 
 import type { AppConfig } from '../config/app-config.js';
+import { observingFetch } from '../infrastructure/http/response-observation.js';
 import { AUTOMATION_SERVICE, AutomationServiceClient } from './automation-service.client.js';
 import { BILLING_SERVICE, BillingServiceClient } from './billing-service.client.js';
 import { DOCUMENT_SERVICE, DocumentServiceClient } from './document-service.client.js';
@@ -132,6 +133,8 @@ import { TASK_SERVICE, TaskServiceClient } from './task-service.client.js';
             service: ORGANIZATION_SERVICE,
             baseUrl: config.ORGANIZATION_SERVICE_URL,
             signer,
+            // The keyed organization creation reads the headers of its problem answers.
+            fetch: observingFetch(),
           }),
         ),
     },

@@ -85,7 +85,9 @@ export const CORS_ALLOWED_HEADERS: readonly string[] = [
  * @description
  * Response headers of the contracts the applications must be able to read across origins: the
  * error reference, the entity tag, the location of a created resource, the download filename,
- * the rate limit, the idempotent replay and the deprecation notices.
+ * the rate limit, the idempotent replay, the proof that a key was honoured
+ * (`Idempotency-Key-Status` of `POST /v1/organizations`) and the operations that honour one
+ * (`Idempotency-Key-Support` of `GET /v1/me`), and the deprecation notices.
  *
  * @type {readonly string[]}
  */
@@ -98,6 +100,8 @@ export const CORS_EXPOSED_HEADERS: readonly string[] = [
   'RateLimit',
   'RateLimit-Policy',
   'Idempotent-Replayed',
+  'Idempotency-Key-Status',
+  'Idempotency-Key-Support',
   'Deprecation',
   'Sunset',
 ];

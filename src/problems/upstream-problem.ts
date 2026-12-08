@@ -2,7 +2,11 @@ import { ProblemException, type Problem, type ProblemStatus } from '@cadenway/ne
 import type { Response } from 'express';
 
 import { isProblemStatus, publicProblem } from './public-problem.js';
-import { RetryableProblemException } from './upstream-answer.js';
+import {
+  KeyedAnswerProblemException,
+  outcomeUnknown,
+  RetryableProblemException,
+} from './upstream-answer.js';
 import { sessionExpiredProblem } from './session-problems.js';
 
 /**
@@ -226,6 +230,62 @@ export async function relayUpstream<TResult>(
     return await call();
   } catch (error) {
     throw withRetryAfter(response, toPublicProblem(error, accepted, aliases));
+  }
+}
+
+/**
+ * Function relayKeyedUpstream
+ *
+ * @description
+ * Runs the internal call of a keyed write whose contract records its final answers and proves it
+ * with `Idempotency-Key-Status` (`POST /v1/organizations` with a key), and, when it fails, throws
+ * the public problem:
+ *
+ * | Failure of the internal call                                    | Public answer                                                |
+ * | ---------------------------------------------------------------- | ------------------------------------------------------------ |
+ * | `KeyedAnswerProblemException` whose status and code are accepted | Same, with `Idempotency-Key-Status` and `Retry-After` as received |
+ * | Anything else that is a problem                                  | `503 upstream.unavailable` with `Retry-After`, without the header |
+ * | Anything that is not a problem                                   | Unchanged: the error filter answers `500`                     |
+ *
+ * A `429` whose answer had no `Retry-After` gets the one derived from its `details`. The gateway
+ * never adds `Idempotency-Key-Status`: only an answer of the keyed operation carries it, so a
+ * client can tell an outcome the service decided from one that stays unknown.
+ *
+ * @param {Response} response - Response of the public request.
+ * @param {AcceptedProblems} accepted - Client errors the public operation declares for a keyed
+ * request.
+ * @param {() => Promise<TResult>} call - The internal call.
+ * @returns {Promise<TResult>} What the call resolved with.
+ * @throws {unknown} The public problem, or an error that is not a problem, unchanged.
+ */
+export async function relayKeyedUpstream<TResult>(
+  response: Response,
+  accepted: AcceptedProblems,
+  call: () => Promise<TResult>,
+): Promise<TResult> {
+  try {
+    return await call();
+  } catch (error) {
+    const translated: unknown = toPublicProblem(error, accepted);
+    if (!(translated instanceof ProblemException)) {
+      throw translated;
+    }
+    if (error instanceof KeyedAnswerProblemException && translated.problem.status !== 503) {
+      response.setHeader('Idempotency-Key-Status', error.idempotencyKeyStatus);
+      const retryAfter: string | undefined =
+        error.retryAfter ?? retryAfterSeconds(translated.problem, new Date())?.toString();
+      if (retryAfter !== undefined) {
+        response.setHeader('Retry-After', retryAfter);
+      }
+      throw translated;
+    }
+    const service: unknown = translated.problem.details?.service;
+    const unknown: RetryableProblemException =
+      translated instanceof RetryableProblemException
+        ? translated
+        : outcomeUnknown(typeof service === 'string' ? service : undefined, translated);
+    response.setHeader('Retry-After', String(unknown.retryAfterSeconds));
+    throw unknown;
   }
 }
 

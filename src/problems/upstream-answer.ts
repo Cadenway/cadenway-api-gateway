@@ -76,6 +76,107 @@ export class RetryableProblemException extends ProblemException {
 }
 
 /**
+ * Constant UNKNOWN_OUTCOME_RETRY_AFTER_SECONDS
+ *
+ * @description
+ * `Retry-After` of a keyed write whose outcome the gateway cannot know: 10 seconds, the half-open
+ * delay of the circuit breaker of `@cadenway/nest-common`, which is how long the gateway itself
+ * waits before trying an unavailable service again.
+ *
+ * @type {number}
+ */
+export const UNKNOWN_OUTCOME_RETRY_AFTER_SECONDS: number = 10;
+
+/**
+ * Class KeyedAnswerProblemException
+ *
+ * @description
+ * A client error of a keyed internal route that carried `Idempotency-Key-Status`: the answer of
+ * the keyed operation itself, given at or after the lookup of the key. The internal HTTP client
+ * drops the headers of a problem, so the client of that route reads them from the response and
+ * keeps them here, for the public answer to pass on unchanged (`relayKeyedUpstream`).
+ */
+export class KeyedAnswerProblemException extends ProblemException {
+  // #region Properties
+  /**
+   * Property idempotencyKeyStatus
+   *
+   * @description
+   * `Idempotency-Key-Status` of the answer, as received (`refused` or `replayed` on a problem).
+   *
+   * @type {string}
+   * @readonly
+   */
+  public readonly idempotencyKeyStatus: string;
+
+  /**
+   * Property retryAfter
+   *
+   * @description
+   * `Retry-After` of the answer in whole seconds, as received; `undefined` when it had none or
+   * one that is not a number of seconds.
+   *
+   * @type {string | undefined}
+   * @readonly
+   */
+  public readonly retryAfter: string | undefined;
+  // #endregion
+
+  // #region Constructor
+  /**
+   * Constructor
+   *
+   * @description
+   * Builds the problem with the headers of its answer.
+   *
+   * @param {ProblemInit} init - Status, code and optional members of the problem.
+   * @param {string} idempotencyKeyStatus - `Idempotency-Key-Status` of the answer.
+   * @param {string | undefined} retryAfter - `Retry-After` of the answer, in whole seconds.
+   * @constructor
+   */
+  public constructor(
+    init: ProblemInit,
+    idempotencyKeyStatus: string,
+    retryAfter: string | undefined,
+  ) {
+    super(init);
+    this.idempotencyKeyStatus = idempotencyKeyStatus;
+    this.retryAfter = retryAfter;
+  }
+  // #endregion
+}
+
+/**
+ * Function outcomeUnknown
+ *
+ * @description
+ * Builds the problem of a keyed write whose outcome is unknown: the service answered without
+ * `Idempotency-Key-Status` (a refusal of its internal token guard, a `400` of its own validation,
+ * a server error, a release without the keyed route) or did not answer.
+ * `503 upstream.unavailable` naming the service, with `Retry-After`, so that the client sends the
+ * same key again later; the original failure is kept for the log line of the request.
+ *
+ * @param {string | undefined} service - Name of the called service, as `details.service`.
+ * @param {unknown} cause - What the call failed with.
+ * @returns {RetryableProblemException} The problem to throw.
+ */
+export function outcomeUnknown(
+  service: string | undefined,
+  cause: unknown,
+): RetryableProblemException {
+  return new RetryableProblemException(
+    {
+      status: 503,
+      code: 'upstream.unavailable',
+      detail: 'A service this request depends on is not available.',
+      ...(service === undefined ? {} : { details: { service } }),
+      cause,
+    },
+    UNKNOWN_OUTCOME_RETRY_AFTER_SECONDS,
+  );
+}
+
+/**
  * Function routeNotServed
  *
  * @description

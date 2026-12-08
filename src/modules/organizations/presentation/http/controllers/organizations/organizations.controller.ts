@@ -6,15 +6,18 @@ import type {
 } from '@cadenway/contracts/types/public/organizations';
 import {
   CreateOrganizationBody,
+  CreateOrganizationHeader,
   ListMyOrganizationsQueryParams,
   SwitchOrganizationBody,
   UpdateCurrentOrganizationBody,
 } from '@cadenway/contracts/validators/public/organizations';
-import { formatEtag, ZodValidationPipe } from '@cadenway/nest-common';
+import { formatEtag, ProblemFilter, toProblem, ZodValidationPipe } from '@cadenway/nest-common';
 import {
   Body,
+  Catch,
   Controller,
   Get,
+  Headers,
   HttpCode,
   Inject,
   Patch,
@@ -23,19 +26,26 @@ import {
   Query,
   Req,
   Res,
+  UseFilters,
   UseGuards,
+  type ArgumentsHost,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 
 import { sessionExpiredProblem } from '../../../../../../problems/session-problems.js';
+import { UNKNOWN_OUTCOME_RETRY_AFTER_SECONDS } from '../../../../../../problems/upstream-answer.js';
 import {
   isUpstreamProblem,
+  relayKeyedUpstream,
   relayUpstream,
   toPublicProblem,
   type AcceptedProblems,
 } from '../../../../../../problems/upstream-problem.js';
-import { IfMatchHeader } from '../../../../../../presentation/http/mappers/request-headers.mapper.js';
+import {
+  IfMatchHeader,
+  toRequestHeader,
+} from '../../../../../../presentation/http/mappers/request-headers.mapper.js';
 import {
   verifiedSessionOf,
   type RequestSession,
@@ -47,6 +57,7 @@ import { UpdateCurrentOrganization } from '../../../../application/use-cases/com
 import { SwitchOrganization } from '../../../../application/use-cases/commands/sessions/switch-organization/switch-organization.use-case.js';
 import { GetCurrentOrganization } from '../../../../application/use-cases/queries/organizations/get-current-organization/get-current-organization.use-case.js';
 import { ListMyOrganizations } from '../../../../application/use-cases/queries/organizations/list-my-organizations/list-my-organizations.use-case.js';
+import type { CreateOrganizationInput } from '../../../../application/use-cases/commands/organizations/create-organization/create-organization.input.js';
 import type { CreateOrganizationOutput } from '../../../../application/use-cases/commands/organizations/create-organization/create-organization.output.js';
 import type { UpdateCurrentOrganizationInput } from '../../../../application/use-cases/commands/organizations/update-current-organization/update-current-organization.input.js';
 import {
@@ -80,6 +91,34 @@ const CREATE_PROBLEMS: AcceptedProblems = {
   409: ['organization.slug-taken'],
   422: ['organization.slug-invalid', 'organization.slug-reserved'],
   429: ['invitation.daily-limit-reached'],
+};
+
+/**
+ * Constant KEYED_CREATE_PROBLEMS
+ *
+ * @description
+ * Client errors of the keyed creation of organization-service that `POST /v1/organizations` with
+ * an `Idempotency-Key` answers as they are, with the `Idempotency-Key-Status` they carry: the
+ * refusals of the creation (`404 user.not-synchronized`, `409 organization.slug-taken`, the `422`
+ * of the address, `429 invitation.daily-limit-reached`), recorded under the key and replayed, and
+ * the refusals of the key, never recorded: `409 idempotency.request-in-progress`,
+ * `422 idempotency.key-reused`, `422 idempotency.key-expired` and
+ * `429 organization.keyed-creation-limit-reached`. The contract gives these four no French title:
+ * they keep the reason phrase of their status. No `400`: the keyed route answers its validation
+ * without the header, so the outcome of the creation stays unknown and the gateway answers `503`.
+ *
+ * @type {AcceptedProblems}
+ */
+const KEYED_CREATE_PROBLEMS: AcceptedProblems = {
+  404: ['user.not-synchronized'],
+  409: ['organization.slug-taken', 'idempotency.request-in-progress'],
+  422: [
+    'organization.slug-invalid',
+    'organization.slug-reserved',
+    'idempotency.key-reused',
+    'idempotency.key-expired',
+  ],
+  429: ['invitation.daily-limit-reached', 'organization.keyed-creation-limit-reached'],
 };
 
 /**
@@ -177,6 +216,43 @@ function toChanges(
     ...(body.website === undefined ? {} : { website: body.website }),
     ...(body.defaultLanguage === undefined ? {} : { defaultLanguage: body.defaultLanguage }),
   };
+}
+
+/**
+ * Class KeyedCreationProblemFilter
+ *
+ * @description
+ * The problem filter of `POST /v1/organizations`: the shared serializer, plus the `Retry-After`
+ * the contract requires on every `503` to a request carrying `Idempotency-Key`, whatever answered
+ * it (identity-service behind `CredentialGuard`, organization-service behind the creation). The
+ * delay already set, by the keyed relay for instance, is kept. A `503` never carries
+ * `Idempotency-Key-Status`: nothing on this path sets it.
+ */
+@Catch()
+export class KeyedCreationProblemFilter extends ProblemFilter {
+  // #region Methods
+  /**
+   * Method catch
+   *
+   * @description
+   * Adds the retry delay of a keyed `503` when it has none, then serializes the problem.
+   *
+   * @param {unknown} exception - What the route threw, its guards included.
+   * @param {ArgumentsHost} host - The HTTP request and response.
+   */
+  public override catch(exception: unknown, host: ArgumentsHost): void {
+    const request: Request = host.switchToHttp().getRequest<Request>();
+    const response: Response = host.switchToHttp().getResponse<Response>();
+    if (
+      request.headers['idempotency-key'] !== undefined &&
+      toProblem(exception).status === 503 &&
+      !response.hasHeader('Retry-After')
+    ) {
+      response.setHeader('Retry-After', String(UNKNOWN_OUTCOME_RETRY_AFTER_SECONDS));
+    }
+    super.catch(exception, host);
+  }
+  // #endregion
 }
 
 /**
@@ -289,13 +365,27 @@ export class OrganizationsController {
    * `inviteEmails`. `201` with `Location: /v1/organization` and the `ETag` of the organization.
    * The session does not move to it.
    *
+   * Without `Idempotency-Key`, the creation goes to `POST /internal/v1/organizations`, unchanged.
+   * With one, the key must be a UUIDv7 (otherwise `400 request.invalid`, before any call and
+   * without `Idempotency-Key-Status`), and the creation goes to
+   * `POST /internal/v1/organization-creations` with the key, which records its final answer and
+   * replays it ("Retries" of the public operation). `Idempotency-Key-Status` and `Retry-After`
+   * pass on as organization-service sent them, on the `201` and on its refusals; the gateway
+   * never adds the header. Every keyed answer without it, or no answer, leaves the outcome
+   * unknown: `503 upstream.unavailable` with `Retry-After` (`relayKeyedUpstream`). The answers of
+   * the guards, before the creation (`401`, `403`, `429 rate-limit.exceeded`, `503` of
+   * identity-service), never carry it.
+   *
    * @param {z.output<typeof CreateOrganizationBody>} body - Name, address, team size, use and
    * addresses.
-   * @param {Response} response - Response, for `Location` and `ETag`.
+   * @param {string | undefined} idempotencyKeyHeader - `Idempotency-Key` of the request.
+   * @param {Response} response - Response, for `Location`, `ETag`, `Idempotency-Key-Status` and
+   * `Retry-After`.
    * @returns {Promise<OrganizationCreated>} The organization and the outcome of each address.
    */
   @Post('organizations')
   @HttpCode(201)
+  @UseFilters(KeyedCreationProblemFilter)
   @CredentialGuard.requires({
     operationId: 'createOrganization',
     security: [{ sessionCookie: [] }],
@@ -304,19 +394,33 @@ export class OrganizationsController {
   public async createOrganization(
     @Body(new ZodValidationPipe(CreateOrganizationBody))
     body: z.output<typeof CreateOrganizationBody>,
+    @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
     @Res({ passthrough: true }) response: Response,
   ): Promise<OrganizationCreated> {
-    const created: CreateOrganizationOutput = await relayUpstream(response, CREATE_PROBLEMS, () =>
-      this.creation.execute({
-        name: body.name,
-        ...(body.slug === undefined ? {} : { slug: body.slug }),
-        teamSize: body.teamSize,
-        primaryUse: body.primaryUse,
-        inviteEmails: body.inviteEmails,
-      }),
+    const idempotencyKey: string | undefined = toRequestHeader(
+      'Idempotency-Key',
+      CreateOrganizationHeader.shape['Idempotency-Key'],
+      idempotencyKeyHeader,
+      { singleIssue: true },
     );
+    const creation: CreateOrganizationInput = {
+      name: body.name,
+      ...(body.slug === undefined ? {} : { slug: body.slug }),
+      teamSize: body.teamSize,
+      primaryUse: body.primaryUse,
+      inviteEmails: body.inviteEmails,
+    };
+    const created: CreateOrganizationOutput =
+      idempotencyKey === undefined
+        ? await relayUpstream(response, CREATE_PROBLEMS, () => this.creation.execute(creation))
+        : await relayKeyedUpstream(response, KEYED_CREATE_PROBLEMS, () =>
+            this.creation.execute({ ...creation, idempotencyKey }),
+          );
     response.setHeader('Location', ORGANIZATION_LOCATION);
     response.setHeader('ETag', formatEtag(created.organization.version));
+    if (created.idempotencyKeyStatus !== undefined) {
+      response.setHeader('Idempotency-Key-Status', created.idempotencyKeyStatus);
+    }
     return toOrganizationCreated(created);
   }
 

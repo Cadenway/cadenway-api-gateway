@@ -29,7 +29,11 @@ import {
   type SigningKeys,
 } from '../../tests/support/test-environment.js';
 import { runWithClientAddress } from '../infrastructure/http/client-address-context.js';
-import { RetryableProblemException } from '../problems/upstream-answer.js';
+import { observingFetch } from '../infrastructure/http/response-observation.js';
+import {
+  KeyedAnswerProblemException,
+  RetryableProblemException,
+} from '../problems/upstream-answer.js';
 import { ORGANIZATION_SERVICE, OrganizationServiceClient } from './organization-service.client.js';
 
 /**
@@ -185,7 +189,8 @@ describe('OrganizationServiceClient', () => {
         service: ORGANIZATION_SERVICE,
         baseUrl: BASE_URL,
         signer,
-        fetch: fetchImplementation,
+        // As `ClientsModule` builds it: the keyed creation reads the headers of its answers.
+        fetch: observingFetch(fetchImplementation),
       }),
     );
   });
@@ -738,6 +743,215 @@ describe('OrganizationServiceClient', () => {
     await asOwner(() => client.revokeInvitation(MARC_INVITATION.id));
 
     expect(calls).toHaveLength(2);
+  });
+
+  describe('keyed organization creation', () => {
+    const key = '019afb2c-4d1e-7a3b-8c5d-6e7f8a9b0c1d';
+    const creation: Parameters<OrganizationServiceClient['createOrganization']>[0] = {
+      name: 'Atelier Nord',
+      teamSize: '6-20',
+      primaryUse: 'other',
+      inviteEmails: [],
+    };
+    const created = { organization: ATELIER_NORD, invitations: [] };
+
+    /**
+     * An answer of the keyed route, with its headers.
+     *
+     * @param status - HTTP status.
+     * @param body - JSON body.
+     * @param headers - Further headers.
+     * @returns The response.
+     */
+    function keyedAnswer(
+      status: number,
+      body: unknown,
+      headers: Readonly<Record<string, string>> = {},
+    ): Response {
+      const response: Response = json(status, body);
+      for (const [name, value] of Object.entries(headers)) {
+        response.headers.set(name, value);
+      }
+      return response;
+    }
+
+    /**
+     * A problem document of the keyed route.
+     *
+     * @param status - HTTP status.
+     * @param code - Code of the problem.
+     * @param details - Details of the problem.
+     * @returns The document.
+     */
+    function problem(status: number, code: string, details?: object): object {
+      return {
+        type: 'about:blank',
+        title: 'x',
+        status,
+        code,
+        ...(details === undefined ? {} : { details }),
+      };
+    }
+
+    /**
+     * Runs a keyed creation as Camille and returns what it rejected with.
+     *
+     * @returns The failure.
+     */
+    function failedCreation(): Promise<unknown> {
+      return asOwner(() => client.createOrganizationKeyed({ ...creation }, key)).then(
+        () => {
+          throw new Error('The keyed creation resolved.');
+        },
+        (error: unknown) => error,
+      );
+    }
+
+    it.each(['recorded', 'replayed'])(
+      'creates through the keyed route with the key and resolves with %s',
+      async (keyStatus) => {
+        answer.mockReturnValue(
+          keyedAnswer(201, created, { 'Idempotency-Key-Status': keyStatus, ETag: '"1"' }),
+        );
+
+        await expect(
+          asOwner(() => client.createOrganizationKeyed({ ...creation }, key)),
+        ).resolves.toEqual({ created, idempotencyKeyStatus: keyStatus });
+        expect(calls).toMatchObject([
+          {
+            method: 'POST',
+            url: `${BASE_URL}/internal/v1/organization-creations`,
+            body: creation,
+            idempotencyKey: key,
+            principal: { actor: OWNER.actor, audience: ORGANIZATION_SERVICE },
+          },
+        ]);
+      },
+    );
+
+    it('never sends an Idempotency-Key with the plain creation', async () => {
+      answer.mockReturnValue(json(201, created));
+
+      await asOwner(() => client.createOrganization({ ...creation }));
+
+      expect(calls).toMatchObject([
+        { url: `${BASE_URL}/internal/v1/organizations`, idempotencyKey: null },
+      ]);
+    });
+
+    it.each([
+      [404, 'user.not-synchronized', 'refused', undefined, undefined],
+      [404, 'user.not-synchronized', 'replayed', undefined, undefined],
+      [409, 'organization.slug-taken', 'replayed', { slug: 'atelier-nord' }, undefined],
+      [409, 'idempotency.request-in-progress', 'refused', undefined, undefined],
+      [422, 'idempotency.key-reused', 'refused', undefined, undefined],
+      [422, 'idempotency.key-expired', 'refused', undefined, undefined],
+      [422, 'organization.slug-reserved', 'refused', { slug: 'home' }, undefined],
+      [
+        429,
+        'invitation.daily-limit-reached',
+        'replayed',
+        { remaining: 0, nextAvailableAt: '2026-11-08T08:40:00Z' },
+        '7',
+      ],
+      [
+        429,
+        'organization.keyed-creation-limit-reached',
+        'refused',
+        { nextAvailableAt: '2026-11-08T08:40:00Z' },
+        '120',
+      ],
+    ] as const)(
+      'keeps the headers of %i %s %s, never retried',
+      async (status, code, keyStatus, details, retryAfter) => {
+        answer.mockReturnValue(
+          keyedAnswer(status, problem(status, code, details), {
+            'Idempotency-Key-Status': keyStatus,
+            ...(retryAfter === undefined ? {} : { 'Retry-After': retryAfter }),
+          }),
+        );
+
+        const failure: unknown = await failedCreation();
+
+        expect(failure).toBeInstanceOf(KeyedAnswerProblemException);
+        expect(failure).toMatchObject({
+          idempotencyKeyStatus: keyStatus,
+          retryAfter,
+          problem: { status, code, details: { ...details, service: ORGANIZATION_SERVICE } },
+        });
+        expect(calls).toHaveLength(1);
+      },
+    );
+
+    it('keeps only a Retry-After in whole seconds', async () => {
+      answer.mockReturnValue(
+        keyedAnswer(429, problem(429, 'organization.keyed-creation-limit-reached'), {
+          'Idempotency-Key-Status': 'refused',
+          'Retry-After': 'Sun, 08 Nov 2026 08:40:00 GMT',
+        }),
+      );
+
+      await expect(failedCreation()).resolves.toMatchObject({
+        idempotencyKeyStatus: 'refused',
+        retryAfter: undefined,
+      });
+    });
+
+    it.each([
+      ['400 of its validation', keyedAnswer(400, problem(400, 'request.invalid'))],
+      ['401 of its token guard', keyedAnswer(401, problem(401, 'auth.token-invalid'))],
+      ['403 of its token guard', keyedAnswer(403, problem(403, 'auth.issuer-not-allowed'))],
+      ['404 of a release without the route', keyedAnswer(404, problem(404, 'http.not-found'))],
+      ['404 without a problem body', new Response('Cannot POST', { status: 404 })],
+      [
+        '404 user.not-synchronized without the header',
+        keyedAnswer(404, problem(404, 'user.not-synchronized')),
+      ],
+      ['409 without the header', keyedAnswer(409, problem(409, 'organization.slug-taken'))],
+      ['500', keyedAnswer(500, problem(500, 'internal.unexpected'))],
+      [
+        '503, even with the header',
+        keyedAnswer(503, problem(503, 'x'), { 'Idempotency-Key-Status': 'refused' }),
+      ],
+      ['201 without the header', keyedAnswer(201, created)],
+      [
+        '201 outside its contract',
+        keyedAnswer(201, { organization: {} }, { 'Idempotency-Key-Status': 'recorded' }),
+      ],
+      ['201 with an empty header', keyedAnswer(201, created, { 'Idempotency-Key-Status': '' })],
+    ])(
+      'answers %s as 503 upstream.unavailable with a retry delay, called once',
+      async (_name, upstream) => {
+        answer.mockReturnValue(upstream);
+
+        const failure: unknown = await failedCreation();
+
+        expect(failure).toBeInstanceOf(RetryableProblemException);
+        expect(failure).not.toBeInstanceOf(KeyedAnswerProblemException);
+        expect((failure as RetryableProblemException).retryAfterSeconds).toBe(10);
+        expect((failure as RetryableProblemException).problem).toMatchObject({
+          status: 503,
+          code: 'upstream.unavailable',
+          details: { service: ORGANIZATION_SERVICE },
+        });
+        expect(calls).toHaveLength(1);
+      },
+    );
+
+    it('answers a lost connection as 503 upstream.unavailable with a retry delay, never retried', async () => {
+      answer.mockImplementation(() => {
+        throw new TypeError('fetch failed');
+      });
+
+      const failure: unknown = await failedCreation();
+
+      expect(failure).toBeInstanceOf(RetryableProblemException);
+      expect((failure as RetryableProblemException).problem).toMatchObject({
+        status: 503,
+        code: 'upstream.unavailable',
+      });
+      expect(calls).toHaveLength(1);
+    });
   });
 
   describe('client address', () => {

@@ -42,13 +42,18 @@ export class CreateOrganization {
    * Method execute
    *
    * @description
-   * Creates the organization.
+   * Creates the organization. A creation with an `Idempotency-Key` goes to the keyed creation of
+   * organization-service, which records and replays it; one without keeps the plain creation. A
+   * key is never dropped and never sent to the plain creation.
    *
-   * @param {CreateOrganizationInput} input - The organization to create.
+   * @param {CreateOrganizationInput} input - The organization to create and the optional key.
    * @returns {Promise<CreateOrganizationOutput>} The organization and the outcome of each address.
    */
   public execute(input: CreateOrganizationInput): Promise<CreateOrganizationOutput> {
-    return this.registry.createOrganization(input);
+    const { idempotencyKey, ...creation } = input;
+    return idempotencyKey === undefined
+      ? this.registry.createOrganization(creation)
+      : this.registry.createOrganizationKeyed(creation, idempotencyKey);
   }
   // #endregion
 }
