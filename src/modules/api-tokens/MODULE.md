@@ -29,10 +29,9 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
 - The secret of a created token leaves the gateway in the body of the creation only; it is never
   logged, and `Location` names the token by its id.
 - The creation sends identity-service the session the introspection returned (`sessionId`), whose
-  recent authentication identity-service checks. After `403 auth.reauthentication-required`, the
-  adapter reads the session's current confirmation methods with
-  `GET /internal/v1/sessions/{sessionId}/recent-authentication`. An unavailable read preserves the
-  initial refusal. The adapter makes a single creation attempt. A `404 session.not-found` answers
+  recent authentication identity-service checks. Its `403 auth.reauthentication-required` is
+  relayed with `details.methods` as identity-service computed them for the session, without a
+  second call. The adapter makes a single creation attempt. A `404 session.not-found` answers
   `401 auth.session-expired`.
 - identity-service also requires a current membership proof from organization-service. Its
   `404 organization.not-found` (the membership was removed, or the deletion of the organization

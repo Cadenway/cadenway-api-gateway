@@ -399,23 +399,17 @@ const PATCH_CASES: readonly RouteCase[] = [
     },
   },
   {
-    name: 'PATCH offers both codes when the session requires email and authenticator confirmation',
+    name: 'PATCH relays the methods of the Identity refusal without a second Identity call',
     method: 'patch',
     path: PATH,
     url: PATH,
     body: { twoStepVerificationRequiredFor: 'nobody' },
-    arrange: ({ identity }) => {
+    arrange: ({ identity }) =>
       identity.updateAuthenticationPolicy.mockRejectedValue(
-        identityProblem(403, 'auth.reauthentication-required', {
-          methods: ['authenticator-app'],
-        }),
-      );
-      identity.getRecentAuthentication.mockRejectedValue(
         identityProblem(403, 'auth.reauthentication-required', {
           methods: ['email-code-and-authenticator-app'],
         }),
-      );
-    },
+      ),
     status: 403,
     code: 'auth.reauthentication-required',
     check: (response, { identity }) => {
@@ -427,12 +421,7 @@ const PATCH_CASES: readonly RouteCase[] = [
         details: { methods: ['email-code-and-authenticator-app'] },
       });
       expect(identity.updateAuthenticationPolicy).toHaveBeenCalledOnce();
-      expect(identity.getRecentAuthentication).toHaveBeenCalledExactlyOnceWith(
-        CAMILLE_ORGANIZATION_SESSION.sessionId,
-      );
-      expect(identity.updateAuthenticationPolicy).toHaveBeenCalledBefore(
-        identity.getRecentAuthentication,
-      );
+      expect(identity.getRecentAuthentication).not.toHaveBeenCalled();
     },
   },
   {
