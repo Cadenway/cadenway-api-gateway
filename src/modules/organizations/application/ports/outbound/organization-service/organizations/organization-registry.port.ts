@@ -30,6 +30,26 @@ export interface OrganizationRegistry {
   createOrganization(creation: CreateOrganizationInput): Promise<CreateOrganizationOutput>;
 
   /**
+   * Method createOrganizationKeyed
+   *
+   * @description
+   * `POST /internal/v1/organization-creations`, with the `Idempotency-Key` relayed unchanged.
+   * Resolves with `idempotencyKeyStatus` as organization-service sent it. Rejects with a
+   * `KeyedAnswerProblemException` for a refusal of the creation, which keeps its
+   * `Idempotency-Key-Status` and `Retry-After`, and with `503 upstream.unavailable` and a retry
+   * delay whenever the outcome is unknown (an answer without the header, or none).
+   *
+   * @param {CreateOrganizationInput} creation - The organization to create.
+   * @param {string} idempotencyKey - `Idempotency-Key` of the request.
+   * @returns {Promise<CreateOrganizationOutput>} The organization, its invitations and the status
+   * of the key.
+   */
+  createOrganizationKeyed(
+    creation: CreateOrganizationInput,
+    idempotencyKey: string,
+  ): Promise<CreateOrganizationOutput>;
+
+  /**
    * Method listMyOrganizations
    *
    * @description

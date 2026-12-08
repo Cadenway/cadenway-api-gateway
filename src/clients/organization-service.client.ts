@@ -46,6 +46,7 @@ import {
   AcceptInvitationInternalResponse,
   ChangeMemberRoleInternalResponse,
   CreateOrganizationInternalResponse,
+  CreateOrganizationKeyedInternalResponse,
   GetInvitationInternalResponse,
   GetMemberInternalResponse,
   GetOrganizationInternalResponse,
@@ -87,11 +88,15 @@ import type { z } from 'zod';
 import { currentClientAddress } from '../infrastructure/http/client-address-context.js';
 import { accountClaims } from '../infrastructure/http/account-claims.js';
 import { readCsvBody } from '../infrastructure/http/csv-body-stream.js';
+import { observeResponses } from '../infrastructure/http/response-observation.js';
+import { isProblemStatus } from '../problems/public-problem.js';
 
 import {
   answered as answeredBy,
   expectBody as expectBodyOf,
   expectStatus as expectStatusOf,
+  KeyedAnswerProblemException,
+  outcomeUnknown,
   outsideContract,
   routeNotServed,
   type GeneratedResponse,
@@ -342,6 +347,102 @@ function logoEtag(
   return { etag };
 }
 
+/** The header that proves organization-service honoured the key of a keyed creation. */
+const IDEMPOTENCY_KEY_STATUS: string = 'Idempotency-Key-Status';
+
+/** A `Retry-After` given in whole seconds, the only form organization-service sends. */
+const DELAY_SECONDS: RegExp = /^[0-9]+$/u;
+
+/**
+ * A keyed creation, as organization-service answered it: the organization and its invitations,
+ * and the `Idempotency-Key-Status` of the answer, as received.
+ */
+export interface KeyedOrganizationCreated {
+  // #region Properties
+  /** The organization and the outcome of each address, checked against the contract. */
+  readonly created: OrganizationCreated;
+
+  /** `recorded` for a creation of this request, `replayed` for the one recorded under the key. */
+  readonly idempotencyKeyStatus: string;
+  // #endregion
+}
+
+/** The headers of the last answer of a keyed creation, read before its body. */
+interface KeyedAnswerHeaders {
+  // #region Properties
+  /** HTTP status of the answer. */
+  readonly status: number;
+
+  /** `Idempotency-Key-Status`, absent when the answer has none or an empty one. */
+  readonly idempotencyKeyStatus: string | undefined;
+
+  /** `Retry-After` in whole seconds, absent when the answer has none in that form. */
+  readonly retryAfter: string | undefined;
+  // #endregion
+}
+
+/**
+ * Function nonEmpty
+ *
+ * @description
+ * A header value, or `undefined` when it is absent or empty.
+ *
+ * @param {string | null} value - The header value, as `Headers.get` reads it (already trimmed).
+ * @returns {string | undefined} The value.
+ */
+function nonEmpty(value: string | null): string | undefined {
+  return value === null || value === '' ? undefined : value;
+}
+
+/**
+ * Function delaySeconds
+ *
+ * @description
+ * A `Retry-After` in whole seconds, or `undefined` for any other value.
+ *
+ * @param {string | null} value - The header value.
+ * @returns {string | undefined} The value, unchanged.
+ */
+function delaySeconds(value: string | null): string | undefined {
+  return value !== null && DELAY_SECONDS.test(value) ? value : undefined;
+}
+
+/**
+ * Function keyedCreationFailure
+ *
+ * @description
+ * Translates the failure of a keyed creation. A client error whose answer carried
+ * `Idempotency-Key-Status` is the refusal of the creation: it keeps its headers. Any other
+ * problem leaves the outcome unknown: `503 upstream.unavailable` with `Retry-After`. An error that
+ * is not a problem (a programming error, the cancellation of the request) is returned unchanged.
+ *
+ * @param {unknown} error - What the call failed with.
+ * @param {KeyedAnswerHeaders | undefined} answer - The headers of its last answer, if any.
+ * @returns {unknown} The error to throw.
+ */
+function keyedCreationFailure(error: unknown, answer: KeyedAnswerHeaders | undefined): unknown {
+  if (!(error instanceof ProblemException)) {
+    return error;
+  }
+  const { status, code, detail, details } = error.problem;
+  // The headers belong to the answer the problem was read from: same status, never a 503.
+  const keyed: KeyedAnswerHeaders | undefined = answer?.status === status ? answer : undefined;
+  if (status !== 503 && isProblemStatus(status) && keyed?.idempotencyKeyStatus !== undefined) {
+    return new KeyedAnswerProblemException(
+      {
+        status,
+        code,
+        ...(detail === undefined ? {} : { detail }),
+        ...(details === undefined ? {} : { details }),
+        cause: error,
+      },
+      keyed.idempotencyKeyStatus,
+      keyed.retryAfter,
+    );
+  }
+  return outcomeUnknown(ORGANIZATION_SERVICE, error);
+}
+
 /**
  * Class OrganizationServiceClient
  *
@@ -466,6 +567,77 @@ export class OrganizationServiceClient {
       201,
       CreateOrganizationInternalResponse,
     );
+  }
+
+  /**
+   * Method createOrganizationKeyed
+   *
+   * @description
+   * `POST /internal/v1/organization-creations`, with the `Idempotency-Key` of the public request
+   * relayed unchanged: organization-service records the first final answer of the key, a `201` or
+   * a refusal of the creation, and replays it for an equivalent body. The key never goes to
+   * `POST /internal/v1/organizations`, so no keyed creation ever runs without replay protection.
+   *
+   * Only an answer that carries `Idempotency-Key-Status` comes from the creation itself. On this
+   * route alone, the client keeps that header and `Retry-After` on problem answers, which the
+   * internal HTTP client otherwise drops (the "Errors" of the internal contract):
+   *
+   * - a `201` with the header resolves with the organization and the header, as received;
+   * - a client error with the header rejects with a `KeyedAnswerProblemException` carrying both
+   *   headers, as received;
+   * - any other outcome (an answer without the header: a `401` or `403` of the internal token
+   *   guard, a `400` of its validation, a `404` of a release without the route, a `5xx`; a `201`
+   *   outside its contract; no answer, a timeout, an open circuit) leaves the outcome of the
+   *   creation unknown and rejects with `503 upstream.unavailable` and `Retry-After`
+   *   (`outcomeUnknown`), never with the header.
+   *
+   * Never retried, though it carries a key: the gateway forwards a retry of the client as
+   * received and adds none of its own. It has the ordinary deadline of the internal HTTP client.
+   *
+   * @param {OrganizationCreation} creation - Name, address, team size, use and addresses.
+   * @param {string} idempotencyKey - `Idempotency-Key` of the public request, a UUIDv7.
+   * @returns {Promise<KeyedOrganizationCreated>} The organization, the outcome of each address and
+   *   `Idempotency-Key-Status` (`recorded` or `replayed`).
+   * @throws {KeyedAnswerProblemException} The refusal of the creation, with its headers.
+   * @throws {RetryableProblemException} 503 `upstream.unavailable` when the outcome is unknown.
+   */
+  public async createOrganizationKeyed(
+    creation: OrganizationCreation,
+    idempotencyKey: string,
+  ): Promise<KeyedOrganizationCreated> {
+    const operation = 'createOrganizationKeyedInternal';
+    const observed: { answer?: KeyedAnswerHeaders } = {};
+    const observer = (response: Response): void => {
+      observed.answer = {
+        status: response.status,
+        idempotencyKeyStatus: nonEmpty(response.headers.get(IDEMPOTENCY_KEY_STATUS)),
+        retryAfter: delaySeconds(response.headers.get('Retry-After')),
+      };
+    };
+    let created: OrganizationCreated;
+    let idempotencyKeyStatus: string | undefined;
+    try {
+      const response = await observeResponses(observer, () =>
+        answered(
+          operation,
+          this.routes.createOrganizationKeyedInternal(creation, {
+            idempotent: false,
+            headers: { 'Idempotency-Key': idempotencyKey },
+          } as InternalRequestInit),
+        ),
+      );
+      created = expectBody(operation, response, 201, CreateOrganizationKeyedInternalResponse);
+      idempotencyKeyStatus = nonEmpty(response.headers.get(IDEMPOTENCY_KEY_STATUS));
+    } catch (error) {
+      throw keyedCreationFailure(error, observed.answer);
+    }
+    if (idempotencyKeyStatus === undefined) {
+      throw outcomeUnknown(
+        ORGANIZATION_SERVICE,
+        new Error(`${ORGANIZATION_SERVICE} answered ${operation} without Idempotency-Key-Status.`),
+      );
+    }
+    return { created, idempotencyKeyStatus };
   }
 
   /**

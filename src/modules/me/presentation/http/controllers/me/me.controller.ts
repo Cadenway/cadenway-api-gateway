@@ -57,6 +57,21 @@ import type { EmailChangeCodeSent as InternalEmailChangeCodeSent } from '../../.
 import type { DeletionScheduled as InternalDeletionScheduled } from '../../../../application/models/me/deletion-scheduled.model.js';
 
 /**
+ * Constant IDEMPOTENCY_KEY_SUPPORT
+ *
+ * @description
+ * `Idempotency-Key-Support` of `GET /v1/me`: the operations this gateway release honours
+ * `Idempotency-Key` for end to end. `organization-creation` is listed because every keyed
+ * `POST /v1/organizations` goes to `POST /internal/v1/organization-creations`, which either
+ * creates once and replays, or, in a release of organization-service without it, answers `404`,
+ * which the gateway turns into a `503` with nothing created. Remove a name before any release that
+ * would stop routing that operation so.
+ *
+ * @type {string}
+ */
+const IDEMPOTENCY_KEY_SUPPORT: string = 'organization-creation';
+
+/**
  * Constant INVALID_REQUEST
  *
  * @description
@@ -368,7 +383,12 @@ export class MeController {
    * since the public route declares no `404`. Any other client error of identity-service is
    * `503 upstream.failed`.
    *
+   * The account answer carries `Idempotency-Key-Support` (`IDEMPOTENCY_KEY_SUPPORT`): the web
+   * application reads it as the proof of replay protection before the first keyed creation of a
+   * session. Error answers never carry it.
+   *
    * @param {Request} request - Request, for its verified session.
+   * @param {Response} response - Response, for `Idempotency-Key-Support`.
    * @returns {Promise<CurrentUser>} The signed-in user.
    */
   @Get()
@@ -377,7 +397,10 @@ export class MeController {
     security: [{ sessionCookie: [] }],
     organization: false,
   })
-  public async getCurrentUser(@Req() request: Request): Promise<CurrentUser> {
+  public async getCurrentUser(
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<CurrentUser> {
     const session: RequestSession = sessionOf(request);
     let user: GetCurrentUserOutput;
     try {
@@ -385,6 +408,7 @@ export class MeController {
     } catch (error) {
       throw this.translate(error, {});
     }
+    response.setHeader('Idempotency-Key-Support', IDEMPOTENCY_KEY_SUPPORT);
     return toCurrentUser(user);
   }
 

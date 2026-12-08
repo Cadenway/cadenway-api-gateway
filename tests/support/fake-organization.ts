@@ -233,6 +233,7 @@ export function createFakeOrganization(): FakeOrganization {
   const unexpected = (): Promise<never> => Promise.reject(new Error('Unexpected call.'));
   return {
     createOrganization: vi.fn(unexpected),
+    createOrganizationKeyed: vi.fn(unexpected),
     listMyOrganizations: vi.fn(unexpected),
     getOrganization: vi.fn(unexpected),
     reserveOrganizationLogoUpload: vi.fn(unexpected),

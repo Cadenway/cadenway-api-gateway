@@ -18,6 +18,7 @@ import {
   createRouteApplication,
   type RouteApplication,
 } from '../../../../../../../tests/support/route-application.js';
+import { ALLOWED_ORIGIN } from '../../../../../../../tests/support/test-environment.js';
 import {
   expectEveryDeclaredStatus,
   runRouteCase,
@@ -72,6 +73,42 @@ describe('GET /v1/me', () => {
     expect(response.headers['cache-control']).toBe('no-store');
     expect(identity.introspect).toHaveBeenCalledWith(CAMILLE_TOKEN, false);
     expect(identity.getUser).toHaveBeenCalledWith(CAMILLE.id);
+  });
+
+  it('signals that keyed organization creations are replay-protected, on the account answer only', async () => {
+    identity.getUser.mockResolvedValue({ ...CAMILLE });
+
+    const account: request.Response = await getMe(application, CAMILLE_TOKEN);
+
+    expect(account.status).toBe(200);
+    expect(account.headers['idempotency-key-support']).toBe('organization-creation');
+
+    identity.getUser.mockRejectedValue(identityUnavailable());
+    const unavailable: request.Response = await getMe(application, CAMILLE_TOKEN);
+
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.headers['idempotency-key-support']).toBeUndefined();
+
+    const signedOut: request.Response = await getMe(application);
+
+    expect(signedOut.status).toBe(401);
+    expect(signedOut.headers['idempotency-key-support']).toBeUndefined();
+  });
+
+  it('exposes Idempotency-Key-Support to an allowed web origin', async () => {
+    identity.getUser.mockResolvedValue({ ...CAMILLE });
+
+    const response: request.Response = await request(application.server)
+      .get('/v1/me')
+      .set('Cookie', `__Host-cw_session=${CAMILLE_TOKEN}`)
+      .set('Origin', ALLOWED_ORIGIN);
+
+    expectPublicResponse('get', '/v1/me', response);
+    expect(response.headers['access-control-allow-origin']).toBe(ALLOWED_ORIGIN);
+    expect(response.headers['access-control-expose-headers']?.split(',')).toContain(
+      'Idempotency-Key-Support',
+    );
+    expect(response.headers['idempotency-key-support']).toBe('organization-creation');
   });
 
   it('passes the preferences on exactly as identity-service sends them, a later value included', async () => {
