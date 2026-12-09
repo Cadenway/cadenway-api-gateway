@@ -95,7 +95,7 @@ export type FederatedReceiptToken = string;
  * linking receives the receipt it always did. The schema declares no default: a
  * validator leaves an absent member absent, and the gateway reads an absent member as
  * `sign-in`, finished by `POST /internal/v1/auth/sign-in/federated/finish` behind the
- * sign-in continuation URL.
+ * sign-in continuation URL, unless `purpose` is present.
  * Only the internal link start creates a flow of intent `link`, and identity-service
  * serves it only after every gateway instance routes by this member (see "Sign-in
  * providers").
@@ -118,12 +118,24 @@ export interface FederatedReceipt {
      * linking receives the receipt it always did. The schema declares no default: a
      * validator leaves an absent member absent, and the gateway reads an absent member as
      * `sign-in`, finished by `POST /internal/v1/auth/sign-in/federated/finish` behind the
-     * sign-in continuation URL.
+     * sign-in continuation URL, unless `purpose` is present.
      * Only the internal link start creates a flow of intent `link`, and identity-service
      * serves it only after every gateway instance routes by this member (see "Sign-in
      * providers").
      */
   intent?: FederatedReceiptIntent;
+  /**
+     * The purpose of a flow that `intent` does not name, fixed at its start.
+     * identity-service sends `reauthentication`, without `intent`, only for the receipt of
+     * a flow started by `POST /internal/v1/sessions/{sessionId}/reauthentication/sso`,
+     * finished by `POST /internal/v1/sessions/{sessionId}/reauthentication/sso/finish`
+     * behind the re-authentication continuation URL, and omits it otherwise. The gateway
+     * reads `purpose` before `intent`, and refuses a receipt whose `purpose` it does not
+     * know without redirecting to any continuation. Only the gateway that serves
+     * `POST /v1/auth/reauthentication/sso` calls the internal start, so no receipt with a
+     * `purpose` reaches a gateway that predates it.
+     */
+  purpose?: string;
   /** At most two minutes after issue. */
   expiresAt: string;
 }
@@ -160,6 +172,19 @@ export interface SignInProviderLinkFinishInternal {
   receipt: FederatedReceiptToken;
   /** The browser of the link, shown in the security email. */
   client: Client;
+}
+
+/**
+ * The 6 digits of the authenticator app. A time step already accepted is refused. Never logged.
+ * @pattern ^[0-9]{6}$
+ */
+export type TwoStepCode = string;
+
+export interface SsoReauthenticationFinishInternal {
+  /** The value of the continuation cookie the gateway received. Never logged. */
+  receipt: FederatedReceiptToken;
+  /** The authenticator app code, required for `sso-and-authenticator-app`. Never logged. */
+  code?: TwoStepCode;
 }
 
 export interface SignInProviderUnlinkInternal {
@@ -228,8 +253,8 @@ export type RealtimeSessionSamlSourceMembership = {
 };
 
 /**
- * Role in an organization: `owner` ("Propriétaire"), `admin` ("Administrateur"), `member`
- * ("Membre") or `guest` ("Invité").
+ * Role in an organization: `owner` ("Owner"), `admin` ("Administrator"), `member`
+ * ("Member") or `guest` ("Guest").
  */
 export type Role = typeof Role[keyof typeof Role];
 
@@ -306,7 +331,7 @@ export interface StatusMessageLookup {
 export type StatusMessageIconValue = string;
 
 /**
- * Text of a status message ("Que faites-vous ?"), one line of 80 UTF-16 code units at most
+ * Text of a status message ("What are you doing?"), one line of 80 UTF-16 code units at most
  * (the counter "n / 80" of the dialog counts them, as the input of the web application
  * does). That is the authoritative limit: identity-service and the generated request
  * validators of `@cadenway/contracts` enforce it. `maxLength: 80` counts code points, as
@@ -330,7 +355,7 @@ export type StatusMessageText = string;
 
 /**
  * A choice of `StatusMessageClearAfter`, as a status message carries it, so that the dialog
- * selects it again and Compte › Profil shows it ("effacé après 1 h"). Later versions add
+ * selects it again and Account › Profile shows it ("cleared after 1 h"). Later versions add
  * choices (`x-extensible-enum`): a client that does not know one shows `clearsAt` instead.
  */
 export type StatusMessageClearAfterValue = string;
@@ -534,7 +559,7 @@ export interface User {
      */
   passwordChangedAt?: string;
   /**
-     * "Format de date": `numeric` ("08/11/2026"), `abbreviated` ("8 nov. 2026") or `iso`
+     * "Date format": `numeric` ("08/11/2026"), `abbreviated` ("8 Nov 2026") or `iso`
      * ("2026-11-08"). identity-service always sends the five preferences from this version
      * on, `numeric`, `monday`, `standard`, `false` and `true` for an account that never set
      * them; they are optional here so that the API gateway can move to this version first,
@@ -542,13 +567,13 @@ export interface User {
      * as those defaults.
      */
   dateFormat?: string;
-  /** "Début de semaine": `monday`, `sunday` or `saturday`. */
+  /** "Week start": `monday`, `sunday` or `saturday`. */
   weekStart?: string;
-  /** "Densité des listes": `compact`, `standard` or `comfortable`. */
+  /** "List density": `compact`, `standard` or `comfortable`. */
   listDensity?: string;
-  /** "Réduire les animations"; `false` follows the setting of the device. */
+  /** "Reduce motion"; `false` follows the setting of the device. */
   reducedMotion?: boolean;
-  /** "Raccourcis à une touche". */
+  /** "Single-key shortcuts". */
   singleKeyShortcuts?: boolean;
   /**
      * Version of the account. A change of the profile, preferences, avatar, password,
@@ -944,12 +969,6 @@ export interface PasswordResetCompleted {
   /** @minimum 0 */
   closedSessionCount: number;
 }
-
-/**
- * The 6 digits of the authenticator app. A time step already accepted is refused. Never logged.
- * @pattern ^[0-9]{6}$
- */
-export type TwoStepCode = string;
 
 /**
  * The proof required by the account: `password`, `code`, `emailCode` or both codes together.
@@ -1674,12 +1693,12 @@ export interface CurrentStatusMessage {
 }
 
 /**
- * Pictogram of a status message ("Icône du message"). The mockup choices include `chat`
- * ("Message"), `users` ("Réunion"), `airplane` ("Voyage"), `car`
- * ("Trajet"), `train` ("Train"), `house` ("Télétravail"), `headphones` ("Concentration"),
- * `code` ("Développement"), `pencil` ("Rédaction"), `lightbulb` ("Idée"), `calendar`
- * ("Agenda"), `coffee` ("Pause"), `fork-knife` ("Repas"), `barbell` ("Sport"), `book`
- * ("Formation"), `thermometer` ("Malade"), `sun-horizon` ("Congé") and `moon` ("Repos"). The
+ * Pictogram of a status message ("Message icon"). The mockup choices include `chat`
+ * ("Message"), `users` ("Meeting"), `airplane` ("Travel"), `car`
+ * ("Commute"), `train` ("Train"), `house` ("Remote work"), `headphones` ("Focus"),
+ * `code` ("Development"), `pencil` ("Writing"), `lightbulb` ("Idea"), `calendar`
+ * ("Calendar"), `coffee` ("Break"), `fork-knife` ("Meal"), `barbell` ("Sport"), `book`
+ * ("Training"), `thermometer` ("Sick"), `sun-horizon` ("Time off") and `moon` ("Rest"). The
  * catalog also includes pictograms for the office, appointments, availability and
  * celebrations. The web application sends `chat` when the person picked none.
  */
@@ -1720,10 +1739,10 @@ export const StatusMessageIcon = {
 } as const;
 
 /**
- * When the message is cleared, as the dialog offers it ("Effacer après"): `30-minutes`
- * ("30 min"), `1-hour` ("1 h") and `4-hours` ("4 h") after the save, `today` ("Aujourd’hui")
+ * When the message is cleared, as the dialog offers it ("Clear after"): `30-minutes`
+ * ("30 min"), `1-hour` ("1 h") and `4-hours` ("4 h") after the save, `today` ("Today")
  * at the end of the current day in the time zone of the account (`timeZone` of the profile:
- * the start of the next calendar day there), or `never` ("Jamais"). identity-service
+ * the start of the next calendar day there), or `never` ("Never"). identity-service
  * computes `clearsAt` from it with its own clock when it handles the save.
  */
 export type StatusMessageClearAfter = typeof StatusMessageClearAfter[keyof typeof StatusMessageClearAfter];
@@ -1738,7 +1757,7 @@ export const StatusMessageClearAfter = {
 } as const;
 
 /**
- * The whole status message, as the dialog saves it ("Enregistrer"). Every member is
+ * The whole status message, as the dialog saves it ("Save"). Every member is
  * required: a save replaces the current message.
  */
 export interface StatusMessageInput {
@@ -1754,7 +1773,7 @@ export interface StatusMessageInput {
 export interface LinkedSignInProvider {
   provider: OAuthSignInProvider;
   /**
-     * How the row names the provider account ("Associé · <accountLabel>"): its address for
+     * How the row names the provider account ("Linked · <accountLabel>"): its address for
      * Google and Microsoft, its username prefixed with `@` for GitHub and GitLab. Taken
      * from the verified provider response at the link and refreshed by each sign-in
      * through it; `null` when the provider gave none. Display only: never an identifier,
@@ -1780,7 +1799,7 @@ export interface LinkedSignInProvider {
 }
 
 /**
- * The card "Fournisseurs de connexion" of an account.
+ * The card "Sign-in providers" of an account.
  */
 export interface LinkedSignInProviders {
   /**
@@ -1791,14 +1810,14 @@ export interface LinkedSignInProviders {
   items: LinkedSignInProvider[];
   /**
      * Whether the account has a password, the method the card keeps besides the links
-     * ("Gardez au moins une méthode : mot de passe ou fournisseur associé.").
+     * ("Keep at least one method: password or linked provider.").
      */
   hasPassword: boolean;
 }
 
 /**
  * The provider is not linked, with `details.provider`; the gateway forwards the code, its
- * `details` and the French title of `openapi/public/auth.yaml`:
+ * `details` and the English title of `openapi/public/auth.yaml`:
  *
  * - `auth.provider-not-enabled`: the provider is not configured;
  * - `auth.provider-already-linked`: the actor has an active link of this provider;
@@ -1808,16 +1827,35 @@ export interface LinkedSignInProviders {
 export type SignInProviderLinkConflictResponse = Problem;
 
 /**
- * The receipt links nothing; the gateway forwards the code, its `details` and the French
+ * The receipt links nothing; the gateway forwards the code, its `details` and the English
  * title of `openapi/public/auth.yaml`:
  *
  * - `auth.provider-link-expired`: the receipt is unknown, expired, used, of intent
- *   `sign-in`, or bound to another user or session;
+ *   `sign-in`, of a re-authentication flow, or bound to another user or session;
  * - `auth.provider-link-cancelled`: the provider reported a denial, with `details.provider`;
  * - `auth.provider-link-failed`: the provider response did not verify or the provider was
  *   unavailable at the callback, with `details.provider`.
  */
 export type SignInProviderLinkRefusedResponse = Problem;
+
+/**
+ * The window is not opened; the gateway forwards the code, its `details` and the title of
+ * `openapi/public/auth.yaml`. The start answers only `auth.sso-reauthentication-failed`:
+ *
+ * - `auth.sso-reauthentication-expired`: the receipt is unknown, expired, used, not of a
+ *   re-authentication flow (a sign-in or link receipt), or bound to another account or
+ *   session;
+ * - `auth.sso-reauthentication-failed`: at the start, every locally eligible SAML link of
+ *   an account that still confirms with `sso` or `sso-and-authenticator-app` failed the
+ *   membership check of organization-service, and no flow was created; at the finish, the
+ *   outcome recorded at the callback is not a verified assertion of the same account with
+ *   an authentication no earlier than the request, or the SAML link or connection the
+ *   assertion came from is no longer active, configured and enabled, or its originating
+ *   membership is no longer active. The reason is not disclosed;
+ * - `auth.two-step-code-invalid`, with `details.remainingAttempts` (at least 1): the
+ *   authenticator app code is wrong or was used already.
+ */
+export type SsoReauthenticationRefusedResponse = Problem;
 
 /**
  * - `user.not-found`: the user id is not the actor, or no account has it;
@@ -1831,7 +1869,7 @@ export type UserSessionOrSignInProviderNotFoundResponse = Problem;
  * `auth.last-sign-in-method`, with `details.provider`: without the link the account would
  * have no password, no other link whose provider is configured and no configured SAML link
  * whose originating organization membership is still active.
- * The gateway forwards it with the French title of `openapi/public/auth.yaml`.
+ * The gateway forwards it with the English title of `openapi/public/auth.yaml`.
  */
 export type LastSignInMethodResponse = Problem;
 
@@ -1970,7 +2008,7 @@ export type UserSessionOrSecurityKeyNotFoundResponse = Problem;
 /**
  * - `organization.mfa-required`: the policy of the organization requires two-step
  *   verification for the role of the actor, who has none; `details.organizationId` names it.
- *   The gateway forwards it with the French title of `openapi/public/organizations.yaml`;
+ *   The gateway forwards it with the English title of `openapi/public/organizations.yaml`;
  * - `auth.issuer-not-allowed`, `auth.actor-not-allowed`: see the internal token.
  */
 export type OrganizationChoiceRefusedResponse = Problem;
@@ -1979,7 +2017,7 @@ export type OrganizationChoiceRefusedResponse = Problem;
  * - `organization.role-forbidden`: only the owner and the admins of the organization, in the
  *   copy of the memberships, read and change its policy;
  * - `auth.reauthentication-required`, on a change: the session has no authentication in the
- *   last 10 minutes, with `details.methods`; the gateway forwards it with its French title;
+ *   last 10 minutes, with `details.methods`; the gateway forwards it with its English title;
  * - `auth.issuer-not-allowed`, `auth.actor-not-allowed`, `auth.organization-required`: see
  *   the internal token.
  */
@@ -2190,9 +2228,10 @@ export type PasswordChangeRefusedResponse = Problem;
 /**
  * - `auth.reauthentication-required`: the session has no authentication in the last 10
  *   minutes that counts for its account, the provided proof does not match the account, or
- *   the account is ineligible for an email code. `details.methods` can contain `password`,
- *   `authenticator-app`, `email-code` or `email-code-and-authenticator-app` as described in
- *   "Recent authentication". The gateway forwards the code, details and French title of
+ *   the account is ineligible for an email code or for the company SSO. `details.methods`
+ *   can contain `password`, `authenticator-app`, `email-code`,
+ *   `email-code-and-authenticator-app`, `sso` or `sso-and-authenticator-app` as described in
+ *   "Recent authentication". The gateway forwards the code, details and English title of
  *   `openapi/public/auth.yaml`;
  * - `auth.issuer-not-allowed`, `auth.actor-not-allowed`, and `auth.organization-required` on
  *   a route that requires an organization: see the internal token.
@@ -2442,6 +2481,17 @@ const getCompleteSamlSignInInternalUrl = () => {
  * subject from this verified issuer and assertion and verify its current membership with
  * Organization. No assertion attribute links accounts by email. Success returns only a
  * receipt; no Cadenway session is created.
+ *
+ * For a re-authentication flow, the same checks apply against the connection bound to the
+ * flow, plus an `AuthnInstant` no earlier than the issue of its `AuthnRequest` and an issuer
+ * and subject that resolve to the very SAML link bound to the flow, still active, of the
+ * account bound to the flow. The receipt keeps the ids of that link and its connection for
+ * the finish. Once the RelayState and browser binding
+ * match, it always answers `200` with a receipt of `purpose: reauthentication`: an identity
+ * provider failure, an assertion that does not verify, a stale authentication or another
+ * account is recorded as the outcome of the receipt, without a reason, and the finish
+ * reports it. The finish, not the callback, verifies the originating membership. Neither
+ * the callback nor the receipt opens a window of recent authentication.
  * Internal token: actor `anonymous`, no organization.
  * @summary Validate a SAML assertion and issue a continuation receipt
  */
@@ -2476,7 +2526,7 @@ const getFinishFederatedSignInInternalUrl = () => {
 /**
  * Consumes the unexpired receipt once and proves the account through the existing link for
  * the verified provider, issuer and subject, including the link created by a federated
- * sign-up. A receipt of intent `link` is refused
+ * sign-up. A receipt of intent `link` or of `purpose: reauthentication` is refused
  * (`422 auth.federated-sign-in-refused`). A sign-in that opens a session or a challenge
  * through a social link records its `lastUsedAt` and refreshes its display label from the verified response. SAML additionally requires an active
  * membership in the organization bound to the flow, verified with Organization before
@@ -3872,6 +3922,122 @@ const requestReauthenticationEmailCodeInternal = async (sessionId: string, optio
 
 
 
+const getStartSsoReauthenticationInternalUrl = (sessionId: string,) => {
+
+
+
+
+  return `/internal/v1/sessions/${sessionId}/reauthentication/sso`
+}
+
+/**
+ * Starts a SAML re-authentication flow for the account of `sessionId` (see
+ * "Re-authentication through the company SSO"): an `AuthnRequest` with `ForceAuthn="true"`,
+ * never passive, to the connection of the SAML link that opened the session when it still
+ * qualifies, otherwise of the qualifying link used most recently. The flow is bound to the
+ * account, `sessionId`, the id of the selected link, the id of its connection and a new
+ * browser binding, has a single-use RelayState, expires
+ * within 10 minutes and replaces the previous re-authentication flow of the session. Only
+ * digests of the RelayState and browser binding are kept, with the `AuthnRequest` ID and
+ * issue instant the callback checks.
+ *
+ * An account whose method is not `sso` or `sso-and-authenticator-app`, including while the
+ * deployment setting keeps these methods off, answers `403 auth.reauthentication-required`
+ * with its `details.methods`. The originating organization membership of the selected link
+ * is verified with organization-service; when it cannot be, the start fails closed with
+ * `503 organization.unavailable`. When organization-service confirms that the selected link
+ * no longer has its originating member (none, or another member), the next qualifying link
+ * is tried. When every locally eligible SAML link of the account fails that authoritative
+ * membership check, or no longer holds when it is checked again, while the account still
+ * confirms with `sso` or `sso-and-authenticator-app`, the start answers
+ * `422 auth.sso-reauthentication-failed` and creates no flow: the local copy of the
+ * memberships has not caught up yet, and the client offers to try again later instead of
+ * starting the SSO again at once. When the methods of the account changed meanwhile, the
+ * start answers `403 auth.reauthentication-required` with the current `details.methods`.
+ * Starting neither opens nor extends the window. A session of another user, an unknown or an
+ * ended one, answers `404 session.not-found`.
+ * Internal token: actor `user`, no organization.
+ * @summary Start the re-authentication of a session at the company SSO
+ */
+const startSsoReauthenticationInternal = async (sessionId: string, options?: RequestInit): Promise<startSsoReauthenticationInternalResponse> => {
+
+  const res = await fetchFn(getStartSsoReauthenticationInternalUrl(sessionId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: startSsoReauthenticationInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as startSsoReauthenticationInternalResponse
+}
+
+
+
+const getFinishSsoReauthenticationInternalUrl = (sessionId: string,) => {
+
+
+
+
+  return `/internal/v1/sessions/${sessionId}/reauthentication/sso/finish`
+}
+
+/**
+ * Consumes the unexpired receipt once, on every outcome, then checks in this order:
+ *
+ * 1. The receipt is of `purpose: reauthentication` and bound to the account and `sessionId`:
+ *    otherwise `422 auth.sso-reauthentication-expired`, which also answers an unknown,
+ *    expired or used receipt.
+ * 2. The outcome recorded at the callback is a verified assertion of the same account, with
+ *    an authentication no earlier than the request: otherwise
+ *    `422 auth.sso-reauthentication-failed`, without a reason.
+ * 3. The SAML link and the connection the receipt is bound to, those of the assertion, are
+ *    still in force: the link is active, its connection is configured and enabled, and its
+ *    originating organization membership is active, verified with organization-service.
+ *    Otherwise `422 auth.sso-reauthentication-failed`, even when another qualifying SAML
+ *    link of the account remains, or `503 organization.unavailable` when the membership
+ *    cannot be verified.
+ * 4. The account's method is still `sso` or `sso-and-authenticator-app`: otherwise
+ *    `403 auth.reauthentication-required` with the current `details.methods`.
+ * 5. For `sso-and-authenticator-app`, `code` is required (`403 auth.reauthentication-required`)
+ *    and is checked as the authenticator app code of
+ *    `POST /internal/v1/sessions/{sessionId}/reauthentication`:
+ *    `422 auth.two-step-code-invalid`, counted with the two-step challenge failures of the
+ *    account (`429 auth.two-step-locked` once locked). A `code` for an account without an
+ *    authenticator app answers `409 auth.two-step-not-enabled`.
+ *
+ * Then it opens the 10-minute window of recent authentication of `sessionId`, as a
+ * two-step proof when the code was checked. A session of another user, an unknown or an
+ * ended one, answers `404 session.not-found`. Internal token: actor `user`, no
+ * organization.
+ * @summary Redeem a re-authentication receipt and open the window of a session
+ */
+const finishSsoReauthenticationInternal = async (sessionId: string,
+    ssoReauthenticationFinishInternal: SsoReauthenticationFinishInternal, options?: RequestInit): Promise<finishSsoReauthenticationInternalResponse> => {
+
+  const res = await fetchFn(getFinishSsoReauthenticationInternalUrl(sessionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(ssoReauthenticationFinishInternal)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: finishSsoReauthenticationInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as finishSsoReauthenticationInternalResponse
+}
+
+
+
 const getGetRecentAuthenticationInternalUrl = (sessionId: string,) => {
 
 
@@ -3888,7 +4054,7 @@ const getGetRecentAuthenticationInternalUrl = (sessionId: string,) => {
  * of the session proved who they are in the last 10 minutes, by the rules of "Recent
  * authentication" above. Answers `200` with the window when they did, else
  * `403 auth.reauthentication-required` with `details.methods`, which the gateway forwards
- * with its French title and without calling the other service. Reading the window neither
+ * with its English title and without calling the other service. Reading the window neither
  * opens nor extends it. A session of another user, an unknown or an ended one, answers
  * `404 session.not-found`. Internal token: actor `user`, no organization.
  * @summary Check the recent authentication of a session
@@ -5142,7 +5308,7 @@ const introspectApiToken = async (apiTokenIntrospectionRequest: ApiTokenIntrospe
 
 
 
-return { discoverSignInMethodsInternal, getDiscoverSignInMethodsInternalUrl, startFederatedSignInInternal, getStartFederatedSignInInternalUrl, completeOAuthSignInInternal, getCompleteOAuthSignInInternalUrl, completeSamlSignInInternal, getCompleteSamlSignInInternalUrl, finishFederatedSignInInternal, getFinishFederatedSignInInternalUrl, listEnabledSignInProvidersInternal, getListEnabledSignInProvidersInternalUrl, listEnabledSignUpProvidersInternal, getListEnabledSignUpProvidersInternalUrl, startFederatedSignUpInternal, getStartFederatedSignUpInternalUrl, signUpInternal, getSignUpInternalUrl, resendSignUpCodeInternal, getResendSignUpCodeInternalUrl, verifySignUpInternal, getVerifySignUpInternalUrl, signInWithPasswordInternal, getSignInWithPasswordInternalUrl, requestSignInCodeInternal, getRequestSignInCodeInternalUrl, signInWithCodeInternal, getSignInWithCodeInternalUrl, inspectSignInChallengeInternal, getInspectSignInChallengeInternalUrl, answerSignInChallengeWithAuthenticatorAppInternal, getAnswerSignInChallengeWithAuthenticatorAppInternalUrl, answerSignInChallengeWithBackupCodeInternal, getAnswerSignInChallengeWithBackupCodeInternalUrl, getSignInChallengeSecurityKeyOptionsInternal, getGetSignInChallengeSecurityKeyOptionsInternalUrl, answerSignInChallengeWithSecurityKeyInternal, getAnswerSignInChallengeWithSecurityKeyInternalUrl, introspectToken, getIntrospectTokenUrl, revokeSession, getRevokeSessionUrl, reserveAvatarUploadInternal, getReserveAvatarUploadInternalUrl, getAvatarUploadStateInternal, getGetAvatarUploadStateInternalUrl, setAvatarInternal, getSetAvatarInternalUrl, deleteAvatarInternal, getDeleteAvatarInternalUrl, getAvatarReferenceInternal, getGetAvatarReferenceInternalUrl, getStatusMessageInternal, getGetStatusMessageInternalUrl, setStatusMessageInternal, getSetStatusMessageInternalUrl, clearStatusMessageInternal, getClearStatusMessageInternalUrl, lookupStatusMessagesInternal, getLookupStatusMessagesInternalUrl, getUser, getGetUserUrl, updateUser, getUpdateUserUrl, switchSessionOrganization, getSwitchSessionOrganizationUrl, requestPasswordResetInternal, getRequestPasswordResetInternalUrl, inspectPasswordResetLinkInternal, getInspectPasswordResetLinkInternalUrl, confirmPasswordResetInternal, getConfirmPasswordResetInternalUrl, reauthenticateInternal, getReauthenticateInternalUrl, requestReauthenticationEmailCodeInternal, getRequestReauthenticationEmailCodeInternalUrl, getRecentAuthenticationInternal, getGetRecentAuthenticationInternalUrl, revokeOtherSessionsInternal, getRevokeOtherSessionsInternalUrl, getNotificationRecipientInternal, getGetNotificationRecipientInternalUrl, getVerifiedEmailInternal, getGetVerifiedEmailInternalUrl, listUserSessionsInternal, getListUserSessionsInternalUrl, changePasswordInternal, getChangePasswordInternalUrl, requestEmailChangeInternal, getRequestEmailChangeInternalUrl, confirmEmailChangeInternal, getConfirmEmailChangeInternalUrl, scheduleAccountDeletionInternal, getScheduleAccountDeletionInternalUrl, getTwoStepVerificationInternal, getGetTwoStepVerificationInternalUrl, disableTwoStepVerificationInternal, getDisableTwoStepVerificationInternalUrl, startAuthenticatorAppSetupInternal, getStartAuthenticatorAppSetupInternalUrl, confirmAuthenticatorAppSetupInternal, getConfirmAuthenticatorAppSetupInternalUrl, regenerateBackupCodesInternal, getRegenerateBackupCodesInternalUrl, startSecurityKeyRegistrationInternal, getStartSecurityKeyRegistrationInternalUrl, addSecurityKeyInternal, getAddSecurityKeyInternalUrl, removeSecurityKeyInternal, getRemoveSecurityKeyInternalUrl, listLinkedSignInProvidersInternal, getListLinkedSignInProvidersInternalUrl, startSignInProviderLinkInternal, getStartSignInProviderLinkInternalUrl, finishSignInProviderLinkInternal, getFinishSignInProviderLinkInternalUrl, unlinkSignInProviderInternal, getUnlinkSignInProviderInternalUrl, getAuthenticationPolicyInternal, getGetAuthenticationPolicyInternalUrl, updateAuthenticationPolicyInternal, getUpdateAuthenticationPolicyInternalUrl, issueRealtimeTicketInternal, getIssueRealtimeTicketInternalUrl, redeemRealtimeTicketInternal, getRedeemRealtimeTicketInternalUrl, createApiTokenInternal, getCreateApiTokenInternalUrl, listApiTokensInternal, getListApiTokensInternalUrl, revokeApiTokenInternal, getRevokeApiTokenInternalUrl, introspectApiToken, getIntrospectApiTokenUrl };
+return { discoverSignInMethodsInternal, getDiscoverSignInMethodsInternalUrl, startFederatedSignInInternal, getStartFederatedSignInInternalUrl, completeOAuthSignInInternal, getCompleteOAuthSignInInternalUrl, completeSamlSignInInternal, getCompleteSamlSignInInternalUrl, finishFederatedSignInInternal, getFinishFederatedSignInInternalUrl, listEnabledSignInProvidersInternal, getListEnabledSignInProvidersInternalUrl, listEnabledSignUpProvidersInternal, getListEnabledSignUpProvidersInternalUrl, startFederatedSignUpInternal, getStartFederatedSignUpInternalUrl, signUpInternal, getSignUpInternalUrl, resendSignUpCodeInternal, getResendSignUpCodeInternalUrl, verifySignUpInternal, getVerifySignUpInternalUrl, signInWithPasswordInternal, getSignInWithPasswordInternalUrl, requestSignInCodeInternal, getRequestSignInCodeInternalUrl, signInWithCodeInternal, getSignInWithCodeInternalUrl, inspectSignInChallengeInternal, getInspectSignInChallengeInternalUrl, answerSignInChallengeWithAuthenticatorAppInternal, getAnswerSignInChallengeWithAuthenticatorAppInternalUrl, answerSignInChallengeWithBackupCodeInternal, getAnswerSignInChallengeWithBackupCodeInternalUrl, getSignInChallengeSecurityKeyOptionsInternal, getGetSignInChallengeSecurityKeyOptionsInternalUrl, answerSignInChallengeWithSecurityKeyInternal, getAnswerSignInChallengeWithSecurityKeyInternalUrl, introspectToken, getIntrospectTokenUrl, revokeSession, getRevokeSessionUrl, reserveAvatarUploadInternal, getReserveAvatarUploadInternalUrl, getAvatarUploadStateInternal, getGetAvatarUploadStateInternalUrl, setAvatarInternal, getSetAvatarInternalUrl, deleteAvatarInternal, getDeleteAvatarInternalUrl, getAvatarReferenceInternal, getGetAvatarReferenceInternalUrl, getStatusMessageInternal, getGetStatusMessageInternalUrl, setStatusMessageInternal, getSetStatusMessageInternalUrl, clearStatusMessageInternal, getClearStatusMessageInternalUrl, lookupStatusMessagesInternal, getLookupStatusMessagesInternalUrl, getUser, getGetUserUrl, updateUser, getUpdateUserUrl, switchSessionOrganization, getSwitchSessionOrganizationUrl, requestPasswordResetInternal, getRequestPasswordResetInternalUrl, inspectPasswordResetLinkInternal, getInspectPasswordResetLinkInternalUrl, confirmPasswordResetInternal, getConfirmPasswordResetInternalUrl, reauthenticateInternal, getReauthenticateInternalUrl, requestReauthenticationEmailCodeInternal, getRequestReauthenticationEmailCodeInternalUrl, startSsoReauthenticationInternal, getStartSsoReauthenticationInternalUrl, finishSsoReauthenticationInternal, getFinishSsoReauthenticationInternalUrl, getRecentAuthenticationInternal, getGetRecentAuthenticationInternalUrl, revokeOtherSessionsInternal, getRevokeOtherSessionsInternalUrl, getNotificationRecipientInternal, getGetNotificationRecipientInternalUrl, getVerifiedEmailInternal, getGetVerifiedEmailInternalUrl, listUserSessionsInternal, getListUserSessionsInternalUrl, changePasswordInternal, getChangePasswordInternalUrl, requestEmailChangeInternal, getRequestEmailChangeInternalUrl, confirmEmailChangeInternal, getConfirmEmailChangeInternalUrl, scheduleAccountDeletionInternal, getScheduleAccountDeletionInternalUrl, getTwoStepVerificationInternal, getGetTwoStepVerificationInternalUrl, disableTwoStepVerificationInternal, getDisableTwoStepVerificationInternalUrl, startAuthenticatorAppSetupInternal, getStartAuthenticatorAppSetupInternalUrl, confirmAuthenticatorAppSetupInternal, getConfirmAuthenticatorAppSetupInternalUrl, regenerateBackupCodesInternal, getRegenerateBackupCodesInternalUrl, startSecurityKeyRegistrationInternal, getStartSecurityKeyRegistrationInternalUrl, addSecurityKeyInternal, getAddSecurityKeyInternalUrl, removeSecurityKeyInternal, getRemoveSecurityKeyInternalUrl, listLinkedSignInProvidersInternal, getListLinkedSignInProvidersInternalUrl, startSignInProviderLinkInternal, getStartSignInProviderLinkInternalUrl, finishSignInProviderLinkInternal, getFinishSignInProviderLinkInternalUrl, unlinkSignInProviderInternal, getUnlinkSignInProviderInternalUrl, getAuthenticationPolicyInternal, getGetAuthenticationPolicyInternalUrl, updateAuthenticationPolicyInternal, getUpdateAuthenticationPolicyInternalUrl, issueRealtimeTicketInternal, getIssueRealtimeTicketInternalUrl, redeemRealtimeTicketInternal, getRedeemRealtimeTicketInternalUrl, createApiTokenInternal, getCreateApiTokenInternalUrl, listApiTokensInternal, getListApiTokensInternalUrl, revokeApiTokenInternal, getRevokeApiTokenInternalUrl, introspectApiToken, getIntrospectApiTokenUrl };
 };
 
 export type discoverSignInMethodsInternalResponse200 = {
@@ -6603,6 +6769,101 @@ export type requestReauthenticationEmailCodeInternalResponseError = (requestReau
 };
 
 export type requestReauthenticationEmailCodeInternalResponse = (requestReauthenticationEmailCodeInternalResponseSuccess | requestReauthenticationEmailCodeInternalResponseError)
+
+
+export type startSsoReauthenticationInternalResponse200 = {
+  data: FederatedFlowStarted
+  status: 200
+}
+
+export type startSsoReauthenticationInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type startSsoReauthenticationInternalResponse403 = {
+  data: RecentAuthenticationRequiredResponse
+  status: 403
+}
+
+export type startSsoReauthenticationInternalResponse404 = {
+  data: SessionNotFoundResponse
+  status: 404
+}
+
+export type startSsoReauthenticationInternalResponse422 = {
+  data: SsoReauthenticationRefusedResponse
+  status: 422
+}
+
+export type startSsoReauthenticationInternalResponse503 = {
+  data: SamlAuthorityUnavailableResponse
+  status: 503
+}
+
+export type startSsoReauthenticationInternalResponseSuccess = (startSsoReauthenticationInternalResponse200) & {
+  headers: Headers;
+};
+export type startSsoReauthenticationInternalResponseError = (startSsoReauthenticationInternalResponse401 | startSsoReauthenticationInternalResponse403 | startSsoReauthenticationInternalResponse404 | startSsoReauthenticationInternalResponse422 | startSsoReauthenticationInternalResponse503) & {
+  headers: Headers;
+};
+
+export type startSsoReauthenticationInternalResponse = (startSsoReauthenticationInternalResponseSuccess | startSsoReauthenticationInternalResponseError)
+
+
+export type finishSsoReauthenticationInternalResponse200 = {
+  data: RecentAuthentication
+  status: 200
+}
+
+export type finishSsoReauthenticationInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type finishSsoReauthenticationInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type finishSsoReauthenticationInternalResponse403 = {
+  data: RecentAuthenticationRequiredResponse
+  status: 403
+}
+
+export type finishSsoReauthenticationInternalResponse404 = {
+  data: SessionNotFoundResponse
+  status: 404
+}
+
+export type finishSsoReauthenticationInternalResponse409 = {
+  data: TwoStepNotEnabledResponse
+  status: 409
+}
+
+export type finishSsoReauthenticationInternalResponse422 = {
+  data: SsoReauthenticationRefusedResponse
+  status: 422
+}
+
+export type finishSsoReauthenticationInternalResponse429 = {
+  data: TwoStepLockedResponse
+  status: 429
+}
+
+export type finishSsoReauthenticationInternalResponse503 = {
+  data: MembershipAuthorityUnavailableResponse
+  status: 503
+}
+
+export type finishSsoReauthenticationInternalResponseSuccess = (finishSsoReauthenticationInternalResponse200) & {
+  headers: Headers;
+};
+export type finishSsoReauthenticationInternalResponseError = (finishSsoReauthenticationInternalResponse400 | finishSsoReauthenticationInternalResponse401 | finishSsoReauthenticationInternalResponse403 | finishSsoReauthenticationInternalResponse404 | finishSsoReauthenticationInternalResponse409 | finishSsoReauthenticationInternalResponse422 | finishSsoReauthenticationInternalResponse429 | finishSsoReauthenticationInternalResponse503) & {
+  headers: Headers;
+};
+
+export type finishSsoReauthenticationInternalResponse = (finishSsoReauthenticationInternalResponseSuccess | finishSsoReauthenticationInternalResponseError)
 
 
 export type getRecentAuthenticationInternalResponse200 = {

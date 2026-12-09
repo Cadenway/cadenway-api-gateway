@@ -16,6 +16,8 @@ import type { PasswordResetCompleted } from '../../../../models/auth/password-re
 import type { RecentAuthentication } from '../../../../models/auth/recent-authentication.model.js';
 import type { ReauthenticationEmailCodeSent } from '../../../../models/auth/reauthentication-email-code-sent.model.js';
 import type { ReauthenticateInput } from '../../../../use-cases/commands/auth/reauthenticate/reauthenticate.input.js';
+import type { FinishSsoReauthenticationInput } from '../../../../use-cases/commands/auth/finish-sso-reauthentication/finish-sso-reauthentication.input.js';
+import type { SsoReauthenticationFlow } from '../../../../models/auth/sso-reauthentication-flow.model.js';
 import type { SignInOutcome } from '../../../../models/auth/sign-in-outcome.model.js';
 import type { SignInChallenge } from '../../../../models/auth/sign-in-challenge.model.js';
 import type { SecurityKeyAssertionOptions } from '../../../../models/auth/security-key-assertion-options.model.js';
@@ -266,5 +268,21 @@ export interface IdentityAuth {
 
   /** Requests a session-bound confirmation code sent to the verified address. */
   requestReauthenticationEmailCode(sessionId: string): Promise<ReauthenticationEmailCodeSent>;
+
+  /**
+   * `POST /internal/v1/sessions/{sessionId}/reauthentication/sso`, for the user without an
+   * organization. Rejects with `403 auth.reauthentication-required` (`details.methods`),
+   * `422 auth.sso-reauthentication-failed` (no flow created) or `404 session.not-found`.
+   */
+  startSsoReauthentication(sessionId: string): Promise<SsoReauthenticationFlow>;
+
+  /**
+   * `POST /internal/v1/sessions/{sessionId}/reauthentication/sso/finish`, for the user without an
+   * organization; the receipt is consumed on every outcome. Rejects with
+   * `422 auth.sso-reauthentication-expired`, `auth.sso-reauthentication-failed` or
+   * `auth.two-step-code-invalid`, `403 auth.reauthentication-required`,
+   * `409 auth.two-step-not-enabled`, `429 auth.two-step-locked` or `404 session.not-found`.
+   */
+  finishSsoReauthentication(request: FinishSsoReauthenticationInput): Promise<RecentAuthentication>;
   // #endregion
 }

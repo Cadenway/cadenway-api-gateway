@@ -1,7 +1,7 @@
 # Public authentication routes
 
 Owns the public sign-in (with its two-step challenge), sign-up, code, sign-out, password reset and
-re-authentication HTTP operations under `/v1/auth`. Delegates account and session operations to Identity through an owned
+re-authentication (including at the company SSO) HTTP operations under `/v1/auth`. Delegates account and session operations to Identity through an owned
 port.
 
 ## Public entry points
@@ -49,5 +49,24 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
 - `POST /v1/auth/reauthentication/email-code` uses the session returned by introspection and asks
   Identity to send a confirmation code to its verified address. It carries no body. It relays the
   required method and the code throttle, with `Retry-After`, and never retries the request.
-- Passwords, codes, backup codes, challenge and device tokens and WebAuthn answers are never
-  logged.
+- `SsoReauthenticationController` serves the re-authentication at the company SSO with the guards
+  of the session routes. `POST /v1/auth/reauthentication/sso` fails closed with
+  `503 upstream.unavailable` while `FEDERATED_REAUTHENTICATION_CONTINUATION_URL` is unset, then
+  calls `startSsoReauthenticationInternal` for the introspected session (actor `user`, no
+  organization). It sets the SAML browser binding in `__Host-cw_federated_flow` (`SameSite=None`)
+  and clears any previous receipt on success only. It relays `403 auth.reauthentication-required`
+  with `details.methods` and `422 auth.sso-reauthentication-failed` (every SAML link failed the
+  membership check, no flow created) without setting or clearing a cookie.
+- `POST /v1/auth/reauthentication/sso/finish` clears `__Host-cw_federated_receipt` on every
+  outcome: a module middleware runs before the guards, and the gateway application covers the
+  bodies its shared parser refuses. Without a receipt it answers
+  `422 auth.sso-reauthentication-expired` without calling identity-service. Otherwise it sends the
+  receipt and the optional `code` and relays `422 auth.sso-reauthentication-expired`,
+  `auth.sso-reauthentication-failed` and `auth.two-step-code-invalid`,
+  `403 auth.reauthentication-required`, `409 auth.two-step-not-enabled` and
+  `429 auth.two-step-locked` (`Retry-After` from `details.lockedUntil`). Both routes answer
+  `Cache-Control: private, no-store` on every outcome, set by the gateway application before any
+  parser. An internal `503` (`organization.unavailable`, `auth.federated-unavailable`) reaches the
+  browser as `503 upstream.unavailable` through the internal HTTP client.
+- Passwords, codes, backup codes, challenge and device tokens, federated bindings and receipts and
+  WebAuthn answers are never logged.

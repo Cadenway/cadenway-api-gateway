@@ -66,6 +66,7 @@ import type {
   SignInProviderUnlinkInternal,
   SignUpRequest,
   SignUpVerification,
+  SsoReauthenticationFinishInternal,
   StartAvatarUpload,
   StatusMessageInput,
   StatusMessageLookup,
@@ -89,6 +90,7 @@ import {
   DiscoverSignInMethodsInternalResponse,
   FinishFederatedSignInInternalResponse,
   FinishSignInProviderLinkInternalResponse,
+  FinishSsoReauthenticationInternalResponse,
   GetAuthenticationPolicyInternalResponse,
   GetAvatarReferenceInternalResponse,
   GetAvatarUploadStateInternalResponse,
@@ -127,6 +129,7 @@ import {
   StartFederatedSignUpInternalResponse,
   StartSecurityKeyRegistrationInternalResponse,
   StartSignInProviderLinkInternalResponse,
+  StartSsoReauthenticationInternalResponse,
   SwitchSessionOrganizationResponse,
   UpdateAuthenticationPolicyInternalResponse,
   UpdateUserResponse,
@@ -1411,6 +1414,57 @@ export class IdentityServiceClient {
       throw outsideContract(IDENTITY_SERVICE, operation, 'missing no-store');
     }
     return delivery;
+  }
+
+  /**
+   * `POST /internal/v1/sessions/{sessionId}/reauthentication/sso` for the verified user without an
+   * organization (`accountClaims`): starts the SAML re-authentication flow of the session. Not
+   * retried: a new flow replaces the previous one. Rejects with `403 auth.reauthentication-required`
+   * (`details.methods`), `422 auth.sso-reauthentication-failed` (no flow created) and
+   * `404 session.not-found`.
+   *
+   * @param sessionId - The verified session, as the introspection returned it.
+   * @returns The identity provider URL, the opaque browser binding and its expiry.
+   */
+  public async startSsoReauthentication(sessionId: string): Promise<FederatedFlowStarted> {
+    const operation = 'startSsoReauthenticationInternal';
+    return expectBody(
+      operation,
+      await answered(
+        operation,
+        this.routes.startSsoReauthenticationInternal(sessionId, accountClaims(operation)),
+      ),
+      200,
+      StartSsoReauthenticationInternalResponse,
+    );
+  }
+
+  /**
+   * `POST /internal/v1/sessions/{sessionId}/reauthentication/sso/finish` for the verified user
+   * without an organization (`accountClaims`): redeems the receipt, which identity-service consumes
+   * on every outcome. The receipt and the code travel in the body only. Not retried. Rejects with
+   * `422 auth.sso-reauthentication-expired`, `auth.sso-reauthentication-failed` or
+   * `auth.two-step-code-invalid`, `403 auth.reauthentication-required`,
+   * `409 auth.two-step-not-enabled`, `429 auth.two-step-locked` and `404 session.not-found`.
+   *
+   * @param sessionId - The verified session, as the introspection returned it.
+   * @param finish - The receipt of the continuation cookie and the optional app code.
+   * @returns The window of recent authentication of the session.
+   */
+  public async finishSsoReauthentication(
+    sessionId: string,
+    finish: SsoReauthenticationFinishInternal,
+  ): Promise<RecentAuthentication> {
+    const operation = 'finishSsoReauthenticationInternal';
+    return expectBody(
+      operation,
+      await answered(
+        operation,
+        this.routes.finishSsoReauthenticationInternal(sessionId, finish, accountClaims(operation)),
+      ),
+      200,
+      FinishSsoReauthenticationInternalResponse,
+    );
   }
 
   /**
