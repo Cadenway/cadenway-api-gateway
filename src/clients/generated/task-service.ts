@@ -30,10 +30,10 @@ export interface OrganizationContentCounts {
 export type TaskWorkDate = string;
 
 /**
- * Key of a task status, in the order of the workflow: `triage` ("À trier"), `backlog` ("À
- * planifier"), `todo` ("À faire"), `progress` ("En cours"), `review` ("En revue"), `testing`
- * ("En validation"), `waiting` ("En attente"), `blocked` ("Bloqué"), `done` ("Terminé") and
- * `cancelled` ("Annulé"). `STATUS_KEYS` of `@cadenway/contracts`; a space renames or hides a
+ * Key of a task status, in the order of the workflow: `triage` ("To triage"), `backlog` ("To
+ * plan"), `todo` ("To do"), `progress` ("In progress"), `review` ("In review"), `testing`
+ * ("In testing"), `waiting` ("Waiting"), `blocked` ("Blocked"), `done` ("Done") and
+ * `cancelled` ("Cancelled"). `STATUS_KEYS` of `@cadenway/contracts`; a space renames or hides a
  * status, it never adds or removes a key.
  */
 export type StatusKey = typeof StatusKey[keyof typeof StatusKey];
@@ -59,8 +59,8 @@ export const StatusKey = {
 export type Schema = StatusKey[];
 
 /**
- * Priority of a task, from the most to the least urgent: `urgente` ("Urgente"), `haute`
- * ("Haute"), `moyenne` ("Moyenne", the default) and `basse` ("Basse"). `PRIORITY_KEYS` of
+ * Priority of a task, from the most to the least urgent: `urgente` ("Urgent"), `haute`
+ * ("High"), `moyenne` ("Medium", the default) and `basse` ("Low"). `PRIORITY_KEYS` of
  * `@cadenway/contracts`. A closed set: another priority would be a breaking change.
  */
 export type PriorityKey = typeof PriorityKey[keyof typeof PriorityKey];
@@ -154,7 +154,7 @@ export const Schema12 = {
 } as const;
 
 /**
- * Feuille column key from the mockup.
+ * Sheet column key from the mockup.
  */
 export type SavedViewSheetColumn = typeof SavedViewSheetColumn[keyof typeof SavedViewSheetColumn];
 
@@ -195,6 +195,13 @@ export const SheetExportDirection = {
   desc: 'desc',
 } as const;
 
+/**
+ * BCP 47 tag of the language of the strings the producer writes itself in a CSV export.
+ * French for `fr` or a tag starting with `fr-`, compared without regard to case; English
+ * otherwise.
+ */
+export type ExportLanguage = string;
+
 export interface ListTaskExportQuery {
   status?: Schema;
   priority?: Schema2;
@@ -208,6 +215,7 @@ export interface ListTaskExportQuery {
   sort?: Schema12;
   sheetSortColumn?: SheetExportColumn;
   sheetSortDirection?: SheetExportDirection;
+  language?: ExportLanguage;
 }
 
 export type Schema13Item = typeof Schema13Item[keyof typeof Schema13Item];
@@ -430,8 +438,8 @@ export interface SearchProjectionDecisions {
 }
 
 /**
- * Role in an organization: `owner` ("Propriétaire"), `admin` ("Administrateur"), `member`
- * ("Membre") or `guest` ("Invité").
+ * Role in an organization: `owner` ("Owner"), `admin` ("Administrator"), `member`
+ * ("Member") or `guest` ("Guest").
  */
 export type Role = typeof Role[keyof typeof Role];
 
@@ -929,8 +937,8 @@ export const Recurrence = {
 export interface TaskCustomFieldValues {[key: string]: number | string}
 
 /**
- * Why a task was cancelled ("Motif d’annulation"): `duplicate` ("Doublon"), `wontdo` ("Ne sera
- * pas fait"), `scope` ("Hors périmètre") or `obsolete` ("Obsolète"). `CANCEL_REASONS` of
+ * Why a task was cancelled ("Cancel reason"): `duplicate` ("Duplicate"), `wontdo` ("Will not
+ * be done"), `scope` ("Out of scope") or `obsolete` ("Obsolete"). `CANCEL_REASONS` of
  * `@cadenway/contracts`. A closed set: another reason would be a breaking change.
  */
 export type CancelReason = typeof CancelReason[keyof typeof CancelReason];
@@ -953,7 +961,7 @@ export interface UserRef {
 }
 
 /**
- * Direct subtasks of a task ("2 / 3 terminées"); `done` and `cancelled` count as closed.
+ * Direct subtasks of a task ("2 / 3 done"); `done` and `cancelled` count as closed.
  */
 export interface SubtaskCounts {
   /** @minimum 0 */
@@ -973,7 +981,7 @@ export interface ChecklistCounts {
 }
 
 /**
- * A task as a row of a list, of "Mes tâches" or of "Accueil" shows it: everything but the
+ * A task as a row of a list, of "My tasks" or of "Home" shows it: everything but the
  * description, the note of the cancellation and the items of the checklist.
  */
 export interface TaskSummary {
@@ -982,16 +990,16 @@ export interface TaskSummary {
   recurrence?: Recurrence;
   customFieldValues?: TaskCustomFieldValues;
   key: TaskKey;
-  /** "Nom de la tâche", 300 characters at most. */
+  /** "Task name", 300 characters at most. */
   name: string;
   status: StatusKey;
-  /** Why the task was cancelled ("Annulée : Doublon"); `null` unless its status is `cancelled`. */
+  /** Why the task was cancelled ("Cancelled: Duplicate"); `null` unless its status is `cancelled`. */
   cancelReason: CancelReason | null;
   priority: PriorityKey;
-  /** "Assignés", 20 at most, in the order they were assigned; empty for "Non assignée". */
+  /** "Assignees", 20 at most, in the order they were assigned; empty for "Unassigned". */
   assignees: UserRef[];
   /**
-     * "Échéance", a calendar date; `null` when there is none.
+     * "Due date", a calendar date; `null` when there is none.
      * @nullable
      */
   dueDate: string | null;
@@ -1002,14 +1010,14 @@ export interface TaskSummary {
      */
   startDate: string | null;
   /**
-     * "Estimation", in whole minutes, 60,000 at most; `null` when there is none.
+     * "Estimate", in whole minutes, 60,000 at most; `null` when there is none.
      * @minimum 1
      * @nullable
      */
   estimateMinutes: number | null;
-  /** "Étiquettes", 20 at most, in the order they were added. */
+  /** "Labels", 20 at most, in the order they were added. */
   labels: string[];
-  /** The parent of a subtask ("Sous-tâche de CAD-482"); `null` for a top-level task. */
+  /** The parent of a subtask ("Subtask of CAD-482"); `null` for a top-level task. */
   parentKey: TaskKey | null;
   /** The list of the task; a subtask is always in the list of its parent. */
   listId: string;
@@ -1157,8 +1165,8 @@ export interface FavoritePage {
 
 /**
  * An icon of `LookIcon`, as a resource carries it; `null` for none: the initial of its name
- * for a space ("Initiale"), and for a list its bullets, or the lightning for a sprint ("Par
- * défaut"). Later versions add icons (`x-extensible-enum`): a client shows an unknown one as
+ * for a space ("Initial"), and for a list its bullets, or the lightning for a sprint
+ * ("Default"). Later versions add icons (`x-extensible-enum`): a client shows an unknown one as
  * `null`.
  * @nullable
  */
@@ -1192,7 +1200,7 @@ export type SavedViewSortValue = string;
 export type SavedViewGroupByValue = string | null;
 
 /**
- * Feuille column key; clients may ignore unknown future columns.
+ * Sheet column key; clients may ignore unknown future columns.
  */
 export type SavedViewSheetColumnValue = string;
 
@@ -1205,7 +1213,7 @@ export const SavedViewCustomFieldSortDirection = {
 } as const;
 
 /**
- * Feuille-only sort by a custom field's stable ID. It takes precedence over sheetSort while
+ * Sheet-only sort by a custom field's stable ID. It takes precedence over sheetSort while
  * the list has that active definition. Otherwise the client falls back to sheetSort.
  */
 export interface SavedViewCustomFieldSort {
@@ -1214,7 +1222,7 @@ export interface SavedViewCustomFieldSort {
 }
 
 /**
- * Feuille-only sort applied to the fully loaded result by the client.
+ * Sheet-only sort applied to the fully loaded result by the client.
  */
 export type SavedViewPresentationValueSheetSort = {
   column: SavedViewSheetColumnValue;
@@ -1229,7 +1237,7 @@ export interface SavedViewPresentationValue {
   hiddenSheetColumns?: SavedViewSheetColumnValue[];
   /** Stable IDs of hidden custom columns; clients ignore retired or unknown IDs. */
   hiddenCustomFieldIds?: CustomFieldId[];
-  /** Feuille-only sort applied to the fully loaded result by the client. */
+  /** Sheet-only sort applied to the fully loaded result by the client. */
   sheetSort?: SavedViewPresentationValueSheetSort;
   customFieldSort?: SavedViewCustomFieldSort;
 }
@@ -1270,12 +1278,12 @@ export interface SavedView {
 export type SavedItemName = string;
 
 /**
- * Icon of a space, list or saved view ("Icône"). The mockup choices include `rocket`
- * ("Fusée"), `paint` ("Pinceau"), `megaphone`
- * ("Mégaphone"), `gear` ("Engrenage"), `code` ("Code"), `bug` ("Bogue"), `lightning`
- * ("Éclair"), `target` ("Cible"), `flag` ("Drapeau"), `briefcase` ("Mallette"), `chart`
- * ("Courbe"), `users` ("Équipe"), `book` ("Livre"), `cube` ("Cube"), `headset` ("Casque"),
- * `globe` ("Globe") and `star` ("Étoile"). The catalog also includes icons for documents,
+ * Icon of a space, list or saved view ("Icon"). The mockup choices include `rocket`
+ * ("Rocket"), `paint` ("Brush"), `megaphone`
+ * ("Megaphone"), `gear` ("Gear"), `code` ("Code"), `bug` ("Bug"), `lightning`
+ * ("Lightning"), `target` ("Target"), `flag` ("Flag"), `briefcase` ("Briefcase"), `chart`
+ * ("Chart"), `users` ("Team"), `book` ("Book"), `cube` ("Cube"), `headset` ("Headset"),
+ * `globe` ("Globe") and `star` ("Star"). The catalog also includes icons for documents,
  * planning, administration and support. Use `null` for the default icon of the resource:
  * the initial of a space, the list or sprint icon, or the layout icon of a saved view.
  * @nullable
@@ -1367,7 +1375,7 @@ export const SavedViewPresentationSheetSortDirection = {
 } as const;
 
 /**
- * Feuille-only sort applied to the fully loaded result by the client.
+ * Sheet-only sort applied to the fully loaded result by the client.
  */
 export type SavedViewPresentationSheetSort = {
   column: SavedViewSheetColumn;
@@ -1385,7 +1393,7 @@ export interface SavedViewPresentation {
      * @maxItems 30
      */
   hiddenCustomFieldIds?: CustomFieldId[];
-  /** Feuille-only sort applied to the fully loaded result by the client. */
+  /** Sheet-only sort applied to the fully loaded result by the client. */
   sheetSort?: SavedViewPresentationSheetSort;
   customFieldSort?: SavedViewCustomFieldSort;
 }
@@ -1409,9 +1417,22 @@ export interface SavedViewCreation {
 }
 
 /**
- * Empty object for duplicating a saved view.
+ * BCP 47 tag of the language of the suffix appended to the name of the copy: its French
+ * translation of ` (copy)` when the tag, compared without regard to case as BCP 47 requires,
+ * is `fr` or starts with `fr-` (`fr`, `fr-FR`, `FR-ca`), ` (copy)` otherwise.
+ * The web application sends the locale of its build (`en`, or `fr` under `/fr/`).
+ * The French suffix lives in task-service's own catalog.
+ * Optional: without it the suffix is ` (copy)`, so a client that predates the field, which
+ * sends none, gets English.
  */
-export interface SavedViewDuplicate { [key: string]: never }
+export type CopySuffixLanguage = string;
+
+/**
+ * Options of the copy of a saved view; an empty object keeps every default.
+ */
+export interface SavedViewDuplicate {
+  language?: CopySuffixLanguage;
+}
 
 /**
  * Views in creation order, with a duplicate inserted after its source.
@@ -1533,9 +1554,11 @@ export interface TaskTemplatePage {
 }
 
 /**
- * Empty object for duplicating a list.
+ * Options of the copy of a list; an empty object keeps every default.
  */
-export interface ListDuplicate { [key: string]: never }
+export interface ListDuplicate {
+  language?: CopySuffixLanguage;
+}
 
 /**
  * A color of `LookColor`, as a resource carries it. Later versions add colors
@@ -1544,16 +1567,16 @@ export interface ListDuplicate { [key: string]: never }
 export type LookColorValue = string;
 
 /**
- * What makes a list a sprint ("Une période datée, avec un objectif et un suivi
- * d’avancement."). Its state follows from its dates: there is no start or completion.
+ * What makes a list a sprint ("A dated period, with a goal and progress
+ * tracking."). Its state follows from its dates: there is no start or completion.
  */
 export interface Sprint {
-  /** "Début", the first day of the sprint. */
+  /** "Start", the first day of the sprint. */
   startDate: string;
-  /** "Fin", the last day of the sprint, on or after `startDate`. */
+  /** "End", the last day of the sprint, on or after `startDate`. */
   endDate: string;
   /**
-     * "Objectif du sprint", 300 characters at most; `null` when there is none.
+     * "Sprint goal", 300 characters at most; `null` when there is none.
      * @nullable
      */
   goal: string | null;
@@ -1586,7 +1609,7 @@ export type AccessRoleValue = string;
 export interface TaskList {
   id: string;
   spaceId: string;
-  /** "Nom", 80 characters at most. */
+  /** "Name", 80 characters at most. */
   name: string;
   icon: LookIconValue | null;
   color: LookColorValue;
@@ -1600,17 +1623,17 @@ export interface TaskList {
      */
   version: number;
   /**
-     * The switch "Accès de l’organisation" ("Tous les membres de Atelier Nord peuvent voir
-     * cette liste"), on by default. In a space of the whole organization, on, every owner,
+     * The switch "Organization access" ("All members of Atelier Nord can see
+     * this list"), on by default. In a space of the whole organization, on, every owner,
      * admin and member of the organization has `edit` on the list; off, only the owner of
      * the space and the people the space or the list is shared with see it. In a private
      * space it changes nothing. Absent, it reads as `true`.
      */
   organizationAccess?: boolean;
   /**
-     * When the list was archived ("archivée le 3 nov."); `null` for a list that is not.
+     * When the list was archived ("archived on Nov 3"); `null` for a list that is not.
      * An archived list is left out of the lists of its space, of the overview and of
-     * "Accueil", and reads by its id. Absent, it reads as `null`.
+     * "Home", and reads by its id. Absent, it reads as `null`.
      * @nullable
      */
   archivedAt?: string | null;
@@ -1634,9 +1657,11 @@ export interface ListDuplication {
 }
 
 /**
- * Empty object for duplicating a task.
+ * Options of the copy of a task; an empty object keeps every default.
  */
-export interface TaskDuplicate { [key: string]: never }
+export interface TaskDuplicate {
+  language?: CopySuffixLanguage;
+}
 
 /**
  * One explicitly selected task and its optional expected version.
@@ -1742,6 +1767,7 @@ export const BulkTaskDuplicateActionType = {
 
 export interface BulkTaskDuplicateAction {
   type: BulkTaskDuplicateActionType;
+  language?: CopySuffixLanguage;
 }
 
 /**
@@ -2042,22 +2068,22 @@ export interface WatcherPage {
 }
 
 /**
- * Prefix of the keys of a space ("Préfixe", "De 2 à 5 lettres, sans accent."): 2 to 5
+ * Prefix of the keys of a space ("Prefix", "From 2 to 5 letters, without accents."): 2 to 5
  * uppercase letters A to Z.
  * @pattern ^[A-Z]{2,5}$
  */
 export type SpacePrefix = string;
 
 /**
- * `organization` ("Tout Atelier Nord") or `private` ("Privé", the lock "Espace privé"), as a
+ * `organization` ("All of Atelier Nord") or `private` ("Private", the lock "Private space"), as a
  * space carries it. Later versions may add values (`x-extensible-enum`): a client treats an
  * unknown one as `private`.
  */
 export type VisibilityValue = string;
 
 /**
- * Category of a status: `open` ("Non commencé": `triage`, `backlog`, `todo`), `active`
- * ("Actif": `progress`, `review`, `testing`, `waiting`, `blocked`) or `closed` ("Fermé":
+ * Category of a status: `open` ("Not started": `triage`, `backlog`, `todo`), `active`
+ * ("Active": `progress`, `review`, `testing`, `waiting`, `blocked`) or `closed` ("Closed":
  * `done`, `cancelled`). `STATUS_CATEGORIES` and `STATUS_CATEGORY_BY_KEY` of
  * `@cadenway/contracts`; the category of a key never changes.
  */
@@ -2071,18 +2097,18 @@ export const StatusCategory = {
 } as const;
 
 /**
- * How a space shows one status ("Statuts de « Produit »").
+ * How a space shows one status ("Statuses of “Product”").
  */
 export interface SpaceStatus {
   category: StatusCategory;
   /**
      * The name the space gives the status, 24 characters at most; `null` for its default
-     * label, for example "À faire" for `todo`.
+     * label, for example "To do" for `todo`.
      * @nullable
      */
   name: string | null;
   /**
-     * Whether the space no longer uses the status ("Ne plus utiliser …"): it leaves the
+     * Whether the space no longer uses the status ("Stop using …"): it leaves the
      * status menus and the list groups, but a task that has it keeps it. Always `false` for
      * `todo` and `done`.
      */
@@ -2106,14 +2132,14 @@ export interface SpaceStatuses {
 }
 
 /**
- * A space ("Espace"): the lists and sprints of a team or a domain, the prefix of their task
+ * A space ("Space"): the lists and sprints of a team or a domain, the prefix of their task
  * keys, its appearance, who sees it and how it names its statuses. `nextKey` is the key the
- * next task created in the space would take now ("Les tâches seront numérotées CAD-1,
+ * next task created in the space would take now ("Tasks will be numbered CAD-1,
  * CAD-2…"), a preview that reserves nothing: another creation may take it first.
  */
 export interface Space {
   id: string;
-  /** "Nom de l’espace", 80 characters at most. */
+  /** "Space name", 80 characters at most. */
   name: string;
   prefix: SpacePrefix;
   /**
@@ -2219,7 +2245,7 @@ export const SpaceCreationColor = {
 } as const;
 
 /**
- * `organization` ("Tout Atelier Nord", the default) or `private` ("Privé").
+ * `organization` ("All of Atelier Nord", the default) or `private` ("Private").
  */
 export type SpaceCreationVisibility = typeof SpaceCreationVisibility[keyof typeof SpaceCreationVisibility];
 
@@ -2230,7 +2256,7 @@ export const SpaceCreationVisibility = {
 } as const;
 
 /**
- * "Nom de l’espace", as typed; surrounding spaces are removed, and a name made only of spaces
+ * "Space name", as typed; surrounding spaces are removed, and a name made only of spaces
  * is refused with `400 request.invalid`.
  * @minLength 1
  * @maxLength 80
@@ -2238,7 +2264,7 @@ export const SpaceCreationVisibility = {
 export type SpaceName = string;
 
 /**
- * "Description" ("Facultatif"), trimmed; `null` or an empty text for none.
+ * "Description" ("Optional"), trimmed; `null` or an empty text for none.
  * @maxLength 500
  * @nullable
  */
@@ -2259,13 +2285,14 @@ export interface SpaceCreation {
   icon?: SpaceCreationIcon;
   /** One of the colors of `LookColor`; `gris` by default. */
   color?: SpaceCreationColor;
-  /** `organization` ("Tout Atelier Nord", the default) or `private` ("Privé"). */
+  /** `organization` ("All of Atelier Nord", the default) or `private` ("Private"). */
   visibility?: SpaceCreationVisibility;
   /**
      * BCP 47 tag of the language of the name of the first list the space is created with:
-     * "Première liste" when the tag, compared without regard to case as BCP 47 requires, is
+     * the French translation of "First list" when the tag, compared without regard to case as BCP 47 requires, is
      * `fr` or starts with `fr-` (`fr`, `fr-FR`, `FR-ca`), "First list" otherwise.
      * The web application sends the locale of its build (`en`, or `fr` under `/fr/`).
+     * The French name lives in task-service's own catalog.
      * Optional: without it the first list is "First list", so a client that predates the
      * field, which sends none, now gets English. Status labels do not depend on it: the
      * statuses of the new space keep their default labels (`name: null`), which each client
@@ -2275,10 +2302,10 @@ export interface SpaceCreation {
 }
 
 /**
- * Color of a space or a list ("Couleur"): `gris` ("Gris", the default), `violet` ("Améthyste"),
- * `indigo` ("Indigo"), `azur` ("Azur"), `lagon` ("Lagon"), `vert` ("Jade"), `olive` ("Olive"),
- * `jaune` ("Balise"), `orange` ("Cornaline"), `rouge` ("Grenat"), `rose` ("Rose"), `fuchsia`
- * ("Fuchsia") or `ardoise` ("Ardoise"). The keys of `LOOK_COLORS` of the mockup.
+ * Color of a space or a list ("Color"): `gris` ("Gray", the default), `violet` ("Amethyst"),
+ * `indigo` ("Indigo"), `azur` ("Azure"), `lagon` ("Lagoon"), `vert` ("Jade"), `olive` ("Olive"),
+ * `jaune` ("Beacon"), `orange` ("Carnelian"), `rouge` ("Garnet"), `rose` ("Pink"), `fuchsia`
+ * ("Fuchsia") or `ardoise` ("Slate"). The keys of `LOOK_COLORS` of the mockup.
  */
 export type LookColor = typeof LookColor[keyof typeof LookColor];
 
@@ -2300,8 +2327,8 @@ export const LookColor = {
 } as const;
 
 /**
- * Who sees a space ("Confidentialité"): `organization` ("Tout Atelier Nord": every member of
- * the organization but the guests) or `private` ("Privé": its owner and the people it is
+ * Who sees a space ("Privacy"): `organization` ("All of Atelier Nord": every member of
+ * the organization but the guests) or `private` ("Private": its owner and the people it is
  * shared with).
  */
 export type Visibility = typeof Visibility[keyof typeof Visibility];
@@ -2331,8 +2358,8 @@ export type SpaceStatusPatch = {
 } | null;
 
 /**
- * Change of the statuses by key ("Statuts de « Produit »"); `null` puts back every default
- * ("Rétablir par défaut").
+ * Change of the statuses by key ("Statuses of “Product”"); `null` puts back every default
+ * ("Reset to defaults").
  * @nullable
  */
 export type SpaceStatusesPatch = {
@@ -2429,7 +2456,7 @@ export const ListCreationColor = {
 } as const;
 
 /**
- * "Nom", as typed; surrounding spaces are removed, and a name made only of spaces is refused
+ * "Name", as typed; surrounding spaces are removed, and a name made only of spaces is refused
  * with `400 request.invalid`.
  * @minLength 1
  * @maxLength 80
@@ -2441,12 +2468,12 @@ export type ListName = string;
  * unchanged by a patch and `null` at a creation.
  */
 export interface SprintInput {
-  /** "Début". */
+  /** "Start". */
   startDate: string;
-  /** "Fin", on or after `startDate` ("La fin doit suivre le début."). */
+  /** "End", on or after `startDate` ("The end must follow the start."). */
   endDate: string;
   /**
-     * "Objectif du sprint", trimmed; `null` or an empty text for none.
+     * "Sprint goal", trimmed; `null` or an empty text for none.
      * @maxLength 300
      * @nullable
      */
@@ -2472,7 +2499,7 @@ export interface ListCreation {
      */
   sprint?: SprintInput | null;
   /**
-     * The switch "Accès de l’organisation" of the new list; absent, it is on (`true`), as
+     * The switch "Organization access" of the new list; absent, it is on (`true`), as
      * for every list created before the switch existed.
      */
   organizationAccess?: boolean;
@@ -2488,30 +2515,30 @@ export interface ListPatch {
   color?: LookColor;
   sprint?: SprintInput | null;
   /**
-     * Turns the switch "Accès de l’organisation" on or off ("Tous les membres de Atelier
-     * Nord peuvent voir cette liste").
+     * Turns the switch "Organization access" on or off ("All members of Atelier
+     * Nord can see this list").
      */
   organizationAccess?: boolean;
 }
 
 /**
  * Counts of the top-level tasks of a list, subtasks left out, as the sidebar, the list cards
- * and the sprint progress count them. The progress of a list ("12 / 32 terminées", "38 %")
+ * and the sprint progress count them. The progress of a list ("12 / 32 done", "38%")
  * is `done` out of `total` minus `cancelled`.
  */
 export interface TaskCounts {
   /**
-     * Every top-level task of the list ("32 tâches").
+     * Every top-level task of the list ("32 tasks").
      * @minimum 0
      */
   total: number;
   /**
-     * The tasks that are not closed, of the categories `open` and `active` ("14 ouvertes").
+     * The tasks that are not closed, of the categories `open` and `active` ("14 open").
      * @minimum 0
      */
   open: number;
   /**
-     * The tasks of the key `done` ("12 / 32 terminées").
+     * The tasks of the key `done` ("12 / 32 done").
      * @minimum 0
      */
   done: number;
@@ -2522,7 +2549,7 @@ export interface TaskCounts {
   cancelled: number;
   /**
      * The tasks that are not closed and whose due date is before the `today` of the request
-     * ("3 en retard").
+     * ("3 late").
      * @minimum 0
      */
   late: number;
@@ -2537,13 +2564,13 @@ export interface ListSummary {
 }
 
 /**
- * One item of a checklist ("Une checklist sert aux petites étapes sans statut ni assigné.").
+ * One item of a checklist ("A checklist is for small steps without a status or an assignee.").
  */
 export interface ChecklistItem {
   id: string;
-  /** "Élément de checklist", 300 characters at most. */
+  /** "Checklist item", 300 characters at most. */
   text: string;
-  /** Ticked ("Terminer") or not ("Rouvrir"). */
+  /** Ticked ("Complete") or not ("Reopen"). */
   done: boolean;
 }
 
@@ -2560,7 +2587,7 @@ export interface Task {
   nextOccurrenceKey?: TaskKey;
   customFieldValues?: TaskCustomFieldValues;
   key: TaskKey;
-  /** "Nom de la tâche", 300 characters at most. */
+  /** "Task name", 300 characters at most. */
   name: string;
   /**
      * "Description", Markdown, 50,000 characters at most; `null` when there is none.
@@ -2571,16 +2598,16 @@ export interface Task {
   /** Why the task was cancelled; `null` unless its status is `cancelled`. */
   cancelReason: CancelReason | null;
   /**
-     * "Précision" of the cancellation, 500 characters at most; `null` when there is none or
+     * "Details" of the cancellation, 500 characters at most; `null` when there is none or
      * the task is not cancelled.
      * @nullable
      */
   cancelNote: string | null;
   priority: PriorityKey;
-  /** "Assignés", 20 at most, in the order they were assigned. */
+  /** "Assignees", 20 at most, in the order they were assigned. */
   assignees: UserRef[];
   /**
-     * "Échéance"; `null` when there is none.
+     * "Due date"; `null` when there is none.
      * @nullable
      */
   dueDate: string | null;
@@ -2590,12 +2617,12 @@ export interface Task {
      */
   startDate: string | null;
   /**
-     * "Estimation", in whole minutes, 60,000 at most; `null` when there is none.
+     * "Estimate", in whole minutes, 60,000 at most; `null` when there is none.
      * @minimum 1
      * @nullable
      */
   estimateMinutes: number | null;
-  /** "Étiquettes", 20 at most, in the order they were added. */
+  /** "Labels", 20 at most, in the order they were added. */
   labels: string[];
   /** The parent of a subtask; `null` for a top-level task. */
   parentKey: TaskKey | null;
@@ -2621,8 +2648,8 @@ export interface Task {
      */
   version: number;
   /**
-     * When the task was archived, with the subtree it heads or belongs to ("archivée le 5
-     * nov."); `null` for a task that is not. An archived task is left out of every
+     * When the task was archived, with the subtree it heads or belongs to ("archived on
+     * Nov 5"); `null` for a task that is not. An archived task is left out of every
      * collection and count, reads by its key and refuses changes (`409 task.archived`) until
      * it is restored. Absent, it reads as `null`.
      * @nullable
@@ -2642,7 +2669,7 @@ export interface TaskRef {
 }
 
 /**
- * "Statut", one of `StatusKey`; `todo` ("À faire") by default.
+ * "Status", one of `StatusKey`; `todo` ("To do") by default.
  */
 export type TaskCreationStatus = typeof TaskCreationStatus[keyof typeof TaskCreationStatus];
 
@@ -2661,7 +2688,7 @@ export const TaskCreationStatus = {
 } as const;
 
 /**
- * "Priorité", one of `PriorityKey`; `moyenne` by default.
+ * "Priority", one of `PriorityKey`; `moyenne` by default.
  */
 export type TaskCreationPriority = typeof TaskCreationPriority[keyof typeof TaskCreationPriority];
 
@@ -2675,7 +2702,7 @@ export const TaskCreationPriority = {
 
 export interface ChecklistItemCreation {
   /**
-     * "Élément de checklist", trimmed; a text made only of spaces is refused with
+     * "Checklist item", trimmed; a text made only of spaces is refused with
      * `400 request.invalid`.
      * @minLength 1
      * @maxLength 300
@@ -2684,7 +2711,7 @@ export interface ChecklistItemCreation {
 }
 
 /**
- * "Nom de la tâche", as typed; surrounding spaces are removed, and a name made only of spaces
+ * "Task name", as typed; surrounding spaces are removed, and a name made only of spaces
  * is refused with `400 request.invalid`.
  * @minLength 1
  * @maxLength 300
@@ -2699,7 +2726,7 @@ export type TaskName = string;
 export type TaskDescription = string | null;
 
 /**
- * "Estimation", in whole minutes ("8 h" is `480`); `null` for none.
+ * "Estimate", in whole minutes ("8 h" is `480`); `null` for none.
  * @minimum 1
  * @maximum 60000
  * @nullable
@@ -2707,14 +2734,14 @@ export type TaskDescription = string | null;
 export type EstimateMinutes = number | null;
 
 /**
- * A label ("Étiquette"), trimmed; two labels that differ only by case are the same label.
+ * A label ("Label"), trimmed; two labels that differ only by case are the same label.
  * @minLength 1
  * @maxLength 32
  */
 export type LabelName = string;
 
 /**
- * A subtask to create with its parent ("Ajouter une sous-tâche (Entrée pour valider)").
+ * A subtask to create with its parent ("Add a subtask (Enter to confirm)").
  */
 export interface SubtaskName {
   name: TaskName;
@@ -2748,16 +2775,16 @@ export interface TaskCreation {
   checklist?: ChecklistItemCreation[];
   name: TaskName;
   description?: TaskDescription | null;
-  /** "Statut", one of `StatusKey`; `todo` ("À faire") by default. */
+  /** "Status", one of `StatusKey`; `todo` ("To do") by default. */
   status?: TaskCreationStatus;
   cancelReason?: CancelReasonInput;
   /**
-     * "Précision (facultatif)" of a cancellation, trimmed; only with the status `cancelled`.
+     * "Details (optional)" of a cancellation, trimmed; only with the status `cancelled`.
      * @maxLength 500
      * @nullable
      */
   cancelNote?: string | null;
-  /** "Priorité", one of `PriorityKey`; `moyenne` by default. */
+  /** "Priority", one of `PriorityKey`; `moyenne` by default. */
   priority?: TaskCreationPriority;
   /**
      * Accounts to assign, current members of the organization other than guests; the same
@@ -2766,7 +2793,7 @@ export interface TaskCreation {
      */
   assigneeIds?: string[];
   /**
-     * "Échéance".
+     * "Due date".
      * @nullable
      */
   dueDate?: string | null;
@@ -2777,12 +2804,12 @@ export interface TaskCreation {
   startDate?: string | null;
   estimateMinutes?: EstimateMinutes | null;
   /**
-     * "Étiquettes"; trimmed, and a label that repeats another without regard to case is ignored.
+     * "Labels"; trimmed, and a label that repeats another without regard to case is ignored.
      * @maxItems 20
      */
   labels?: LabelName[];
   /**
-     * Subtasks to create with the task ("Sous-tâches"), in this order. Each takes the next key
+     * Subtasks to create with the task ("Subtasks"), in this order. Each takes the next key
      * after the task, its list and its first assignee, the status `todo` and the priority
      * `moyenne`.
      * @maxItems 25
@@ -2791,7 +2818,7 @@ export interface TaskCreation {
 }
 
 /**
- * "Statut", one of `StatusKey`; `todo` ("À faire") by default.
+ * "Status", one of `StatusKey`; `todo` ("To do") by default.
  */
 export type SubtaskCreationStatus = typeof SubtaskCreationStatus[keyof typeof SubtaskCreationStatus];
 
@@ -2810,7 +2837,7 @@ export const SubtaskCreationStatus = {
 } as const;
 
 /**
- * "Priorité", one of `PriorityKey`; `moyenne` by default.
+ * "Priority", one of `PriorityKey`; `moyenne` by default.
  */
 export type SubtaskCreationPriority = typeof SubtaskCreationPriority[keyof typeof SubtaskCreationPriority];
 
@@ -2823,13 +2850,13 @@ export const SubtaskCreationPriority = {
 } as const;
 
 /**
- * A subtask created under a task ("Nouvelle sous-tâche"). It takes the list of its parent;
+ * A subtask created under a task ("New subtask"). It takes the list of its parent;
  * without `assigneeIds`, it takes the first assignee of its parent.
  */
 export interface SubtaskCreation {
   name: TaskName;
   description?: TaskDescription | null;
-  /** "Statut", one of `StatusKey`; `todo` ("À faire") by default. */
+  /** "Status", one of `StatusKey`; `todo` ("To do") by default. */
   status?: SubtaskCreationStatus;
   cancelReason?: CancelReasonInput;
   /**
@@ -2838,7 +2865,7 @@ export interface SubtaskCreation {
      * @nullable
      */
   cancelNote?: string | null;
-  /** "Priorité", one of `PriorityKey`; `moyenne` by default. */
+  /** "Priority", one of `PriorityKey`; `moyenne` by default. */
   priority?: SubtaskCreationPriority;
   /**
      * Accounts to assign; absent, the first assignee of the parent, if any.
@@ -2896,7 +2923,7 @@ export interface TaskPatch {
      */
   cancelReason?: CancelReason | null;
   /**
-     * "Précision" of a cancellation, trimmed; `null` clears it.
+     * "Details" of a cancellation, trimmed; `null` clears it.
      * @maxLength 500
      * @nullable
      */
@@ -2915,13 +2942,13 @@ export interface TaskPatch {
   startDate?: string | null;
   estimateMinutes?: EstimateMinutes | null;
   /**
-     * The list to move the task to ("Déplacer vers…"), in this space or another; its
+     * The list to move the task to ("Move to…"), in this space or another; its
      * subtasks follow, and a subtask leaves its parent first.
      */
   listId?: string;
   /**
-     * The task to attach this one to ("Devenir sous-tâche de…"), which brings it and its
-     * subtasks to the list of the parent; `null` detaches it ("Détacher de CAD-482").
+     * The task to attach this one to ("Become a subtask of…"), which brings it and its
+     * subtasks to the list of the parent; `null` detaches it ("Detach from CAD-482").
      */
   parentKey?: TaskKey | null;
 }
@@ -2942,7 +2969,7 @@ export interface EmptyRequest { [key: string]: never }
  * JSON Merge Patch of a checklist item; ticking or unticking it is the one change of this version.
  */
 export interface ChecklistItemPatch {
-  /** `true` ticks the item ("Terminer"), `false` unticks it ("Rouvrir"). */
+  /** `true` ticks the item ("Complete"), `false` unticks it ("Reopen"). */
   done: boolean;
 }
 
@@ -2982,12 +3009,12 @@ export type ActivityEntryAssignee = {
 };
 
 /**
- * One entry of the activity log of a task ("Activité"); every entry names a task, and an entry
+ * One entry of the activity log of a task ("Activity"); every entry names a task, and an entry
  * about a list or a space would come on a route of its own. The member that names the change
  * is the one of its `kind`: `status`, `priority`, `dueDate`, `assignee` or `commentId`; a creation has
  * none. Comment creation records its ID and an excerpt of the current body; deleting the comment
  * removes the entry. Edits and deletions do not create separate entries. Later versions add kinds: a client shows an unknown kind
- * as "a modifié la tâche".
+ * as "changed the task".
  */
 export interface ActivityEntry {
   /** Comment associated with a comment activity entry. */
@@ -3024,9 +3051,9 @@ export interface ActivityEntry {
 }
 
 /**
- * The access of one person to a space or a list ("Personnes ayant accès"), given by someone
+ * The access of one person to a space or a list ("People with access"), given by someone
  * who manages it. A space or a list holds 200 grants at most. The owner of the space holds
- * none: they always have `edit` ("Propriétaire").
+ * none: they always have `edit` ("Owner").
  */
 export interface Grant {
   /** Account of the person, a current member or guest of the organization. */
@@ -3038,9 +3065,9 @@ export interface Grant {
 }
 
 /**
- * A role given by a grant ("Droit d’accès"): `edit` ("Peut modifier"), `comment` ("Peut
- * commenter", which reads like `view` until comments exist) or `view` ("Lecture seule"),
- * from the most to the least. The owner of a space ("Propriétaire") holds no grant: they
+ * A role given by a grant ("Access right"): `edit` ("Can edit"), `comment` ("Can
+ * comment", which reads like `view` until comments exist) or `view` ("Read only"),
+ * from the most to the least. The owner of a space ("Owner") holds no grant: they
  * always have `edit` on it and on its lists.
  */
 export type AccessRole = typeof AccessRole[keyof typeof AccessRole];
@@ -3053,7 +3080,7 @@ export const AccessRole = {
 } as const;
 
 /**
- * The role to give ("Droit d’accès"); it replaces the role the person had there.
+ * The role to give ("Access right"); it replaces the role the person had there.
  */
 export interface GrantChange {
   role: AccessRole;
@@ -3109,7 +3136,7 @@ export interface AccessRequest {
 }
 
 /**
- * A request for access ("Demander l’accès"): exactly one of `spaceId`, `listId` and
+ * A request for access ("Request access"): exactly one of `spaceId`, `listId` and
  * `taskKey`, as the link the caller followed names the target; none or several answer
  * `400 request.invalid`.
  */
@@ -3121,7 +3148,7 @@ export interface AccessRequestCreation {
   /** A task to see, through its list. */
   taskKey?: TaskKey;
   /**
-     * "Message pour Léa (facultatif)", trimmed; `null` or an empty text for none.
+     * "Message for Léa (optional)", trimmed; `null` or an empty text for none.
      * @maxLength 500
      * @nullable
      */
@@ -3129,28 +3156,28 @@ export interface AccessRequestCreation {
 }
 
 /**
- * The role an approval gives the requester ("Droit d’accès").
+ * The role an approval gives the requester ("Access right").
  */
 export interface AccessRequestApproval {
   role: AccessRole;
 }
 
 /**
- * A list of the archives ("Archives", tab "Listes").
+ * A list of the archives ("Archives", tab "Lists").
  */
 export interface ArchivedList {
   /** The list, with `archivedAt` and `archivedBy`. */
   list: TaskList;
   /**
-     * Its top-level tasks, subtasks left out ("14 tâches").
+     * Its top-level tasks, subtasks left out ("14 tasks").
      * @minimum 0
      */
   taskCount: number;
 }
 
 /**
- * `active` for a list of the sidebar, `archived` for a list of the archives ("Liste
- * archivée"), `deleted` for a deleted list ("Liste supprimée"), which comes back when one of
+ * `active` for a list of the sidebar, `archived` for a list of the archives ("Archived
+ * list"), `deleted` for a deleted list ("Deleted list"), which comes back when one of
  * its tasks is restored. Later versions may add states (`x-extensible-enum`).
  */
 export type ListStateValue = string;
@@ -3161,31 +3188,31 @@ export type ListStateValue = string;
 export interface ListRef {
   id: string;
   spaceId: string;
-  /** "Nom", 80 characters at most. */
+  /** "Name", 80 characters at most. */
   name: string;
   state: ListStateValue;
 }
 
 /**
- * A task of the archives ("Archives", tab "Tâches"): the root of a subtree archived together,
+ * A task of the archives ("Archives", tab "Tasks"): the root of a subtree archived together,
  * which comes back together.
  */
 export interface ArchivedTask {
   task: TaskSummary;
-  /** Its list, `archived` when the list is archived too ("Liste archivée"). */
+  /** Its list, `archived` when the list is archived too ("Archived list"). */
   list: ListRef;
   /**
      * The subtasks archived with it, at every level.
      * @minimum 0
      */
   subtaskCount: number;
-  /** "archivée le 5 nov." */
+  /** "archived on Nov 5" */
   archivedAt: string;
   archivedBy: Actor;
 }
 
 /**
- * One element of the trash ("Corbeille"): a task and its subtasks at every level, deleted
+ * One element of the trash ("Trash"): a task and its subtasks at every level, deleted
  * together, which come back or are erased together. Deleting a subtask makes an entry of its
  * own subtree; deleting a list or a space makes one entry per top-level task.
  */
@@ -3194,29 +3221,29 @@ export interface TrashEntry {
   /** The task at the root of the entry, with its name and status. */
   task: TaskRef;
   /**
-     * The parent the root had when it was deleted ("Sous-tâche de CAD-482"); `null` for a
+     * The parent the root had when it was deleted ("Subtask of CAD-482"); `null` for a
      * top-level task.
      */
   parentKey: TaskKey | null;
   /**
-     * The subtasks deleted with it, at every level ("Avec 3 sous-tâches").
+     * The subtasks deleted with it, at every level ("With 3 subtasks").
      * @minimum 0
      */
   subtaskCount: number;
-  /** The list the entry comes back to; `deleted` reads "Liste supprimée". */
+  /** The list the entry comes back to; `deleted` reads "Deleted list". */
   list: ListRef;
-  /** "Supprimée il y a 2 jours" */
+  /** "Deleted 2 days ago" */
   trashedAt: string;
   trashedBy: Actor;
   /**
-     * When the entry is erased for good, 30 days after `trashedAt` ("Effacée définitivement
-     * dans 28 jours").
+     * When the entry is erased for good, 30 days after `trashedAt` ("Erased for good
+     * in 28 days").
      */
   purgeAt: string;
 }
 
 /**
- * What a restoration brought back ("CAD-452 restaurée", "Avec 2 sous-tâches, de retour dans
+ * What a restoration brought back ("CAD-452 restored", "With 2 subtasks, back in
  * Sprint 14.").
  */
 export interface TrashRestored {
@@ -3231,7 +3258,7 @@ export interface TrashRestored {
   subtaskCount: number;
   /**
      * Whether the root left its parent, which is no longer live or can no longer take it
-     * (", détachée de son parent supprimé"); it is then a top-level task.
+     * (", detached from its deleted parent"); it is then a top-level task.
      */
   detached: boolean;
   /** Whether its list, deleted, came back with it, at the end of its space. */
@@ -3241,7 +3268,7 @@ export interface TrashRestored {
 }
 
 /**
- * What "Vider la corbeille" took out ("Corbeille vidée", "12 éléments effacés définitivement.").
+ * What "Empty the trash" took out ("Trash emptied", "12 items erased for good.").
  */
 export interface TrashEmptied {
   /**
@@ -3520,12 +3547,13 @@ export const OnboardingWizardStep = {
 } as const;
 
 /**
- * `dev` creates Backlog, Sprint 1 and Bugs. `mkt` creates Editorial calendar and Campaigns
- * ("Calendrier éditorial", "Campagnes"). `agency` creates Client projects and Requests
- * ("Projets clients", "Demandes"). Those presets include the corresponding example tasks.
- * `blank` creates only First list ("Première liste"), with no example tasks. The names are
- * in the `language` of `OnboardingFinish`, English by default; `POST /v1/me/onboarding/finish`
- * lists them in English and in French.
+ * `dev` creates Backlog, Sprint 1 and Bugs. `mkt` creates Editorial calendar and Campaigns.
+ * `agency` creates Client projects and Requests. Those presets include the corresponding
+ * example tasks.
+ * `blank` creates only First list, with no example tasks. The names are
+ * in the `language` of `OnboardingFinish`, English by default and French for `fr`;
+ * `POST /v1/me/onboarding/finish` gives the English names, and the French ones live in
+ * task-service's own catalog.
  */
 export type OnboardingPreset = typeof OnboardingPreset[keyof typeof OnboardingPreset];
 
@@ -4169,8 +4197,8 @@ export interface TaskStatusDurationResult {
 }
 
 /**
- * Tool the file comes from ("Outil d’origine"): `trello` ("Trello", a board JSON export),
- * `jira` ("Jira", a Jira CSV export) or `csv` ("Fichier CSV", any CSV file with a header
+ * Tool the file comes from ("Source tool"): `trello` ("Trello", a board JSON export),
+ * `jira` ("Jira", a Jira CSV export) or `csv` ("CSV file", any CSV file with a header
  * row). A closed input set: a later version adds a source as a new value of
  * `ImportSourceValue` first.
  */
@@ -4572,7 +4600,7 @@ export interface ImportResult {
   /** @minimum 0 */
   checklistItemsCreated: number;
   /**
-     * Source items for which no task was created ("ligne ignorée").
+     * Source items for which no task was created ("row skipped").
      * @minimum 0
      */
   skippedCount: number;
@@ -5847,6 +5875,8 @@ export type SheetExportColumnParameter = SheetExportColumn;
 
 export type SheetExportDirectionParameter = SheetExportDirection;
 
+export type ExportLanguageParameter = ExportLanguage;
+
 /**
  * The caller's calendar day. Expected goal progress is
  * `100 * clamp((today - quarterStart) / (quarterEnd - quarterStart), 0, 1)`,
@@ -6263,6 +6293,12 @@ export type ExportListTasksInternalParams = {
   sheetSortColumn?: SheetExportColumnParameter;
   /** Order of the selected sheet column in the CSV export. */
   sheetSortDirection?: SheetExportDirectionParameter;
+  /**
+   * BCP 47 tag of the language of the strings the producer writes itself in a CSV export.
+   * French for `fr` or a tag starting with `fr-`, compared without regard to case; English
+   * otherwise.
+   */
+  language?: ExportLanguageParameter;
 };
 
 export type GetListCountsInternalParams = {
@@ -6368,7 +6404,7 @@ export type ListTasksInternalParams = {
 export type CountTaskGroupsInternalParams = {
   /** Keep only milestones when true, or only ordinary tasks when false; absent leaves both. */
   milestone?: MilestoneFilterParameter;
-  /** What to group by ("Statut", "Priorité", "Assigné"). */
+  /** What to group by ("Status", "Priority", "Assignee"). */
   groupBy: GroupByParameter;
   /**
    * Statuses to keep, separated by commas.
@@ -6540,7 +6576,7 @@ export type ListLabelsInternalParams = {
 };
 
 export type ListMyTasksInternalParams = {
-  /** `open` ("À faire", not closed) or `closed` ("Terminées", `done` and `cancelled`). */
+  /** `open` ("To do", not closed) or `closed` ("Done", `done` and `cancelled`). */
   state?: MyTaskStateParameter;
   /** Opaque cursor taken from the `nextCursor` of the previous page. */
   cursor?: CursorParameter;
@@ -7029,7 +7065,8 @@ const getCreateSpaceInternalUrl = () => {
 
 /**
  * Creates a space owned by the actor and its first list, in one transaction, as
- * `POST /v1/spaces` says. The first list is "Première liste" when `language`, compared
+ * `POST /v1/spaces` says. The first list is the French translation of "First list", from
+ * task-service's own catalog, when `language`, compared
  * without regard to case, is `fr` or starts with `fr-` (`FR-ca` included), "First list"
  * otherwise or without `language`; the gateway forwards
  * `language` unchanged and omits it when the public request had none. A guest gets
@@ -7491,8 +7528,12 @@ const getDuplicateListInternalUrl = (listId: string,) => {
 }
 
 /**
- * Creates an ordinary live list in the same space, with ` (copie)` appended to the name
- * after truncating the source portion to fit the name limit. Requires edit on both the source
+ * Creates an ordinary live list in the same space, with ` (copy)` appended to the name
+ * after truncating the source portion to fit the name limit. The suffix is in the optional
+ * `language` of the request, as `POST /v1/lists/{listId}/duplicate` says: ` (copy)` by default
+ * and without it, its French translation from task-service's own catalog for a `fr` tag. The
+ * gateway forwards `language` unchanged and omits it when the public request had none.
+ * Requires edit on both the source
  * list and destination space; an archived source list is allowed. It copies the complete live
  * task forest, regardless of filters, remapping parents and allocating fresh keys using the
  * current destination prefix; a live task whose parent is outside the forest becomes a root.
@@ -7711,7 +7752,11 @@ const getExportListTasksInternalUrl = (listId: string,
 
 /**
  * Implements the visibility, filters, row limit, sorting and literal spreadsheet encoding of
- * `GET /v1/lists/{listId}/tasks/export`. Select the rows and columns in a consistent tenant
+ * `GET /v1/lists/{listId}/tasks/export`, including the language of the header and of the
+ * status and priority cells: English by default and without `language`, French from
+ * task-service's own catalog when the `language` query parameter is `fr` or starts with
+ * `fr-`, compared without regard to case. The gateway forwards `language` unchanged and
+ * omits it when the public request had none. Select the rows and columns in a consistent tenant
  * snapshot. Reject more than 10,000 rows before returning any export data. Resolve `client`
  * against the first active text definition named Client, case-insensitively. For `people`,
  * return the rows in ordinary task order so that the gateway can use that order to break
@@ -8178,7 +8223,8 @@ const getExecuteBulkTaskActionInternalUrl = () => {
  * Status, priority and explicit assign or unassign affect selected tasks, even selected
  * descendants. Move and trash collapse selections already covered by selected ancestors;
  * move carries the live subtree with immutable keys, detaching a moved subtask from its old
- * parent and retaining statuses. Duplicate applies the single-task copy rule per selection.
+ * parent and retaining statuses. Duplicate applies the single-task copy rule per selection,
+ * with the suffix in the optional `language` of the duplicate action.
  * Existing task status, cancellation, milestone, recurrence, archive, tree and role rules
  * apply. A destination that is invisible answers `404 list.not-found`, a visible but
  * uneditable destination `403 access.role-insufficient`. The optional Idempotency-Key replays
@@ -8707,8 +8753,9 @@ const getDuplicateTaskInternalUrl = (taskKey: string,) => {
 }
 
 /**
- * Duplicates one live task in its own list with ` (copie)` appended, truncating the source
- * portion to fit the existing name limit. It allocates a fresh task key and timestamps and
+ * Duplicates one live task in its own list with ` (copy)` appended, truncating the source
+ * portion to fit the existing name limit; the suffix follows the optional `language` of the
+ * request, forwarded unchanged by the gateway, as for duplicating a list. It allocates a fresh task key and timestamps and
  * fresh checklist IDs, preserving checklist ticks, milestone, supported status and valid
  * cancellation reason and note. It keeps a live parent when tree depth and capacity permit;
  * a full parent answers `422 task.subtask-limit-reached`. It copies currently assignable
@@ -10089,7 +10136,7 @@ const getGetHomeInternalUrl = (userId: string,
  * Returns the counters, the priorities, the current sprints and the first lists of the
  * actor, as `GET /v1/me/home` says. A `userId` other than the actor answers
  * `404 user.not-found`. Internal token: actor `user`, organization required.
- * @summary Read the task part of "Accueil"
+ * @summary Read the task part of "Home"
  */
 const getHomeInternal = async (userId: string,
     params: GetHomeInternalParams, options?: RequestInit): Promise<getHomeInternalResponse> => {
@@ -11858,7 +11905,7 @@ const getCreateSavedViewInternalUrl = (listId: string,) => {
  * belong to a list. Applying `me` uses the current reader, and null groupBy skips task-groups.
  * Stores the explicit configuration; `422 saved-view.limit-reached` means the list is full.
  * Search, milestone, subtask display, collapsed groups, zoom and standard tabs stay local;
- * Feuille-only sort is client presentation and is never sent as a server task sort.
+ * Sheet-only sort is client presentation and is never sent as a server task sort.
  * An optional Idempotency-Key replays the original response and Location for 24 hours;
  * a changed request answers `422 idempotency.key-reused` and an in-flight replay answers
  * `409 idempotency.request-in-progress`.
@@ -12029,7 +12076,9 @@ const getDuplicateSavedViewInternalUrl = (listId: string,
  * permanently removes its views; restoring a list does not recreate them. Up to 50 views
  * belong to a list. Applying `me` uses the current reader, and null groupBy skips task-groups.
  * Creates a new view with a fresh ID and version immediately after the source, appending
- * ` (copie)` to its name after truncating the source portion to the 80-character ceiling.
+ * ` (copy)` to its name after truncating the source portion to the 80-character ceiling; the
+ * suffix follows the optional `language` of the request, forwarded unchanged by the gateway,
+ * as for duplicating a list.
  * If-Match is optional and checks the source view version. `422 saved-view.limit-reached` means the list
  * is full. The duplicate emits the same creation fact as an ordinary new view.
  * An optional Idempotency-Key replays the original response and Location for 24 hours;

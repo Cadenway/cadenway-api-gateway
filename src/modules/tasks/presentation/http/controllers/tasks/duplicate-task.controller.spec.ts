@@ -16,6 +16,7 @@ import {
   type RouteCase,
 } from '../../../../../../../tests/support/route-cases.js';
 import {
+  languageRouteCases,
   taskRouteCases,
   type TaskRoute,
 } from '../../../../../../../tests/support/task-route-matrix.js';
@@ -43,7 +44,15 @@ const ROUTE: TaskRoute = {
   },
 };
 /** Cases expanded from the contract. */
-const CASES: readonly RouteCase[] = taskRouteCases(ROUTE);
+const CASES: readonly RouteCase[] = [
+  ...taskRouteCases(ROUTE),
+  ...languageRouteCases(ROUTE, {
+    withLanguage: { body: { language: 'fr' } },
+    calledWith: [ID, { language: 'fr' }, '"2"', 'copy-key'],
+    argument: 1,
+    invalid: { body: { language: 42 } },
+  }),
+];
 
 /** Sends chunked bytes through the same HTTP server and parser as a public route. */
 async function sendChunked(

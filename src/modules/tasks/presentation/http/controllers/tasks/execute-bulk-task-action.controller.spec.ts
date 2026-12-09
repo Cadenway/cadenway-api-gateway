@@ -14,6 +14,7 @@ import {
   type RouteCase,
 } from '../../../../../../../tests/support/route-cases.js';
 import {
+  languageRouteCases,
   taskRouteCases,
   type TaskRoute,
 } from '../../../../../../../tests/support/task-route-matrix.js';
@@ -36,8 +37,33 @@ const ROUTE: TaskRoute = {
   calledWith: [BODY, 'bulk-key'],
   invalid: { body: { selection: [], action: { type: 'status', status: 'done' } } },
 };
+/** A duplicate action, whose copies take the suffix in the optional language of the request. */
+const DUPLICATE_BODY = {
+  selection: [{ taskKey: 'CAD-482', version: 12 }],
+  action: { type: 'duplicate' },
+};
+/** The bulk route sending a duplicate action without a language. */
+const DUPLICATE_ROUTE: TaskRoute = {
+  ...ROUTE,
+  body: DUPLICATE_BODY,
+  calledWith: [DUPLICATE_BODY, 'bulk-key'],
+};
+/** A duplicate action with a language. */
+const FRENCH_DUPLICATE_BODY = {
+  ...DUPLICATE_BODY,
+  action: { type: 'duplicate', language: 'fr-FR' },
+};
 /** Cases expanded from the public contract. */
-const CASES: readonly RouteCase[] = taskRouteCases(ROUTE);
+const CASES: readonly RouteCase[] = [
+  ...taskRouteCases(ROUTE),
+  ...languageRouteCases(DUPLICATE_ROUTE, {
+    withLanguage: { body: FRENCH_DUPLICATE_BODY },
+    calledWith: [FRENCH_DUPLICATE_BODY, 'bulk-key'],
+    argument: 0,
+    path: ['action', 'language'],
+    invalid: { body: { ...DUPLICATE_BODY, action: { type: 'duplicate', language: 42 } } },
+  }),
+];
 
 describe('bulk task action route', () => {
   let identity: FakeIdentity;

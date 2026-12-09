@@ -11,7 +11,7 @@
 export type TaskKey = string;
 
 /**
- * "Nom de la tâche", as typed; surrounding spaces are removed, and a name made only of spaces
+ * "Task name", as typed; surrounding spaces are removed, and a name made only of spaces
  * is refused with `400 request.invalid`.
  * @minLength 1
  * @maxLength 300
@@ -19,10 +19,10 @@ export type TaskKey = string;
 export type TaskName = string;
 
 /**
- * Key of a task status, in the order of the workflow: `triage` ("À trier"), `backlog` ("À
- * planifier"), `todo` ("À faire"), `progress` ("En cours"), `review` ("En revue"), `testing`
- * ("En validation"), `waiting` ("En attente"), `blocked` ("Bloqué"), `done` ("Terminé") and
- * `cancelled` ("Annulé"). `STATUS_KEYS` of `@cadenway/contracts`; a space renames or hides a
+ * Key of a task status, in the order of the workflow: `triage` ("To triage"), `backlog` ("To
+ * plan"), `todo` ("To do"), `progress` ("In progress"), `review` ("In review"), `testing`
+ * ("In testing"), `waiting` ("Waiting"), `blocked` ("Blocked"), `done` ("Done") and
+ * `cancelled` ("Cancelled"). `STATUS_KEYS` of `@cadenway/contracts`; a space renames or hides a
  * status, it never adds or removes a key.
  */
 export type StatusKey = typeof StatusKey[keyof typeof StatusKey];
@@ -56,7 +56,7 @@ export interface TaskSearchHit {
 }
 
 /**
- * "Nom", as typed; surrounding spaces are removed, and a name made only of spaces is refused
+ * "Name", as typed; surrounding spaces are removed, and a name made only of spaces is refused
  * with `400 request.invalid`.
  * @minLength 1
  * @maxLength 80
@@ -64,7 +64,7 @@ export interface TaskSearchHit {
 export type ListName = string;
 
 /**
- * "Nom de l’espace", as typed; surrounding spaces are removed, and a name made only of spaces
+ * "Space name", as typed; surrounding spaces are removed, and a name made only of spaces
  * is refused with `400 request.invalid`.
  * @minLength 1
  * @maxLength 80

@@ -484,7 +484,7 @@ const getReceiveGitHubWebhookInternalUrl = (params: ReceiveGitHubWebhookInternal
  * authenticated bytes, including previously stored aliases. Retain the receipt while
  * the signing key can still be accepted.
  * A pull request opened in `atelier-nord/cadenway-web` from
- * `cad-482-ecran-connexion-sso` is an example of a delivery that can initiate Task work.
+ * `cad-482-sso-sign-in-screen` is an example of a delivery that can initiate Task work.
  * @summary Receive a signed GitHub webhook delivery
  */
 const receiveGitHubWebhookInternal = async (rawDeliveryBody: RawDeliveryBody,

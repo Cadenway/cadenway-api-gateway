@@ -18,6 +18,7 @@ import {
 } from '../../../../../../problems/upstream-problem.js';
 import { CredentialGuard } from '../../../../../auth/public/credential/credential-guard.js';
 import { RateLimitGuard } from '../../../../../rate-limit/public/requests/rate-limit-guard.js';
+import type { AuditLogExportRequest } from '../../../../application/models/audit-log/audit-log-export-request.model.js';
 import type { AuditLogFile } from '../../../../application/models/audit-log/audit-log-file.model.js';
 import type { AuditLogFilter } from '../../../../application/models/audit-log/audit-log-filter.model.js';
 import { ExportAuditLog } from '../../../../application/use-cases/queries/audit-log/export-audit-log/export-audit-log.use-case.js';
@@ -78,6 +79,14 @@ function toFilter(query: z.output<typeof EXPORT_QUERY>): AuditLogFilter {
     ...(query.actorId === undefined ? {} : { actorId: query.actorId }),
     ...(query.occurredFrom === undefined ? {} : { occurredFrom: query.occurredFrom }),
     ...(query.occurredTo === undefined ? {} : { occurredTo: query.occurredTo }),
+  };
+}
+
+/** The filters and the language of a validated export query, only the members that are present. */
+function toExportRequest(query: z.output<typeof EXPORT_QUERY>): AuditLogExportRequest {
+  return {
+    ...toFilter(query),
+    ...(query.language === undefined ? {} : { language: query.language }),
   };
 }
 
@@ -187,7 +196,10 @@ export class AuditLogController {
       // The first chunk is read before the answer starts: a stream that fails at once is still
       // answered as its translated problem, never as a reset connection.
       const opened = await relayUpstream(response, EXPORT_PROBLEMS, async () => {
-        const file: AuditLogFile = await this.exporting.execute(toFilter(query), lifetime.signal);
+        const file: AuditLogFile = await this.exporting.execute(
+          toExportRequest(query),
+          lifetime.signal,
+        );
         const content = file.content[Symbol.asyncIterator]();
         chunks = content;
         return { filename: file.filename, content, first: await content.next() };

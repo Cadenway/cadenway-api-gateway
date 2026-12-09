@@ -19,10 +19,10 @@ export interface AutomationTaskCreatedTrigger {
 }
 
 /**
- * Key of a task status, in the order of the workflow: `triage` ("À trier"), `backlog` ("À
- * planifier"), `todo` ("À faire"), `progress` ("En cours"), `review` ("En revue"), `testing`
- * ("En validation"), `waiting` ("En attente"), `blocked` ("Bloqué"), `done` ("Terminé") and
- * `cancelled` ("Annulé"). `STATUS_KEYS` of `@cadenway/contracts`; a space renames or hides a
+ * Key of a task status, in the order of the workflow: `triage` ("To triage"), `backlog` ("To
+ * plan"), `todo` ("To do"), `progress` ("In progress"), `review` ("In review"), `testing`
+ * ("In testing"), `waiting` ("Waiting"), `blocked` ("Blocked"), `done` ("Done") and
+ * `cancelled` ("Cancelled"). `STATUS_KEYS` of `@cadenway/contracts`; a space renames or hides a
  * status, it never adds or removes a key.
  */
 export type StatusKey = typeof StatusKey[keyof typeof StatusKey];
@@ -76,8 +76,8 @@ export interface AutomationAssignAction {
 export type AutomationPriorityActionType = 'priority';
 
 /**
- * Priority of a task, from the most to the least urgent: `urgente` ("Urgente"), `haute`
- * ("Haute"), `moyenne` ("Moyenne", the default) and `basse` ("Basse"). `PRIORITY_KEYS` of
+ * Priority of a task, from the most to the least urgent: `urgente` ("Urgent"), `haute`
+ * ("High"), `moyenne` ("Medium", the default) and `basse` ("Low"). `PRIORITY_KEYS` of
  * `@cadenway/contracts`. A closed set: another priority would be a breaking change.
  */
 export type PriorityKey = typeof PriorityKey[keyof typeof PriorityKey];

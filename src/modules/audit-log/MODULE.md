@@ -31,6 +31,9 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   as a list, are accepted as the same list. The filters, the cursor and `nextCursor` are relayed
   unchanged: organization-service refuses an inconsistent period and a cursor sent with other
   filters (`400 request.invalid`, relayed).
+- The optional BCP 47 `language` of the export is relayed unchanged, and left out when the
+  request has none: organization-service writes the headers and labels in French for `fr` or
+  `fr-*`, in English otherwise. The gateway decides nothing on the tag.
 - Every answer, errors included, carries `Cache-Control: private, no-store`
   (`createGatewayApplication`). The client checks the same header on the internal answers.
 - The export is streamed, never buffered: the client checks the status, `text/csv`, the

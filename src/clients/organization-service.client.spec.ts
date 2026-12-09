@@ -1052,6 +1052,24 @@ describe('OrganizationServiceClient', () => {
       expect(calls[0]?.url).toBe(`${BASE_URL}/internal/v1/audit-log/export?category=members`);
     });
 
+    it('relays the language of the export in the internal query', async () => {
+      answer.mockReturnValue(
+        new Response('"Date"\n', {
+          headers: {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="atelier-nord-audit-log-2026-11-08.csv"',
+            'Cache-Control': 'private, no-store',
+          },
+        }),
+      );
+
+      await asOwner(() => client.openAuditLogExport({ category: ['members'], language: 'fr-FR' }));
+
+      expect(calls[0]?.url).toBe(
+        `${BASE_URL}/internal/v1/audit-log/export?category=members&language=fr-FR`,
+      );
+    });
+
     it.each([
       ['an unsafe filename', 'attachment; filename="../secret.csv"', 'text/csv'],
       ['another media type', 'attachment; filename="log.csv"', 'application/json'],

@@ -218,6 +218,37 @@ const EXPORT_CASES: readonly RouteCase[] = [
         { category: ['members'], occurredTo: '2026-11-09T00:00:00Z' },
         expect.any(AbortSignal),
       );
+      expect(organization.openAuditLogExport.mock.calls[0]?.[0]).not.toHaveProperty('language');
+    },
+  },
+  {
+    name: 'GET export relays the language of the request unchanged',
+    method: 'get',
+    path: EXPORT_PATH,
+    url: `${EXPORT_PATH}?category=members&language=fr-FR`,
+    arrange: ({ organization }) =>
+      organization.openAuditLogExport.mockResolvedValue({
+        filename: 'atelier-nord-audit-log-2026-11-08.csv',
+        content: csvChunks(),
+      }),
+    status: 200,
+    check: (response, { organization }) => {
+      expect(response.text).toBe(CSV);
+      expect(organization.openAuditLogExport).toHaveBeenCalledWith(
+        { category: ['members'], language: 'fr-FR' },
+        expect.any(AbortSignal),
+      );
+    },
+  },
+  {
+    name: 'GET export refuses a repeated language before any call',
+    method: 'get',
+    path: EXPORT_PATH,
+    url: `${EXPORT_PATH}?language=en&language=fr`,
+    status: 400,
+    code: 'request.invalid',
+    check: (_response, { organization }) => {
+      expect(organization.openAuditLogExport).not.toHaveBeenCalled();
     },
   },
   {
