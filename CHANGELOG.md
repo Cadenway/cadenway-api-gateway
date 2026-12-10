@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0](https://github.com/Cadenway/cadenway-api-gateway/compare/v0.4.0...v0.5.0) (2026-12-10)
+
+
+### Features
+
+* **api:** forward the request language of exports and copies ([#92](https://github.com/Cadenway/cadenway-api-gateway/issues/92)) ([7c300d2](https://github.com/Cadenway/cadenway-api-gateway/commit/7c300d2dbd075a53f864c3e67b790a1f101fef4c))
+* **auth:** forward the sso re-authentication attempt sequence and relay its refusal ([#93](https://github.com/Cadenway/cadenway-api-gateway/issues/93)) ([3628e4f](https://github.com/Cadenway/cadenway-api-gateway/commit/3628e4fbe835de90f36f4f8b9628ff319e944f21))
+* **auth:** relay the sso re-authentication of the session ([#90](https://github.com/Cadenway/cadenway-api-gateway/issues/90)) ([6fd2240](https://github.com/Cadenway/cadenway-api-gateway/commit/6fd2240a15b50729f62934361f95413bb7c0a455))
+
 ## [0.4.0](https://github.com/Cadenway/cadenway-api-gateway/compare/v0.3.0...v0.4.0) (2026-12-08)
 
 
