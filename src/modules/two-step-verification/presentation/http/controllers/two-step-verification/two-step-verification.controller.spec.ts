@@ -293,14 +293,14 @@ function reauthenticationRequired(): ReturnType<typeof identityProblem> {
  * Function expectReauthenticationRequired
  *
  * @description
- * Checks the relayed `403 auth.reauthentication-required`: its French title and its methods.
+ * Checks the relayed `403 auth.reauthentication-required`: its English title and its methods.
  *
  * @param {request.Response} response - The response.
  */
 function expectReauthenticationRequired(response: request.Response): void {
   expect(response.body).toEqual({
     type: 'about:blank',
-    title: 'Confirmez votre identité pour continuer.',
+    title: 'Confirm your identity to continue.',
     status: 403,
     code: 'auth.reauthentication-required',
     details: { methods: ['authenticator-app'] },
@@ -720,7 +720,7 @@ const CASES: readonly RouteCase[] = [
     (response) => {
       expect(response.body).toMatchObject({
         title:
-          'Une de vos organisations exige la vérification en deux étapes : elle ne peut pas être désactivée.',
+          'An organization you belong to requires two-step verification: it cannot be turned off.',
       });
     },
   ),
@@ -809,10 +809,10 @@ const CASES: readonly RouteCase[] = [
     issues: [{ in: 'body', path: 'code', code: 'invalid_format', message: 'Invalid' }],
   }),
   relayed(ROUTES.confirmation, 422, 'auth.two-step-setup-expired', {}, (response) => {
-    expect(response.body).toMatchObject({ title: 'La configuration a expiré : recommencez.' });
+    expect(response.body).toMatchObject({ title: 'The setup expired: start again.' });
   }),
   relayed(ROUTES.confirmation, 422, 'auth.two-step-code-invalid', {}, (response) => {
-    expect(response.body).toMatchObject({ title: 'Code incorrect ou déjà utilisé.' });
+    expect(response.body).toMatchObject({ title: 'Incorrect or already used code.' });
   }),
   ...commonCases(ROUTES.confirmation),
 
@@ -834,7 +834,7 @@ const CASES: readonly RouteCase[] = [
   strictBodyCase(ROUTES.regenerate),
   relayed(ROUTES.regenerate, 409, 'auth.two-step-not-enabled', {}, (response) => {
     expect(response.body).toMatchObject({
-      title: 'Activez d’abord la vérification en deux étapes.',
+      title: 'Turn on two-step verification first.',
     });
   }),
   {
@@ -875,8 +875,7 @@ const CASES: readonly RouteCase[] = [
     { maxSecurityKeys: 10 },
     (response) => {
       expect(response.body).toMatchObject({
-        title:
-          'Nombre maximal de clés de sécurité atteint : retirez-en une pour en ajouter une autre.',
+        title: 'Maximum number of security keys reached: remove one to add another.',
       });
     },
   ),
@@ -925,7 +924,7 @@ const CASES: readonly RouteCase[] = [
   relayed(ROUTES.addition, 422, 'auth.two-step-setup-expired'),
   relayed(ROUTES.addition, 422, 'auth.security-key-refused', {}, (response) => {
     expect(response.body).toMatchObject({
-      title: 'Clé de sécurité non reconnue : réessayez ou choisissez une autre méthode.',
+      title: 'Security key not recognized: try again or choose another method.',
     });
   }),
   ...commonCases(ROUTES.addition),
@@ -955,7 +954,7 @@ const CASES: readonly RouteCase[] = [
     },
   },
   relayed(ROUTES.removal, 404, 'security-key.not-found', {}, (response) => {
-    expect(response.body).toMatchObject({ title: 'Clé de sécurité introuvable.' });
+    expect(response.body).toMatchObject({ title: 'Security key not found.' });
   }),
   {
     ...relayed(ROUTES.removal, 403, 'auth.reauthentication-required'),

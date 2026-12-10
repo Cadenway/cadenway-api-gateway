@@ -78,8 +78,7 @@ const WITHHELD_SESSION: IntrospectedSession = {
  */
 const MFA_REQUIRED: Record<string, unknown> = {
   type: 'about:blank',
-  title:
-    'Cette organisation exige la vérification en deux étapes : configurez-la depuis votre compte.',
+  title: 'This organization requires two-step verification: set it up from your account.',
   status: 403,
   code: 'organization.mfa-required',
   details: { organizationId: ATELIER_NORD_ID },
@@ -177,7 +176,7 @@ const GET_CASES: readonly RouteCase[] = [
     status: 403,
     code: 'organization.role-forbidden',
     check: (response) => {
-      expect(response.body).toMatchObject({ title: 'Votre rôle ne permet pas cette action.' });
+      expect(response.body).toMatchObject({ title: 'Your role does not allow this action.' });
     },
   },
   {
@@ -415,7 +414,7 @@ const PATCH_CASES: readonly RouteCase[] = [
     check: (response, { identity }) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Confirmez votre identité pour continuer.',
+        title: 'Confirm your identity to continue.',
         status: 403,
         code: 'auth.reauthentication-required',
         details: { methods: ['email-code-and-authenticator-app'] },
@@ -476,7 +475,7 @@ const PATCH_CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Activez d’abord la vérification en deux étapes.',
+        title: 'Turn on two-step verification first.',
         status: 409,
         code: 'auth.two-step-not-enabled',
       });

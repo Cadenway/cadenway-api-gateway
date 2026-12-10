@@ -394,7 +394,7 @@ describe('organization administration through the public gateway', () => {
         expect(response.status).toBe(429);
         expect(response.body).toMatchObject({
           code: 'rate-limit.exceeded',
-          title: 'Trop de requêtes : réessayez dans un instant.',
+          title: 'Too many requests: try again in a moment.',
           details: { nextAvailableAt },
         });
         expect(response.body).not.toHaveProperty('details.service');
@@ -558,7 +558,7 @@ describe('organization administration through the public gateway', () => {
       expect(response.status).toBe(403);
       expect(response.body).toMatchObject({
         code: 'auth.reauthentication-required',
-        title: 'Confirmez votre identité pour continuer.',
+        title: 'Confirm your identity to continue.',
         details: { methods: ['password'] },
       });
       expect(organizationCalls()).toHaveLength(0);

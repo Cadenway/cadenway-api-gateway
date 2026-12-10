@@ -87,8 +87,7 @@ const WITHHELD_TOKEN: IntrospectedApiToken = {
  */
 const MFA_REQUIRED: Record<string, unknown> = {
   type: 'about:blank',
-  title:
-    'Cette organisation exige la vérification en deux étapes : configurez-la depuis votre compte.',
+  title: 'This organization requires two-step verification: set it up from your account.',
   status: 403,
   code: 'organization.mfa-required',
   details: { organizationId: ATELIER_NORD_ID },

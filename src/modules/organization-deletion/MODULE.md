@@ -63,7 +63,7 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   `409 organization.deletion-replay-superseded` (`details.deletionId`),
   `409 idempotency.request-in-progress`, `412 request.version-mismatch`,
   `422 organization.deletion-confirmation-mismatch`, `422 idempotency.key-reused` and
-  `404 organization-deletion.not-found`, with the French titles of the contract. Any other client
+  `404 organization-deletion.not-found`, with the English titles of the contract. Any other client
   error, `404 user.not-found` included, is `503 upstream.failed`.
 - Every answer of these routes, errors included, carries `Cache-Control: private, no-store`
   (`createGatewayApplication`).

@@ -122,7 +122,7 @@ export class ReauthenticationController {
    * session, which opens the 10-minute window of recent authentication of this session. The
    * session is the one the introspection returned, never one the request names. The refusals of
    * `REAUTHENTICATION_PROBLEMS` are answered as they are, `403 auth.reauthentication-required`
-   * with its French title and `details.methods`; a session that ended since its introspection
+   * with its English title and `details.methods`; a session that ended since its introspection
    * (`404 session.not-found`) is `401 auth.session-expired`.
    *
    * @param {z.output<typeof ReauthenticateBody>} body - The password or codes.

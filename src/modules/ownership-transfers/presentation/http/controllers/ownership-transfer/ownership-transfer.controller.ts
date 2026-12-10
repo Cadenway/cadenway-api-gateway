@@ -150,7 +150,7 @@ export class OwnershipTransferController {
   // #region Methods
   /**
    * `GET /v1/organization/ownership-transfer`: the latest transfer while pending or expired;
-   * `404 ownership-transfer.not-found` titled "Aucun transfert de propriété en attente." otherwise.
+   * `404 ownership-transfer.not-found` titled "No pending transfer of ownership." otherwise.
    */
   @Get()
   @CredentialGuard.requires({

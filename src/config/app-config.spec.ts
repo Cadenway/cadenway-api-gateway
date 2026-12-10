@@ -170,6 +170,62 @@ describe('appConfigSchema', () => {
     ]);
   });
 
+  it('allows the fixed re-authentication continuation beside the sign-in one', () => {
+    const reauthentication = 'http://app.cadenway.localhost/auth/reauthentication/continue';
+    const config = loadConfig(
+      appConfigSchema,
+      validEnvironment({
+        ALLOWED_ORIGINS: 'http://app.cadenway.localhost',
+        FEDERATED_CONTINUATION_URL: 'http://app.cadenway.localhost/auth/federated/continue',
+        FEDERATED_REAUTHENTICATION_CONTINUATION_URL: reauthentication,
+      }),
+    );
+    expect(config.FEDERATED_REAUTHENTICATION_CONTINUATION_URL).toBe(reauthentication);
+    expect(config.FEDERATED_LINK_CONTINUATION_URL).toBeUndefined();
+  });
+
+  it('leaves the re-authentication continuation disabled when Compose passes an empty value', () => {
+    const config = loadConfig(
+      appConfigSchema,
+      validEnvironment({ FEDERATED_REAUTHENTICATION_CONTINUATION_URL: '' }),
+    );
+    expect(config.FEDERATED_REAUTHENTICATION_CONTINUATION_URL).toBeUndefined();
+  });
+
+  it.each([
+    'https://app.cadenway.test/auth/federated/continue',
+    'https://app.cadenway.test/auth/reauthentication/continue?next=/',
+    'https://app.cadenway.test/fr/auth/reauthentication/continue',
+  ])('refuses a re-authentication continuation off its fixed path: %s', (reauthentication) => {
+    expect(
+      configIssues(
+        validEnvironment({
+          FEDERATED_CONTINUATION_URL: 'https://app.cadenway.test/auth/federated/continue',
+          FEDERATED_REAUTHENTICATION_CONTINUATION_URL: reauthentication,
+        }),
+      ),
+    ).toEqual([expect.stringMatching(/^FEDERATED_REAUTHENTICATION_CONTINUATION_URL: /u)]);
+  });
+
+  it.each<Record<string, string>>([
+    {
+      FEDERATED_REAUTHENTICATION_CONTINUATION_URL:
+        'https://app.cadenway.test/auth/reauthentication/continue',
+    },
+    {
+      FEDERATED_CONTINUATION_URL: 'https://app.cadenway.test/auth/federated/continue',
+      FEDERATED_REAUTHENTICATION_CONTINUATION_URL:
+        'https://cadenway.test/auth/reauthentication/continue',
+    },
+  ])(
+    'requires the sign-in continuation on the same origin for the re-authentication one',
+    (variables) => {
+      expect(configIssues(validEnvironment(variables))).toEqual([
+        expect.stringMatching(/^FEDERATED_REAUTHENTICATION_CONTINUATION_URL: /u),
+      ]);
+    },
+  );
+
   it('reads a complete environment with the defaults of the kit', () => {
     const config: Readonly<AppConfig> = loadConfig(appConfigSchema, validEnvironment());
 

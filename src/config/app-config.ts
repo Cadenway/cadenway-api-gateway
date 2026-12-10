@@ -108,6 +108,16 @@ export interface AppConfig
   readonly FEDERATED_LINK_CONTINUATION_URL?: string | undefined;
 
   /**
+   * Fixed browser destination after the SAML callback of a flow started by
+   * `POST /v1/auth/reauthentication/sso` (a receipt of `purpose: reauthentication`):
+   * `<webapp origin>/auth/reauthentication/continue`. Validated when set: it requires
+   * `FEDERATED_CONTINUATION_URL` on the same origin, since the flow returns through the SAML
+   * callback of the sign-in. Unset, the start answers `503 upstream.unavailable` before any flow
+   * is created, so no re-authentication receipt exists.
+   */
+  readonly FEDERATED_REAUTHENTICATION_CONTINUATION_URL?: string | undefined;
+
+  /**
    * Property IDENTITY_SERVICE_URL
    *
    * @description
@@ -278,16 +288,28 @@ const allowedOriginsSchema: z.ZodType<readonly string[]> = z
       .min(1),
   );
 
+/** The continuations of the flows that return through the provider callbacks of the sign-in. */
+type ReturningContinuation =
+  'FEDERATED_LINK_CONTINUATION_URL' | 'FEDERATED_REAUTHENTICATION_CONTINUATION_URL';
+
 /**
- * The fixed Webapp path of each federated continuation variable: the sign-in continuation and
- * the continuation of a flow that links a sign-in provider.
+ * The fixed Webapp path of each federated continuation variable: the sign-in continuation, the
+ * continuation of a flow that links a sign-in provider and the one of a re-authentication at the
+ * company SSO.
  */
 const CONTINUATION_PATHS: readonly (readonly [
-  'FEDERATED_CONTINUATION_URL' | 'FEDERATED_LINK_CONTINUATION_URL',
+  'FEDERATED_CONTINUATION_URL' | ReturningContinuation,
   string,
 ])[] = [
   ['FEDERATED_CONTINUATION_URL', '/auth/federated/continue'],
   ['FEDERATED_LINK_CONTINUATION_URL', '/account/security/sign-in-providers/continue'],
+  ['FEDERATED_REAUTHENTICATION_CONTINUATION_URL', '/auth/reauthentication/continue'],
+];
+
+/** The continuations that need the sign-in continuation on their origin. */
+const RETURNING_CONTINUATIONS: readonly ReturningContinuation[] = [
+  'FEDERATED_LINK_CONTINUATION_URL',
+  'FEDERATED_REAUTHENTICATION_CONTINUATION_URL',
 ];
 
 /**
@@ -356,6 +378,10 @@ export const appConfigSchema: z.ZodType<AppConfig> = z
       (value: unknown) => (value === '' ? undefined : value),
       z.url({ protocol: /^https?$/u }).optional(),
     ),
+    FEDERATED_REAUTHENTICATION_CONTINUATION_URL: z.preprocess(
+      (value: unknown) => (value === '' ? undefined : value),
+      z.url({ protocol: /^https?$/u }).optional(),
+    ),
     IDENTITY_SERVICE_URL: serviceUrlSchema,
     ORGANIZATION_SERVICE_URL: serviceUrlSchema,
     BILLING_SERVICE_URL: serviceUrlSchema,
@@ -401,17 +427,20 @@ export const appConfigSchema: z.ZodType<AppConfig> = z
     }
   })
   .superRefine((config, context) => {
-    // A link flow returns through the provider callback of the sign-in, which needs the sign-in
-    // continuation; both continuations belong to one Webapp origin. The sign-in continuation alone
-    // stays valid: the link start then answers 503, so no link flow exists.
-    const link = config.FEDERATED_LINK_CONTINUATION_URL;
-    if (link === undefined) return;
+    // A link or re-authentication flow returns through the provider callback of the sign-in,
+    // which needs the sign-in continuation; the continuations belong to one Webapp origin. The
+    // sign-in continuation alone stays valid: the link or re-authentication start then answers
+    // 503, so no such flow exists.
     const signIn = config.FEDERATED_CONTINUATION_URL;
-    if (signIn === undefined || URL.parse(signIn)?.origin !== URL.parse(link)?.origin) {
-      context.addIssue({
-        code: 'custom',
-        path: ['FEDERATED_LINK_CONTINUATION_URL'],
-        message: 'Requires FEDERATED_CONTINUATION_URL on the same origin.',
-      });
+    for (const variable of RETURNING_CONTINUATIONS) {
+      const continuation = config[variable];
+      if (continuation === undefined) continue;
+      if (signIn === undefined || URL.parse(signIn)?.origin !== URL.parse(continuation)?.origin) {
+        context.addIssue({
+          code: 'custom',
+          path: [variable],
+          message: 'Requires FEDERATED_CONTINUATION_URL on the same origin.',
+        });
+      }
     }
   });

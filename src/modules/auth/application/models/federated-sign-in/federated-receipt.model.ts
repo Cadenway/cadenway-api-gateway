@@ -12,5 +12,12 @@ export interface FederatedReceipt {
    * account. identity-service omits it for a sign-in flow, and an absent member means `sign-in`.
    */
   readonly intent?: 'sign-in' | 'link' | undefined;
+
+  /**
+   * Purpose of a flow that `intent` does not name, fixed at its start: `reauthentication` for a
+   * flow started by `POST /v1/auth/reauthentication/sso`. Read before `intent`. identity-service
+   * omits it otherwise; the contract keeps it an open string, so an unknown value is refused.
+   */
+  readonly purpose?: string | undefined;
   // #endregion
 }

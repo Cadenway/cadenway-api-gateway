@@ -139,7 +139,7 @@ const LIST_CASES: readonly RouteCase[] = [
     status: 403,
     code: 'organization.role-forbidden',
     check: (response) => {
-      expect(response.body).toMatchObject({ title: 'Votre rôle ne permet pas cette action.' });
+      expect(response.body).toMatchObject({ title: 'Your role does not allow this action.' });
       expect(response.headers['cache-control']).toBe('private, no-store');
     },
   },
@@ -271,7 +271,7 @@ const EXPORT_CASES: readonly RouteCase[] = [
     code: 'organization.context-changed',
   },
   {
-    name: 'GET export relays the row limit with its French title and maxRows',
+    name: 'GET export relays the row limit with its English title and maxRows',
     method: 'get',
     path: EXPORT_PATH,
     url: EXPORT_PATH,
@@ -283,7 +283,7 @@ const EXPORT_CASES: readonly RouteCase[] = [
     code: 'audit-log.export-row-limit-reached',
     check: (response) => {
       expect(response.body).toMatchObject({
-        title: 'Le journal dépasse la limite d’export : réduisez la période.',
+        title: 'The log exceeds the export limit: shorten the period.',
         details: { maxRows: 10000 },
       });
       expect(response.headers['content-disposition']).toBeUndefined();

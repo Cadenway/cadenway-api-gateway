@@ -103,7 +103,7 @@ const CREATE_PROBLEMS: AcceptedProblems = {
  * of the address, `429 invitation.daily-limit-reached`), recorded under the key and replayed, and
  * the refusals of the key, never recorded: `409 idempotency.request-in-progress`,
  * `422 idempotency.key-reused`, `422 idempotency.key-expired` and
- * `429 organization.keyed-creation-limit-reached`. The contract gives these four no French title:
+ * `429 organization.keyed-creation-limit-reached`. The contract gives these four no title of its own:
  * they keep the reason phrase of their status. No `400`: the keyed route answers its validation
  * without the header, so the outcome of the creation stays unknown and the gateway answers `503`.
  *

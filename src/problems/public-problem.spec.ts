@@ -95,13 +95,13 @@ describe('PROBLEM_TITLES', () => {
     expect((owner as ProblemException).problem).toMatchObject({
       status: 404,
       code: 'ownership-transfer.not-found',
-      title: 'Aucun transfert de propriété en attente.',
+      title: 'No pending transfer of ownership.',
     });
     expect(recipient).toBe(problem);
     expect(withOperationTitle('getOwnershipTransfer', new Error('other'))).toBeInstanceOf(Error);
   });
 
-  it('holds only codes the public contract shows with a French title', () => {
+  it('holds only codes the public contract shows with a English title', () => {
     const shown: string[] = examples.map((example) => String(example.value.code));
 
     for (const code of PROBLEM_TITLES.keys()) {
@@ -118,7 +118,7 @@ describe('publicProblem', () => {
       title: 'Conflict',
     }).problem;
 
-    expect(problem.title).toBe('Un compte existe déjà avec cette adresse.');
+    expect(problem.title).toBe('An account already uses this address.');
   });
 
   it('keeps the reason phrase of the status for a code the web application does not show', () => {

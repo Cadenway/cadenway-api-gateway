@@ -167,7 +167,7 @@ const ACCEPT_CASES: readonly RouteCase[] = [
     status: 404,
     code: 'ownership-transfer.not-found',
     check: (response) => {
-      expect(response.body).toMatchObject({ title: 'Demande de transfert introuvable.' });
+      expect(response.body).toMatchObject({ title: 'Transfer request not found.' });
     },
   },
   {
@@ -184,7 +184,7 @@ const ACCEPT_CASES: readonly RouteCase[] = [
     code: 'ownership-transfer.not-pending',
     check: (response) => {
       expect(response.body).toMatchObject({
-        title: 'Cette demande de transfert a expiré : demandez au propriétaire de la renouveler.',
+        title: 'This transfer request has expired: ask the owner to renew it.',
         details: { status: 'expired' },
       });
     },
@@ -287,7 +287,7 @@ const DECLINE_CASES: readonly RouteCase[] = [
     status: 409,
     code: 'ownership-transfer.not-pending',
     check: (response) => {
-      expect(response.body).toMatchObject({ title: 'Cette demande de transfert a été annulée.' });
+      expect(response.body).toMatchObject({ title: 'This transfer request was cancelled.' });
     },
   },
   {

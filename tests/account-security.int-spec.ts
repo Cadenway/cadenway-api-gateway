@@ -153,7 +153,7 @@ describe('the security of the account against identity-service over HTTP', () =>
     expect(unknown.status).toBe(404);
     expect(unknown.body).toMatchObject({
       code: 'session.not-found',
-      title: 'Session introuvable.',
+      title: 'Session not found.',
     });
 
     const revoked: request.Response = await send(
@@ -190,7 +190,7 @@ describe('the security of the account against identity-service over HTTP', () =>
     expect(refused.status).toBe(403);
     expect(refused.body).toEqual({
       type: 'about:blank',
-      title: 'Confirmez votre identité pour continuer.',
+      title: 'Confirm your identity to continue.',
       status: 403,
       code: 'auth.reauthentication-required',
       details: { methods: ['password'] },
@@ -276,7 +276,7 @@ describe('the security of the account against identity-service over HTTP', () =>
     expect(reused.status).toBe(422);
     expect(reused.body).toMatchObject({
       code: 'auth.reset-link-expired',
-      title: 'Ce lien a expiré',
+      title: 'This link has expired',
     });
     expect((await send('get', '/v1/me', token)).status).toBe(401);
     expect(identity.actorsOf('POST', '/internal/v1/auth/password-reset')).toEqual([

@@ -310,7 +310,7 @@ const KEYED_CASES: readonly RouteCase[] = [
     keyedRefusal(404, 'user.not-synchronized', 'refused'),
     (response) => {
       expect(response.body).toMatchObject({
-        title: 'Votre compte est en cours de préparation : réessayez dans un instant.',
+        title: 'Your account is being prepared: try again in a moment.',
       });
     },
   ),
@@ -477,7 +477,7 @@ const CASES: readonly RouteCase[] = [
     code: 'auth.api-token-not-accepted',
     check: (response) => {
       expect(response.body).toMatchObject({
-        title: 'Cette requête n’accepte pas de jeton d’API.',
+        title: 'This request does not accept an API token.',
       });
     },
   },
@@ -496,7 +496,7 @@ const CASES: readonly RouteCase[] = [
     code: 'user.not-synchronized',
     check: (response) => {
       expect(response.body).toMatchObject({
-        title: 'Votre compte est en cours de préparation : réessayez dans un instant.',
+        title: 'Your account is being prepared: try again in a moment.',
       });
     },
   },
@@ -547,7 +547,7 @@ const CASES: readonly RouteCase[] = [
     code: 'organization.slug-reserved',
     check: (response) => {
       expect(response.body).toMatchObject({
-        title: 'Cette adresse est réservée : choisissez-en une autre.',
+        title: 'This address is reserved: choose another one.',
         details: { slug: 'home' },
       });
       expect(response.body).not.toHaveProperty('details.service');
@@ -777,7 +777,7 @@ const CASES: readonly RouteCase[] = [
     status: 404,
     code: 'organization.not-found',
     check: (response) => {
-      expect(response.body).toMatchObject({ title: 'Organisation introuvable.' });
+      expect(response.body).toMatchObject({ title: 'Organization not found.' });
     },
   },
   {
@@ -1042,7 +1042,7 @@ const CASES: readonly RouteCase[] = [
     code: 'auth.api-token-not-accepted',
   },
   {
-    name: 'PUT /v1/session/organization relays 403 organization.mfa-required with the organization and its French title',
+    name: 'PUT /v1/session/organization relays 403 organization.mfa-required with the organization and its English title',
     method: 'put',
     path: '/v1/session/organization',
     url: '/v1/session/organization',
@@ -1057,8 +1057,7 @@ const CASES: readonly RouteCase[] = [
     check: (response, { identity }) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title:
-          'Cette organisation exige la vérification en deux étapes : configurez-la depuis votre compte.',
+        title: 'This organization requires two-step verification: set it up from your account.',
         status: 403,
         code: 'organization.mfa-required',
         details: { organizationId: ATELIER_NORD_ID },

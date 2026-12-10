@@ -133,7 +133,7 @@ describe('session guard against identity-service over HTTP', () => {
     expect(afterRevocation.status).toBe(401);
     expect(afterRevocation.body).toMatchObject({
       code: 'auth.session-expired',
-      title: 'Session expirée',
+      title: 'Session expired',
     });
     expect(introspections() - before).toBe(3);
   });
@@ -194,7 +194,7 @@ describe('session guard against identity-service over HTTP', () => {
     expect(introspections() - before).toBe(2);
   });
 
-  it('answers a wrong password with the French title and the attempts left', async () => {
+  it('answers a wrong password with the English title and the attempts left', async () => {
     const response: request.Response = await request(server)
       .post('/v1/auth/sign-in')
       .set('Origin', ALLOWED_ORIGIN)
@@ -205,7 +205,7 @@ describe('session guard against identity-service over HTTP', () => {
     expect(response.status).toBe(422);
     expect(response.body).toEqual({
       type: 'about:blank',
-      title: 'E-mail ou mot de passe incorrect.',
+      title: 'Incorrect email or password.',
       status: 422,
       code: 'auth.invalid-credentials',
       details: { remainingAttempts: 4 },
@@ -238,7 +238,7 @@ describe('session guard against identity-service over HTTP', () => {
     expect(refused.status).toBe(403);
     expect(refused.body).toMatchObject({
       code: 'auth.api-token-not-accepted',
-      title: 'Cette requête n’accepte pas de jeton d’API.',
+      title: 'This request does not accept an API token.',
     });
     expect(unknown.status).toBe(401);
     expect(unknown.body).toMatchObject({ code: 'auth.api-token-invalid' });

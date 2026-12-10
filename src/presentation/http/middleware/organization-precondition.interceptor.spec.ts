@@ -235,7 +235,7 @@ function expectOrganizationChanged(response: request.Response): void {
   expect(response.status).toBe(412);
   expect(response.body).toEqual({
     type: 'about:blank',
-    title: 'L’organisation active a changé.',
+    title: 'The active organization changed.',
     status: 412,
     code: 'organization.context-changed',
   });

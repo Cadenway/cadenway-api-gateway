@@ -76,7 +76,7 @@ const INVALID_REQUEST: readonly string[] = ['request.invalid'];
  *
  * @description
  * The `403` of the routes that start or remove something without a recent authentication of the
- * session, with `details.methods`; relayed with its French title.
+ * session, with `details.methods`; relayed with its English title.
  *
  * @type {readonly string[]}
  */
@@ -441,7 +441,7 @@ export class TwoStepVerificationController {
    * Method getTwoStepVerification
    *
    * @description
-   * `GET /v1/me/two-step-verification`: the card "Vérification en deux étapes" of the account,
+   * `GET /v1/me/two-step-verification`: the two-step verification card of the account,
    * without any secret.
    *
    * @param {Request} request - Request, for its verified session.

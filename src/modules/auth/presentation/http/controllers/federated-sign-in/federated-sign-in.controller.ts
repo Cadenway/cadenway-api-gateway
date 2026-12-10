@@ -111,6 +111,7 @@ export class FederatedSignInController {
     private readonly config: {
       readonly FEDERATED_CONTINUATION_URL?: string | undefined;
       readonly FEDERATED_LINK_CONTINUATION_URL?: string | undefined;
+      readonly FEDERATED_REAUTHENTICATION_CONTINUATION_URL?: string | undefined;
     },
   ) {}
   // #endregion
@@ -252,16 +253,22 @@ export class FederatedSignInController {
   }
 
   /**
-   * Selects the fixed Webapp continuation of a receipt by its `intent`: the link continuation
-   * for `link`, the sign-in continuation otherwise, an absent intent included (the receipt of a
+   * Selects the fixed Webapp continuation of a receipt by its `purpose`, then by its `intent`:
+   * the re-authentication continuation for `purpose: reauthentication`, the link continuation for
+   * `intent: link`, the sign-in continuation otherwise, an absent intent included (the receipt of a
    * sign-in flow, and every receipt of an identity-service that predates linking). The callbacks
    * checked the sign-in continuation before consuming the flow. A link receipt while the link
    * continuation is unset (a flow started before a configuration change) goes to the sign-in
    * continuation, whose finish identity-service refuses with the stable
    * `422 auth.federated-sign-in-refused`; it is logged without the receipt.
+   *
+   * A receipt of an unknown `purpose`, or a re-authentication receipt while its continuation is
+   * unset, is refused with `422 auth.federated-sign-in-refused` without redirecting anywhere and
+   * without setting the receipt cookie, as the contract requires; it is logged without the receipt.
    */
   private continuationOf(receipt: FederatedReceipt): string {
     const signIn = this.continuationUrl();
+    if (receipt.purpose !== undefined) return this.purposeContinuation(receipt.purpose);
     if (receipt.intent !== 'link') return signIn;
     const link = this.config.FEDERATED_LINK_CONTINUATION_URL;
     if (link !== undefined) return link;
@@ -270,6 +277,21 @@ export class FederatedSignInController {
       'federated link receipt sent to the sign-in continuation: no link continuation is configured',
     );
     return signIn;
+  }
+
+  /** The continuation of a receipt with a `purpose`, or the refusal of one no route finishes. */
+  private purposeContinuation(purpose: string): string {
+    if (purpose === 'reauthentication') {
+      const reauthentication = this.config.FEDERATED_REAUTHENTICATION_CONTINUATION_URL;
+      if (reauthentication !== undefined) return reauthentication;
+      this.logger.warn(
+        { purpose },
+        'federated re-authentication receipt refused: no re-authentication continuation is configured',
+      );
+      throw refused();
+    }
+    this.logger.warn('federated receipt of an unknown purpose refused');
+    throw refused();
   }
   // #endregion
 }

@@ -284,7 +284,7 @@ describe('routes of the archives', () => {
     });
 
     expect(response.body).toMatchObject({
-      title: 'Cette tâche a été supprimée',
+      title: 'This task has been deleted',
       details: TRASHED_DETAILS,
     });
   });
@@ -305,7 +305,7 @@ describe('routes of the archives', () => {
     });
 
     expect(response.body).toMatchObject({
-      title: 'Il faut le droit « Peut modifier » pour cette action.',
+      title: 'This action requires the “Can edit” right.',
       details: { role: 'view', requiredRole: 'edit' },
     });
   });

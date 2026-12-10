@@ -454,7 +454,7 @@ describe('sign-in providers against identity-service over HTTP', () => {
 
     expect(finished.status).toBe(422);
     expect(finished.body).toMatchObject({
-      title: 'L’association a été annulée.',
+      title: 'The link was cancelled.',
       code: 'auth.provider-link-cancelled',
       details: { provider: 'github' },
     });
@@ -463,7 +463,7 @@ describe('sign-in providers against identity-service over HTTP', () => {
     ]);
     expect(removed.status).toBe(409);
     expect(removed.body).toMatchObject({
-      title: 'Gardez au moins une méthode : mot de passe ou fournisseur associé.',
+      title: 'Keep at least one method: password or linked provider.',
       code: 'auth.last-sign-in-method',
       details: { provider: 'github' },
     });

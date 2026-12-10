@@ -112,7 +112,7 @@ describe('Search HTTP guards and validation', () => {
       expect(result.headers['cache-control']).toBe('private, no-store');
       expect(result.body as unknown).toMatchObject({
         code: 'request.invalid',
-        title: 'Paramètres de recherche invalides.',
+        title: 'Invalid search parameters.',
       });
       expect(JSON.stringify(result.body)).not.toContain('private-');
     }

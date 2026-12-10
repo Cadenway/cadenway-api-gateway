@@ -17,7 +17,7 @@ export class SearchQueryPipe implements PipeTransform<
       throw new ProblemException({
         status: 400,
         code: 'request.invalid',
-        title: 'Paramètres de recherche invalides.',
+        title: 'Invalid search parameters.',
         details: {
           issues: [
             { in: 'query', path: '', code: 'invalid_query', message: 'Invalid search query.' },

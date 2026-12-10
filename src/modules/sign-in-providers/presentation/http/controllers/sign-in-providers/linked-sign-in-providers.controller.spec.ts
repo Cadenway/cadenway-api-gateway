@@ -238,7 +238,7 @@ const START_CASES: readonly RouteCase[] = [
     },
   },
   {
-    name: 'relays auth.reauthentication-required with its methods and French title',
+    name: 'relays auth.reauthentication-required with its methods and English title',
     method: 'post',
     path: LINKING,
     url: LINKING,
@@ -252,7 +252,7 @@ const START_CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Confirmez votre identité pour continuer.',
+        title: 'Confirm your identity to continue.',
         status: 403,
         code: 'auth.reauthentication-required',
         details: { methods: ['password'] },
@@ -261,7 +261,7 @@ const START_CASES: readonly RouteCase[] = [
     },
   },
   {
-    name: 'relays auth.provider-not-enabled with its provider and French title',
+    name: 'relays auth.provider-not-enabled with its provider and English title',
     method: 'post',
     path: LINKING,
     url: LINKING,
@@ -275,7 +275,7 @@ const START_CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Ce fournisseur de connexion n’est pas disponible.',
+        title: 'This sign-in provider is not available.',
         status: 409,
         code: 'auth.provider-not-enabled',
         details: { provider: 'microsoft' },
@@ -440,7 +440,7 @@ const FINISH_CASES: readonly RouteCase[] = [
     check: (response, { identity }) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'L’association a expiré : recommencez.',
+        title: 'The link expired: start again.',
         status: 422,
         code: 'auth.provider-link-expired',
       });
@@ -449,7 +449,7 @@ const FINISH_CASES: readonly RouteCase[] = [
     },
   },
   {
-    name: 'relays auth.provider-link-cancelled with its provider and French title',
+    name: 'relays auth.provider-link-cancelled with its provider and English title',
     method: 'post',
     path: FINISH,
     url: FINISH,
@@ -464,7 +464,7 @@ const FINISH_CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'L’association a été annulée.',
+        title: 'The link was cancelled.',
         status: 422,
         code: 'auth.provider-link-cancelled',
         details: { provider: 'github' },
@@ -503,7 +503,7 @@ const FINISH_CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Ce compte est déjà associé à un autre compte Cadenway.',
+        title: 'This account is already linked to another Cadenway account.',
         status: 409,
         code: 'auth.provider-account-linked-elsewhere',
         details: { provider: 'github' },
@@ -620,7 +620,7 @@ const UNLINK_CASES: readonly RouteCase[] = [
     },
   },
   {
-    name: 'relays sign-in-provider.not-found with its French title',
+    name: 'relays sign-in-provider.not-found with its English title',
     method: 'delete',
     path: UNLINK_PATH,
     url: `${BASE}/gitlab`,
@@ -633,14 +633,14 @@ const UNLINK_CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Ce fournisseur n’est pas associé à votre compte.',
+        title: 'This provider is not linked to your account.',
         status: 404,
         code: 'sign-in-provider.not-found',
       });
     },
   },
   {
-    name: 'relays auth.last-sign-in-method with its provider and French title',
+    name: 'relays auth.last-sign-in-method with its provider and English title',
     method: 'delete',
     path: UNLINK_PATH,
     url: `${BASE}/google`,
@@ -653,7 +653,7 @@ const UNLINK_CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Gardez au moins une méthode : mot de passe ou fournisseur associé.',
+        title: 'Keep at least one method: password or linked provider.',
         status: 409,
         code: 'auth.last-sign-in-method',
         details: { provider: 'google' },

@@ -43,7 +43,7 @@ describe('toPublicProblem', () => {
     expect(translated).toBeInstanceOf(ProblemException);
     expect((translated as ProblemException).problem).toEqual({
       type: 'about:blank',
-      title: 'E-mail ou mot de passe incorrect.',
+      title: 'Incorrect email or password.',
       status: 422,
       code: 'auth.invalid-credentials',
       details: { remainingAttempts: 2 },
@@ -67,7 +67,7 @@ describe('toPublicProblem', () => {
 
     expect((translated as ProblemException).problem).toEqual({
       type: 'about:blank',
-      title: 'Tâche introuvable.',
+      title: 'Task not found.',
       status: 404,
       code: 'task.not-found',
     });

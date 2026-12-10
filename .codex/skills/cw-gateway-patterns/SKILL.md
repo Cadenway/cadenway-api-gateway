@@ -40,8 +40,8 @@ another tenant's data is not revealed.
 Every error leaves as `application/problem+json` (RFC 9457): `type`, `title`, `status`, `detail`,
 `instance`, plus `code` and, when the contract defines them, `details`.
 
-- `code` is `<domain>.<reason>` in kebab-case and stable; its text is French when the webapp shows it
-  as is.
+- `code` is `<domain>.<reason>` in kebab-case and stable; its `title` is the English text of the
+  public contract, and the webapp shows its own copy chosen by the `code`.
 - The response carries `X-Request-Id`, the reference the webapp displays.
 - The error filter comes from `@cadenway/nest-common`; an internal problem document is translated to
   the public contract, never forwarded.

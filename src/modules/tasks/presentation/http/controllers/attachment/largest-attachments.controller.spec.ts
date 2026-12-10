@@ -189,7 +189,7 @@ describe('GET /v1/attachments/largest', () => {
     expect(response.status).toBe(403);
     expect(response.body).toMatchObject({
       code: 'organization.role-forbidden',
-      title: 'Votre rôle ne permet pas cette action.',
+      title: 'Your role does not allow this action.',
     });
     expect(storage.listLargestAttachments).not.toHaveBeenCalled();
   });

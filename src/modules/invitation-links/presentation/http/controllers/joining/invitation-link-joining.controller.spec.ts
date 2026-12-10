@@ -213,7 +213,7 @@ const ACCEPTANCE_CASES: readonly RouteCase[] = [
     code: 'invitation-link.email-domain-mismatch',
     check: (response) => {
       expect(response.body).toMatchObject({
-        title: 'Ce lien est réservé aux adresses @ateliernord.fr.',
+        title: 'This link is restricted to @ateliernord.fr addresses.',
         details: { allowedEmailDomain: 'ateliernord.fr' },
       });
     },

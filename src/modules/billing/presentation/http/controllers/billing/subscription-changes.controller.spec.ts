@@ -104,7 +104,7 @@ describe('subscription changes controller', () => {
       problem: {
         status: 412,
         code: 'request.version-mismatch',
-        title: 'L’abonnement a changé entre-temps.',
+        title: 'The subscription changed in the meantime.',
         details: { version: 9 },
       },
     });

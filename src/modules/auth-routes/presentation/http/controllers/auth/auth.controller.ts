@@ -314,7 +314,7 @@ function toCodeSent(sent: InternalCodeSent): CodeSent {
  *   logged; the reset token reaches the gateway in the body too, never in a URL (the link keeps it
  *   in its fragment, which only the browser reads).
  * - A client error of identity-service is answered as the public problem of its code, with the
- *   French title of the gateway and `Retry-After` for a `429`, when the public operation declares
+ *   English title of the contract and `Retry-After` for a `429`, when the public operation declares
  *   it; any other answer is `503 upstream.*` (see `relayUpstream`).
  */
 @Controller('v1/auth')
