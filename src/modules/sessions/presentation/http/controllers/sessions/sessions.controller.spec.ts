@@ -288,7 +288,7 @@ const CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Session introuvable.',
+        title: 'Session not found.',
         status: 404,
         code: 'session.not-found',
       });

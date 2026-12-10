@@ -1839,17 +1839,19 @@ export type SignInProviderLinkConflictResponse = Problem;
 export type SignInProviderLinkRefusedResponse = Problem;
 
 /**
- * The window is not opened; the gateway forwards the code, its `details` and the French
- * title of `openapi/public/auth.yaml`:
+ * The window is not opened; the gateway forwards the code, its `details` and the title of
+ * `openapi/public/auth.yaml`. The start answers only `auth.sso-reauthentication-failed`:
  *
  * - `auth.sso-reauthentication-expired`: the receipt is unknown, expired, used, not of a
  *   re-authentication flow (a sign-in or link receipt), or bound to another account or
  *   session;
- * - `auth.sso-reauthentication-failed`: the outcome recorded at the callback is not a
- *   verified assertion of the same account with an authentication no earlier than the
- *   request, or, at the finish, the SAML link or connection the assertion came from is no
- *   longer active, configured and enabled, or its originating membership is no longer
- *   active. The reason is not disclosed;
+ * - `auth.sso-reauthentication-failed`: at the start, every locally eligible SAML link of
+ *   an account that still confirms with `sso` or `sso-and-authenticator-app` failed the
+ *   membership check of organization-service, and no flow was created; at the finish, the
+ *   outcome recorded at the callback is not a verified assertion of the same account with
+ *   an authentication no earlier than the request, or the SAML link or connection the
+ *   assertion came from is no longer active, configured and enabled, or its originating
+ *   membership is no longer active. The reason is not disclosed;
  * - `auth.two-step-code-invalid`, with `details.remainingAttempts` (at least 1): the
  *   authenticator app code is wrong or was used already.
  */
@@ -3943,8 +3945,17 @@ const getStartSsoReauthenticationInternalUrl = (sessionId: string,) => {
  * deployment setting keeps these methods off, answers `403 auth.reauthentication-required`
  * with its `details.methods`. The originating organization membership of the selected link
  * is verified with organization-service; when it cannot be, the start fails closed with
- * `503 organization.unavailable`. Starting neither opens nor extends the window. A session
- * of another user, an unknown or an ended one, answers `404 session.not-found`.
+ * `503 organization.unavailable`. When organization-service confirms that the selected link
+ * no longer has its originating member (none, or another member), the next qualifying link
+ * is tried. When every locally eligible SAML link of the account fails that authoritative
+ * membership check, or no longer holds when it is checked again, while the account still
+ * confirms with `sso` or `sso-and-authenticator-app`, the start answers
+ * `422 auth.sso-reauthentication-failed` and creates no flow: the local copy of the
+ * memberships has not caught up yet, and the client offers to try again later instead of
+ * starting the SSO again at once. When the methods of the account changed meanwhile, the
+ * start answers `403 auth.reauthentication-required` with the current `details.methods`.
+ * Starting neither opens nor extends the window. A session of another user, an unknown or an
+ * ended one, answers `404 session.not-found`.
  * Internal token: actor `user`, no organization.
  * @summary Start the re-authentication of a session at the company SSO
  */
@@ -6780,6 +6791,11 @@ export type startSsoReauthenticationInternalResponse404 = {
   status: 404
 }
 
+export type startSsoReauthenticationInternalResponse422 = {
+  data: SsoReauthenticationRefusedResponse
+  status: 422
+}
+
 export type startSsoReauthenticationInternalResponse503 = {
   data: SamlAuthorityUnavailableResponse
   status: 503
@@ -6788,7 +6804,7 @@ export type startSsoReauthenticationInternalResponse503 = {
 export type startSsoReauthenticationInternalResponseSuccess = (startSsoReauthenticationInternalResponse200) & {
   headers: Headers;
 };
-export type startSsoReauthenticationInternalResponseError = (startSsoReauthenticationInternalResponse401 | startSsoReauthenticationInternalResponse403 | startSsoReauthenticationInternalResponse404 | startSsoReauthenticationInternalResponse503) & {
+export type startSsoReauthenticationInternalResponseError = (startSsoReauthenticationInternalResponse401 | startSsoReauthenticationInternalResponse403 | startSsoReauthenticationInternalResponse404 | startSsoReauthenticationInternalResponse422 | startSsoReauthenticationInternalResponse503) & {
   headers: Headers;
 };
 

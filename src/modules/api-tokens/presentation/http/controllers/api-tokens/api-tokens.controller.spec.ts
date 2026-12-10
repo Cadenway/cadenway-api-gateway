@@ -186,7 +186,7 @@ const CASES: readonly RouteCase[] = [
     check: (response, { identity }) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Confirmez votre identité pour continuer.',
+        title: 'Confirm your identity to continue.',
         status: 403,
         code: 'auth.reauthentication-required',
         details: { methods: ['email-code'] },
@@ -220,7 +220,7 @@ const CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toMatchObject({
         type: 'about:blank',
-        title: 'Choisissez une organisation pour continuer.',
+        title: 'Choose an organization to continue.',
         status: 403,
         code: 'organization.not-selected',
       });
@@ -371,7 +371,7 @@ const CASES: readonly RouteCase[] = [
     status: 404,
     code: 'api-token.not-found',
     check: (response) => {
-      expect(response.body).toMatchObject({ title: 'Jeton introuvable.' });
+      expect(response.body).toMatchObject({ title: 'Token not found.' });
     },
   },
   {

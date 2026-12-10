@@ -763,6 +763,80 @@ describe('IdentityServiceClient', () => {
       });
     });
 
+    it('starts and finishes the SSO re-authentication as the user, without the organization of the session', async () => {
+      const flow = {
+        authorizationUrl: 'https://idp.example.test/saml2/sso',
+        browserBinding: 'ExampleOnlyFederatedBrowserBinding0000000000',
+        expiresAt: '2026-11-09T13:34:00Z',
+      };
+      const recent = { authenticatedAt: '2026-11-09T13:12:00Z', expiresAt: '2026-11-09T13:22:00Z' };
+      const receipt = 'ExampleOnlyFederatedReceiptToken000000000000';
+      answer.mockReturnValueOnce(json(200, flow)).mockReturnValueOnce(json(200, recent));
+      const inOrganization: OrganizationContext = {
+        organizationId: ATELIER_NORD_ID,
+        actor: { type: 'user', id: CAMILLE.id },
+        role: 'owner',
+        scopes: ['members:read'],
+      };
+
+      await runWithOrganizationContext(inOrganization, async () => {
+        await expect(client.startSsoReauthentication(CAMILLE_SESSION.sessionId)).resolves.toEqual(
+          flow,
+        );
+        await expect(
+          client.finishSsoReauthentication(CAMILLE_SESSION.sessionId, { receipt, code: '261845' }),
+        ).resolves.toEqual(recent);
+      });
+
+      const base = `http://identity-service.test:3010/internal/v1/sessions/${CAMILLE_SESSION.sessionId}/reauthentication/sso`;
+      const principal = {
+        actor: { type: 'user', id: CAMILLE.id },
+        organizationId: null,
+        role: null,
+        scopes: ['members:read'],
+      };
+      expect(calls).toMatchObject([
+        { method: 'POST', url: base, principal },
+        { method: 'POST', url: `${base}/finish`, body: { receipt, code: '261845' }, principal },
+      ]);
+    });
+
+    it('relays the start refusal of an account whose SAML links all failed the membership check, once', async () => {
+      answer.mockReturnValue(
+        json(
+          422,
+          {
+            type: 'about:blank',
+            title: 'Unprocessable Content',
+            status: 422,
+            code: 'auth.sso-reauthentication-failed',
+          },
+          'application/problem+json',
+        ),
+      );
+
+      await expect(
+        runWithOrganizationContext(user, () =>
+          client.startSsoReauthentication(CAMILLE_SESSION.sessionId),
+        ),
+      ).rejects.toMatchObject({
+        problem: { status: 422, code: 'auth.sso-reauthentication-failed' },
+      });
+      expect(calls).toHaveLength(1);
+    });
+
+    it('answers a finish outside the contract as 503 upstream.failed', async () => {
+      answer.mockReturnValueOnce(json(200, { authenticatedAt: 'yesterday' }));
+
+      await expect(
+        runWithOrganizationContext(user, () =>
+          client.finishSsoReauthentication(CAMILLE_SESSION.sessionId, {
+            receipt: 'ExampleOnlyFederatedReceiptToken000000000000',
+          }),
+        ),
+      ).rejects.toMatchObject({ problem: { status: 503, code: 'upstream.failed' } });
+    });
+
     it('reads the account as the user of the context, keeping the members of the contract only', async () => {
       answer.mockReturnValue(
         json(200, { ...CAMILLE, passwordChangedAt: '2026-01-01T00:00:00Z', mfaEnabled: true }),

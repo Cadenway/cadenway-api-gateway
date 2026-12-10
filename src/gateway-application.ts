@@ -143,6 +143,10 @@ const FEDERATED_AUTH_PATH =
 // The start and finish of the link of a sign-in provider: private, errors and parser errors included.
 const SIGN_IN_PROVIDER_LINK_PATH = /^\/v1\/me\/sign-in-providers\/linking(?:\/finish)?\/?$/iu;
 const SIGN_IN_PROVIDER_LINK_FINISH_PATH = /^\/v1\/me\/sign-in-providers\/linking\/finish\/?$/iu;
+// The start and finish of the re-authentication at the company SSO: private, errors and parser
+// errors included.
+const SSO_REAUTHENTICATION_PATH = /^\/v1\/auth\/reauthentication\/sso(?:\/finish)?\/?$/iu;
+const SSO_REAUTHENTICATION_FINISH_PATH = /^\/v1\/auth\/reauthentication\/sso\/finish\/?$/iu;
 const SAML_CALLBACK_PATH = /^\/v1\/auth\/sign-in\/federated\/saml\/callback\/?$/iu;
 const FEDERATED_CALLBACK_PATH = /\/callback\/?$/iu;
 const AUTOMATIONS_PATH = /^\/v1\/(?:automations(?:\/[^/]+)?|automation-runs)\/?$/iu;
@@ -350,16 +354,18 @@ export async function createGatewayApplication(
       AUTOMATIONS_PATH,
       IMPORTS_PATH,
       SIGN_IN_PROVIDER_LINK_PATH,
+      SSO_REAUTHENTICATION_PATH,
     ],
     (_request: Request, response: Response, next: NextFunction): void => {
       response.setHeader('Cache-Control', 'private, no-store');
       next();
     },
   );
-  // The link finish clears the receipt on every outcome; a body the shared parser refuses
-  // (malformed JSON, over the size limit) never reaches the module middleware that clears it.
+  // The link and SSO re-authentication finishes clear the receipt on every outcome; a body the
+  // shared parser refuses (malformed JSON, over the size limit) never reaches the module
+  // middleware that clears it.
   app.use(
-    SIGN_IN_PROVIDER_LINK_FINISH_PATH,
+    [SIGN_IN_PROVIDER_LINK_FINISH_PATH, SSO_REAUTHENTICATION_FINISH_PATH],
     (error: unknown, _request: Request, response: Response, next: NextFunction): void => {
       response.setHeader('Set-Cookie', CLEARED_FEDERATED_RECEIPT_COOKIE);
       next(error);
@@ -380,6 +386,7 @@ export async function createGatewayApplication(
       AUTOMATIONS_PATH,
       IMPORTS_PATH,
       SIGN_IN_PROVIDER_LINK_PATH,
+      SSO_REAUTHENTICATION_PATH,
     ],
     (error: unknown, _request: Request, response: Response, next: NextFunction): void => {
       response.setHeader('Cache-Control', 'private, no-store');

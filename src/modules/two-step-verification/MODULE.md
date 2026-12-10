@@ -39,7 +39,7 @@ internal operation takes it.
   organization, so a person whose organization is withheld for want of two-step verification
   (`403 organization.mfa-required` on the organization routes) sets it up here.
 - Recent authentication is checked by identity-service on the starts and removals; its
-  `403 auth.reauthentication-required` is relayed with `details.methods` and the French title.
+  `403 auth.reauthentication-required` is relayed with `details.methods` and the English title.
 - `404 session.not-found` and `404 user.not-found` mean the session of the request ended after its
   introspection: `401 auth.session-expired`. `404 security-key.not-found` of the removal is
   relayed as is: it names the key of the path.

@@ -133,7 +133,7 @@ function linkingUnavailable(): ProblemException {
  * - Every call is made as the user and for the session the introspection returned, never ids the
  *   request names, without an organization in the internal token.
  * - identity-service decides everything: the providers configured, the recent authentication, the
- *   conflicts and the last sign-in method. Its codes are relayed with the French titles of the
+ *   conflicts and the last sign-in method. Its codes are relayed with the English titles of the
  *   public contract; `404 session.not-found` and `404 user.not-found` mean the session ended after
  *   its introspection (`401 auth.session-expired`). While identity-service does not serve these
  *   routes yet, they answer `503 upstream.unavailable` with `Retry-After`.

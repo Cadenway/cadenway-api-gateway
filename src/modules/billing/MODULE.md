@@ -46,7 +46,7 @@ Stripe session (seats, scheduled changes, Checkout, portal, sales request) is se
 decision, and Billing answers it.
 
 The public route relays only the client errors its operation declares, with their details
-(`details.version` of `412 request.version-mismatch`, titled "L’abonnement a changé entre-temps.",
+(`details.version` of `412 request.version-mismatch`, titled "The subscription changed in the meantime.",
 `details.seatsInUse` of `409 billing.seats-below-usage`, the usage of
 `409 billing.usage-exceeds-plan`), plus `409 billing.subscription-change-in-progress`,
 `billing.seats-not-adjustable`, `billing.plan-change-unavailable`, `billing.customer-missing`,

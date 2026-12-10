@@ -251,7 +251,7 @@ type SubscriptionWriteHeader =
 
 /**
  * Relays a subscription change as `relayUpstream` does, with the title its operation gives a
- * version mismatch ("L’abonnement a changé entre-temps.").
+ * version mismatch ("The subscription changed in the meantime.").
  */
 async function relayChange<TResult>(
   operationId: string,

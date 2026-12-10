@@ -1,4 +1,5 @@
-import { Module, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
+import { Module, RequestMethod, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
+import type { NextFunction, Request, Response } from 'express';
 
 import { AuthModule } from '../auth/auth.module.js';
 import { ClientsModule } from '../../clients/clients.module.js';
@@ -6,9 +7,11 @@ import { RateLimitModule } from '../rate-limit/rate-limit.module.js';
 import { identityAuthProvider } from './composition/providers/adapters/auth/identity-auth.provider.js';
 
 import { noStore } from '../../presentation/http/middleware/no-store.middleware.js';
+import { CLEARED_FEDERATED_RECEIPT_COOKIE } from '../../presentation/http/session/federated-cookies.js';
 import { AuthController } from './presentation/http/controllers/auth/auth.controller.js';
 import { ReauthenticationController } from './presentation/http/controllers/reauthentication/reauthentication.controller.js';
 import { SignInChallengeController } from './presentation/http/controllers/sign-in-challenge/sign-in-challenge.controller.js';
+import { SsoReauthenticationController } from './presentation/http/controllers/sso-reauthentication/sso-reauthentication.controller.js';
 
 import { discoverSignInMethodsProvider } from './composition/providers/use-cases/auth/discover-sign-in-methods.provider.js';
 import { signUpProvider } from './composition/providers/use-cases/auth/sign-up.provider.js';
@@ -23,6 +26,8 @@ import { inspectPasswordResetLinkProvider } from './composition/providers/use-ca
 import { confirmPasswordResetProvider } from './composition/providers/use-cases/auth/confirm-password-reset.provider.js';
 import { reauthenticateProvider } from './composition/providers/use-cases/auth/reauthenticate.provider.js';
 import { requestReauthenticationEmailCodeProvider } from './composition/providers/use-cases/auth/request-reauthentication-email-code.provider.js';
+import { startSsoReauthenticationProvider } from './composition/providers/use-cases/auth/start-sso-reauthentication.provider.js';
+import { finishSsoReauthenticationProvider } from './composition/providers/use-cases/auth/finish-sso-reauthentication.provider.js';
 import { inspectSignInChallengeProvider } from './composition/providers/use-cases/auth/inspect-sign-in-challenge.provider.js';
 import { answerSignInChallengeWithAuthenticatorAppProvider } from './composition/providers/use-cases/auth/answer-sign-in-challenge-with-authenticator-app.provider.js';
 import { answerSignInChallengeWithBackupCodeProvider } from './composition/providers/use-cases/auth/answer-sign-in-challenge-with-backup-code.provider.js';
@@ -30,11 +35,29 @@ import { getSignInChallengeSecurityKeyOptionsProvider } from './composition/prov
 import { answerSignInChallengeWithSecurityKeyProvider } from './composition/providers/use-cases/auth/answer-sign-in-challenge-with-security-key.provider.js';
 
 /**
+ * The start and finish of the re-authentication at the company SSO, whose answers are
+ * `private, no-store` (set by the gateway application).
+ */
+const SSO_REAUTHENTICATION_ROUTES = [
+  { path: 'v1/auth/reauthentication/sso', method: RequestMethod.POST },
+  { path: 'v1/auth/reauthentication/sso/finish', method: RequestMethod.POST },
+] as const;
+
+/** Expires the federated receipt cookie before the guards, so that every outcome clears it. */
+function clearFederatedReceipt(_request: Request, response: Response, next: NextFunction): void {
+  response.setHeader('Set-Cookie', CLEARED_FEDERATED_RECEIPT_COOKIE);
+  next();
+}
+
+/**
  * Class AuthRoutesModule
  *
  * @description
  * The routes of `openapi/public/auth.yaml` under `/v1/auth`: sign-up, sign-in and its two-step
- * challenge, sign-out, password reset and re-authentication. Every answer, errors included, carries `Cache-Control: no-store`.
+ * challenge, sign-out, password reset and re-authentication. Every answer, errors included,
+ * carries `Cache-Control: no-store`, but those of the re-authentication at the company SSO, which
+ * carry `private, no-store` set by the gateway application before any parser. Its finish expires
+ * the receipt cookie before its guards, so a refused request clears it too.
  * The capability owns its Identity port and imports the shared authentication and rate-limit
  * guards.
  */
@@ -55,13 +78,20 @@ import { answerSignInChallengeWithSecurityKeyProvider } from './composition/prov
     confirmPasswordResetProvider,
     reauthenticateProvider,
     requestReauthenticationEmailCodeProvider,
+    startSsoReauthenticationProvider,
+    finishSsoReauthenticationProvider,
     inspectSignInChallengeProvider,
     answerSignInChallengeWithAuthenticatorAppProvider,
     answerSignInChallengeWithBackupCodeProvider,
     getSignInChallengeSecurityKeyOptionsProvider,
     answerSignInChallengeWithSecurityKeyProvider,
   ],
-  controllers: [AuthController, SignInChallengeController, ReauthenticationController],
+  controllers: [
+    AuthController,
+    SignInChallengeController,
+    ReauthenticationController,
+    SsoReauthenticationController,
+  ],
 })
 export class AuthRoutesModule implements NestModule {
   // #region Methods
@@ -69,14 +99,22 @@ export class AuthRoutesModule implements NestModule {
    * Method configure
    *
    * @description
-   * Applies `noStore` to the routes of the module, before their guards.
+   * Applies `noStore` to the routes of the module but the SSO re-authentication ones, before
+   * their guards, and clears the receipt on the SSO re-authentication finish.
    *
    * @param {MiddlewareConsumer} consumer - Middleware registry of NestJS.
    */
   public configure(consumer: MiddlewareConsumer): void {
     consumer
       .apply(noStore)
-      .forRoutes(AuthController, SignInChallengeController, ReauthenticationController);
+      .exclude(...SSO_REAUTHENTICATION_ROUTES)
+      .forRoutes(
+        AuthController,
+        SignInChallengeController,
+        ReauthenticationController,
+        SsoReauthenticationController,
+      );
+    consumer.apply(clearFederatedReceipt).forRoutes(SSO_REAUTHENTICATION_ROUTES[1]);
   }
   // #endregion
 }

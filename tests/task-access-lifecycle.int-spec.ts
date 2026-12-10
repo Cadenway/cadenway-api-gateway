@@ -581,7 +581,7 @@ describe('the access and lifecycle routes against task-service over HTTP', () =>
     expect(response.status).toBe(429);
     expect(response.body).toEqual({
       type: 'about:blank',
-      title: 'Trop de demandes d’accès : réessayez plus tard.',
+      title: 'Too many access requests: try again later.',
       status: 429,
       code: 'access-request.limit-reached',
       details: { nextAvailableAt },
@@ -668,7 +668,7 @@ describe('the access and lifecycle routes against task-service over HTTP', () =>
     expect(response.status).toBe(404);
     expect(response.body).toEqual({
       type: 'about:blank',
-      title: 'Cette tâche a été supprimée',
+      title: 'This task has been deleted',
       status: 404,
       code: 'task.trashed',
       details: TRASHED_DETAILS,
@@ -695,7 +695,7 @@ describe('the access and lifecycle routes against task-service over HTTP', () =>
     expect(response.status).toBe(404);
     expect(response.body).toEqual({
       type: 'about:blank',
-      title: 'Cette tâche a été supprimée',
+      title: 'This task has been deleted',
       status: 404,
       code: 'task.trashed',
       details: TRASHED_DETAILS,

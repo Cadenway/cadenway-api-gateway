@@ -87,7 +87,7 @@ const GET_CASES: readonly RouteCase[] = [
     code: 'invitation-link.not-found',
     check: (response) => {
       expect(response.body).toMatchObject({
-        title: 'Ce lien d’invitation ne fonctionne plus : demandez-en un nouveau.',
+        title: 'This invitation link no longer works: ask for a new one.',
       });
     },
   },
@@ -212,7 +212,7 @@ const CREATE_CASES: readonly RouteCase[] = [
     code: 'invitation-link.replay-superseded',
     check: (response) => {
       expect(response.body).toMatchObject({
-        title: 'Ce lien d’invitation a été remplacé entre-temps : rechargez la page.',
+        title: 'This invitation link was replaced in the meantime: reload the page.',
         details: { invitationLinkId: ATELIER_NORD_LINK.id },
       });
     },

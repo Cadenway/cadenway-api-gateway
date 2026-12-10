@@ -178,7 +178,7 @@ const EMPTY_TRASH_BODY: z.ZodType<Record<string, never>> = EmptyTrashBody.strict
  * or `tasks:write` (the others), on the current organization: `CredentialGuard` answers
  * `403 auth.scope-missing`, `403 organization.not-selected` and `403 organization.mfa-required`
  * before any call, and `RateLimitGuard` counts the credential. task-service decides everything;
- * the gateway relays the client errors each public operation declares, with their French titles,
+ * the gateway relays the client errors each public operation declares, with their English titles,
  * and maps every answer to the public contract through its public validator. No success answer
  * of the contract declares an `ETag` or a `Location`, and none of their bodies has a top-level
  * `version`, so none is set.

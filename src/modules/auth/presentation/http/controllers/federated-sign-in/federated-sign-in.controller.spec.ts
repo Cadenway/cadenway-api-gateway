@@ -28,6 +28,7 @@ const OAUTH_CONTRACT_PATH = `${PATH}/providers/{provider}/callback`;
 const SAML_PATH = `${PATH}/saml/callback`;
 const CONTINUATION = `${ALLOWED_ORIGIN}/auth/federated/continue`;
 const LINK_CONTINUATION = `${ALLOWED_ORIGIN}/account/security/sign-in-providers/continue`;
+const REAUTHENTICATION_CONTINUATION = `${ALLOWED_ORIGIN}/auth/reauthentication/continue`;
 const AUTHORIZATION_URL = 'https://identity-provider.example.test/authorize';
 const STATE = 'example-state-proof'.repeat(2);
 const CODE = 'example-oauth-code';
@@ -63,6 +64,7 @@ describe('federated sign-in HTTP', () => {
     const config = testConfig({
       FEDERATED_CONTINUATION_URL: CONTINUATION,
       FEDERATED_LINK_CONTINUATION_URL: LINK_CONTINUATION,
+      FEDERATED_REAUTHENTICATION_CONTINUATION_URL: REAUTHENTICATION_CONTINUATION,
     });
     app = await createGatewayApplication(config, log, FederatedRouteTestModule);
     Object.assign(app.get(IdentityServiceClient), identity, authority);
@@ -270,6 +272,63 @@ describe('federated sign-in HTTP', () => {
     expect(logLines.join()).not.toContain(FORM_ASSERTION);
   });
 
+  it.each([{ intent: undefined }, { intent: 'link' as const }, { intent: 'sign-in' as const }])(
+    'routes a SAML receipt of purpose reauthentication to its continuation before its intent $intent',
+    async ({ intent }) => {
+      authority.completeSamlSignIn.mockResolvedValueOnce({
+        receipt: RECEIPT,
+        purpose: 'reauthentication',
+        expiresAt: new Date(Date.now() + 240_000).toISOString(),
+        ...(intent === undefined ? {} : { intent }),
+      });
+      const response = await request(server)
+        .post(SAML_PATH)
+        .set('Origin', 'https://identity-provider.example.test')
+        .set('Cookie', `__Host-cw_federated_flow=${BINDING}; __Host-cw_session=stale-session`)
+        .type('form')
+        .send({ SAMLResponse: FORM_ASSERTION, RelayState: STATE });
+
+      expect(response.status).toBe(303);
+      expectPublicResponse('post', SAML_PATH, response);
+      expect(response.headers.location).toBe(REAUTHENTICATION_CONTINUATION);
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(response.headers['referrer-policy']).toBe('no-referrer');
+      expect(response.headers['set-cookie']).toEqual([
+        `__Host-cw_federated_receipt=${RECEIPT}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=120`,
+        '__Host-cw_federated_flow=; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=0',
+      ]);
+      expect(identity.introspect).not.toHaveBeenCalled();
+      expect(response.text).not.toContain(RECEIPT);
+    },
+  );
+
+  it('refuses a receipt of an unknown purpose without redirecting or setting the receipt cookie', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    authority.completeSamlSignIn.mockResolvedValueOnce({
+      receipt: RECEIPT,
+      purpose: 'step-up',
+      expiresAt: new Date(Date.now() + 240_000).toISOString(),
+    });
+    const response = await request(server)
+      .post(SAML_PATH)
+      .set('Cookie', `__Host-cw_federated_flow=${BINDING}`)
+      .type('form')
+      .send({ SAMLResponse: FORM_ASSERTION, RelayState: STATE });
+
+    expect(response.status).toBe(422);
+    expectPublicResponse('post', SAML_PATH, response);
+    expect(response.body).toMatchObject({ code: 'auth.federated-sign-in-refused' });
+    expect(response.headers.location).toBeUndefined();
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.headers['cache-control']).toBe('private, no-store');
+    expect(warn).toHaveBeenCalledWith('federated receipt of an unknown purpose refused');
+    const logged = JSON.stringify([warn.mock.calls, logLines]);
+    warn.mockRestore();
+    for (const value of [RECEIPT, BINDING, STATE]) {
+      expect(logged).not.toContain(value);
+    }
+  });
+
   it.each([
     `SAMLResponse=${encodeURIComponent(FORM_ASSERTION)}&RelayState=${STATE}&RelayState=${STATE}`,
     `SAMLResponse=${encodeURIComponent(FORM_ASSERTION)}&RelayState=${STATE}&__proto__=x`,
@@ -434,6 +493,7 @@ describe('federated sign-in HTTP', () => {
 describe('federated callbacks without a link continuation', () => {
   const authority = {
     completeOAuthSignIn: vi.fn<FederatedSignInAuthority['completeOAuthSignIn']>(),
+    completeSamlSignIn: vi.fn<FederatedSignInAuthority['completeSamlSignIn']>(),
   };
   const logLines: string[] = [];
   let app: NestExpressApplication;
@@ -486,6 +546,35 @@ describe('federated callbacks without a link continuation', () => {
     const logged = JSON.stringify([warn.mock.calls, logLines]);
     warn.mockRestore();
     for (const value of [RECEIPT, BINDING, CODE, STATE]) {
+      expect(logged).not.toContain(value);
+    }
+  });
+
+  it('refuses a re-authentication receipt while its continuation is unset, without the receipt cookie', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    authority.completeSamlSignIn.mockResolvedValueOnce({
+      receipt: RECEIPT,
+      purpose: 'reauthentication',
+      expiresAt: new Date(Date.now() + 240_000).toISOString(),
+    });
+    const response = await request(server)
+      .post(SAML_PATH)
+      .set('Cookie', `__Host-cw_federated_flow=${BINDING}`)
+      .type('form')
+      .send({ SAMLResponse: FORM_ASSERTION, RelayState: STATE });
+
+    expect(response.status).toBe(422);
+    expectPublicResponse('post', SAML_PATH, response);
+    expect(response.body).toMatchObject({ code: 'auth.federated-sign-in-refused' });
+    expect(response.headers.location).toBeUndefined();
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(
+      { purpose: 'reauthentication' },
+      'federated re-authentication receipt refused: no re-authentication continuation is configured',
+    );
+    const logged = JSON.stringify([warn.mock.calls, logLines]);
+    warn.mockRestore();
+    for (const value of [RECEIPT, BINDING, STATE]) {
       expect(logged).not.toContain(value);
     }
   });

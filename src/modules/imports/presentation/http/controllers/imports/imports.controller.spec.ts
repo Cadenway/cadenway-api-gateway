@@ -562,7 +562,7 @@ describe('import routes', () => {
         status: 403,
         code: 'access.role-insufficient',
       });
-      expect(response.body).toMatchObject({ title: 'Vous n’avez pas les droits nécessaires.' });
+      expect(response.body).toMatchObject({ title: 'You do not have the required rights.' });
     });
 
     it('relays import.already-active with the active import', async () => {
@@ -579,7 +579,7 @@ describe('import routes', () => {
         code: 'import.already-active',
       });
       expect(response.body).toMatchObject({
-        title: 'Un import est déjà en cours.',
+        title: 'An import is already in progress.',
         details: { importId: IMPORT_ID },
       });
     });

@@ -166,7 +166,7 @@ const GET_SPACE_OVERVIEW_PROBLEMS: AcceptedProblems = {
  * `CredentialGuard` answers `403 auth.scope-missing`, `403 organization.not-selected` and
  * `403 organization.mfa-required` before any call, and `RateLimitGuard` counts the credential.
  * task-service decides everything; the gateway relays the client errors each public operation
- * declares, with their French titles, and maps every answer to the public contract through its
+ * declares, with their English titles, and maps every answer to the public contract through its
  * public validator.
  */
 @Controller('v1')

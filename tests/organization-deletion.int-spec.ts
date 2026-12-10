@@ -403,7 +403,7 @@ describe('deletion of an organization through the public gateway', () => {
       expect(response.status).toBe(409);
       expect(response.body).toMatchObject({
         code: 'organization.deletion-scheduled',
-        title: 'La suppression de cette organisation est déjà programmée.',
+        title: 'The deletion of this organization is already scheduled.',
         details: { deleteAt: SCHEDULED.deleteAt },
       });
     });
@@ -470,7 +470,7 @@ describe('deletion of an organization through the public gateway', () => {
       expect(response.status).toBe(404);
       expect(response.body).toMatchObject({
         code: 'organization-deletion.not-found',
-        title: 'Cette suppression n’est plus annulable.',
+        title: 'This deletion can no longer be cancelled.',
       });
       expect(callsTo('organization')).toHaveLength(1);
     });

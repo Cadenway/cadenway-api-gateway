@@ -392,7 +392,7 @@ const ORGANIZATION_PRECONDITION_ROUTES = ROUTES.filter((route) =>
   ['getTask', 'getTaskDetail', 'updateTask'].includes(route.call),
 );
 
-describe('routes of the tasks, the labels, "Mes tâches" and "Accueil"', () => {
+describe('routes of the tasks, the labels, "My tasks" and "Home"', () => {
   let identity: FakeIdentity;
   let application: RouteApplication;
 
@@ -560,7 +560,7 @@ describe('routes of the tasks, the labels, "Mes tâches" and "Accueil"', () => {
     });
 
     expect(response.body).toMatchObject({
-      title: 'Cette tâche a été supprimée',
+      title: 'This task has been deleted',
       status: 404,
       code: 'task.trashed',
       details: TRASHED_DETAILS,
@@ -691,7 +691,7 @@ describe('routes of the tasks, the labels, "Mes tâches" and "Accueil"', () => {
     expect(response.body).not.toHaveProperty('internalScore');
   });
 
-  it('reads "Mes tâches" for the user of a personal API token, never one the request names', async () => {
+  it('reads "My tasks" for the user of a personal API token, never one the request names', async () => {
     await runRouteCase(application, identity, {
       name: 'my tasks with a token',
       method: 'get',

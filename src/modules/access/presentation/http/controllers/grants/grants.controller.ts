@@ -182,7 +182,7 @@ const REMOVE_LIST_GRANT_PROBLEMS: AcceptedProblems = {
  * `403 auth.scope-missing`, `403 organization.not-selected` and `403 organization.mfa-required`
  * before any call, and `RateLimitGuard` counts the credential. task-service decides who manages a
  * grant and every rule of one; the gateway relays the client errors each public operation
- * declares, with their French titles, and maps every answer to the public contract through its
+ * declares, with their English titles, and maps every answer to the public contract through its
  * public validator. A change answers the version of the space or the list as `ETag`, which the
  * `Grant` does not carry.
  */
