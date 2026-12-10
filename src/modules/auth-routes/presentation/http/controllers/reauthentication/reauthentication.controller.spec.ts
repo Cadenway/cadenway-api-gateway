@@ -169,7 +169,7 @@ const CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Mot de passe incorrect.',
+        title: 'Incorrect password.',
         status: 422,
         code: 'auth.password-incorrect',
         details: { remainingAttempts: 3 },
@@ -337,7 +337,7 @@ const CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Confirmez votre identité pour continuer.',
+        title: 'Confirm your identity to continue.',
         status: 403,
         code: 'auth.reauthentication-required',
         details: { methods: ['authenticator-app'] },
@@ -356,7 +356,7 @@ const CASES: readonly RouteCase[] = [
     code: 'auth.two-step-not-enabled',
     check: (response) => {
       expect(response.body).toMatchObject({
-        title: 'Activez d’abord la vérification en deux étapes.',
+        title: 'Turn on two-step verification first.',
       });
     },
   },
@@ -375,7 +375,7 @@ const CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Code incorrect ou déjà utilisé.',
+        title: 'Incorrect or already used code.',
         status: 422,
         code: 'auth.two-step-code-invalid',
         details: { remainingAttempts: 4 },
@@ -397,7 +397,7 @@ const CASES: readonly RouteCase[] = [
     check: (response) => {
       expectRetryAfterAtMost(response, 900);
       expect(response.body).toMatchObject({
-        title: 'Trop de tentatives échouées : réessayez dans 15 minutes.',
+        title: 'Too many failed attempts: try again in 15 minutes.',
       });
     },
   },

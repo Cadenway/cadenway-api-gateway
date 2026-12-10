@@ -861,7 +861,7 @@ describe('the task core routes against task-service over HTTP', () => {
     );
 
     expect(response.status).toBe(404);
-    expect(response.body).toMatchObject({ code: 'task.not-found', title: 'Tâche introuvable.' });
+    expect(response.body).toMatchObject({ code: 'task.not-found', title: 'Task not found.' });
     expect(integrationCalls).toHaveLength(0);
   });
 
@@ -899,7 +899,7 @@ describe('the task core routes against task-service over HTTP', () => {
     ]);
   });
 
-  it('relays If-Match on a change, and a stale version as 412 with its French title', async () => {
+  it('relays If-Match on a change, and a stale version as 412 with its English title', async () => {
     taskService('patch', '/internal/v1/tasks/CAD-482', () =>
       HttpResponse.json(
         {
@@ -923,7 +923,7 @@ describe('the task core routes against task-service over HTTP', () => {
     expect(response.status).toBe(412);
     expect(response.body).toMatchObject({
       code: 'request.version-mismatch',
-      title: 'Ces informations ont été modifiées entre-temps : rechargez la page.',
+      title: 'This information changed in the meantime: reload the page.',
       details: { version: 14 },
     });
     expect(taskCalls[0]?.headers.get('If-Match')).toBe('"12"');
@@ -1269,7 +1269,7 @@ describe('the task core routes against task-service over HTTP', () => {
     );
 
     expect(response.status).toBe(404);
-    expect(response.body).toMatchObject({ code: 'task.not-found', title: 'Tâche introuvable.' });
+    expect(response.body).toMatchObject({ code: 'task.not-found', title: 'Task not found.' });
   });
 
   it('refuses a write of a token holding tasks:read only, without calling task-service', async () => {

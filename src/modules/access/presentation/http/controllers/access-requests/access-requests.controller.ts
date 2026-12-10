@@ -142,7 +142,7 @@ const REFUSE_ACCESS_REQUEST_BODY: z.ZodType<Record<string, never>> =
  * before any call, and `RateLimitGuard` counts the credential and answers
  * `429 rate-limit.exceeded` before any call. task-service decides whether a request is stored,
  * who answers it and the grant an approval gives; the gateway relays the client errors each
- * public operation declares, with their French titles, and maps every answer to the public
+ * public operation declares, with their English titles, and maps every answer to the public
  * contract through its public validator.
  */
 @Controller('v1')

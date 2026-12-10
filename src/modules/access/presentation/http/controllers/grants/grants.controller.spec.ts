@@ -272,7 +272,7 @@ const EXPLICIT_CASES: readonly RouteCase[] = [
     },
   },
   {
-    name: 'PUT /v1/spaces/{spaceId}/grants/{userId} relays 422 access.grantee-invalid with its French title and details.userId',
+    name: 'PUT /v1/spaces/{spaceId}/grants/{userId} relays 422 access.grantee-invalid with its English title and details.userId',
     method: 'put',
     path: '/v1/spaces/{spaceId}/grants/{userId}',
     url: `/v1/spaces/${SPACE_ID}/grants/${USER_ID}`,
@@ -286,7 +286,7 @@ const EXPLICIT_CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Cette personne ne fait pas partie de l’organisation : invitez-la d’abord.',
+        title: 'This person is not part of the organization: invite them first.',
         status: 422,
         code: 'access.grantee-invalid',
         details: { userId: USER_ID },
@@ -308,7 +308,7 @@ const EXPLICIT_CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Il faut le droit « Peut modifier » pour cette action.',
+        title: 'This action requires the “Can edit” right.',
         status: 403,
         code: 'access.role-insufficient',
         details: { role: 'view', requiredRole: 'edit' },

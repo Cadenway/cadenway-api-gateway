@@ -278,7 +278,7 @@ const CASES: readonly RouteCase[] = [
     check: (response, { organization }) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Ce jeton n’a pas la portée nécessaire pour cette requête.',
+        title: 'This token does not have the scope this request needs.',
         status: 403,
         code: 'auth.scope-missing',
         detail: 'The personal API token lacks a scope this route requires.',
@@ -312,7 +312,7 @@ const CASES: readonly RouteCase[] = [
       expect(response.headers['retry-after']).toBe('17');
       expect(response.headers.ratelimit).toBeUndefined();
       expect(response.body).toMatchObject({
-        title: 'Trop de requêtes : réessayez dans un instant.',
+        title: 'Too many requests: try again in a moment.',
       });
       expect(organization.listMembers).not.toHaveBeenCalled();
     },
@@ -399,7 +399,7 @@ const CASES: readonly RouteCase[] = [
     status: 401,
     code: 'auth.api-token-invalid',
     check: (response, { identity, organization }) => {
-      expect(response.body).toMatchObject({ title: 'Jeton d’API invalide, expiré ou révoqué.' });
+      expect(response.body).toMatchObject({ title: 'Invalid, expired or revoked API token.' });
       expect(identity.introspectApiToken).toHaveBeenCalledTimes(1);
       expect(organization.getMember).not.toHaveBeenCalled();
     },
@@ -416,7 +416,7 @@ const CASES: readonly RouteCase[] = [
     status: 403,
     code: 'organization.role-forbidden',
     check: (response) => {
-      expect(response.body).toMatchObject({ title: 'Votre rôle ne permet pas cette action.' });
+      expect(response.body).toMatchObject({ title: 'Your role does not allow this action.' });
     },
   },
   {
@@ -429,7 +429,7 @@ const CASES: readonly RouteCase[] = [
     status: 404,
     code: 'member.not-found',
     check: (response) => {
-      expect(response.body).toMatchObject({ title: 'Membre introuvable.' });
+      expect(response.body).toMatchObject({ title: 'Member not found.' });
     },
   },
   {
@@ -561,7 +561,7 @@ const CASES: readonly RouteCase[] = [
     code: 'request.version-mismatch',
     check: (response) => {
       expect(response.body).toMatchObject({
-        title: 'Ces informations ont été modifiées entre-temps : rechargez la page.',
+        title: 'This information changed in the meantime: reload the page.',
         details: { version: 2 },
       });
     },
@@ -728,7 +728,7 @@ describe('routes of /v1/members', () => {
     });
   });
 
-  describe('the column "Deux étapes" of the members', () => {
+  describe('the two-step verification column of the members', () => {
     it('passes twoStepVerificationEnabled on, member by member, when organization-service sends it', async () => {
       const page: typeof PAGE = {
         ...PAGE,
@@ -817,7 +817,7 @@ describe('routes of /v1/members', () => {
     });
   });
 
-  describe('the column "Activité" of the members', () => {
+  describe('the activity column of the members', () => {
     it('passes lastActiveAt on, member by member and null included, as organization-service sends it to an owner or an admin', async () => {
       const page: typeof PAGE = {
         ...PAGE,
@@ -1337,7 +1337,7 @@ describe('routes of /v1/members', () => {
 
         expect(response.body).toEqual({
           type: 'about:blank',
-          title: 'Trop de requêtes : réessayez dans un instant.',
+          title: 'Too many requests: try again in a moment.',
           status: 429,
           code: 'rate-limit.exceeded',
           detail:
@@ -1432,7 +1432,7 @@ describe('routes of /v1/members', () => {
         code: 'organization.not-selected',
       });
 
-      expect(response.body).toMatchObject({ title: 'Choisissez une organisation pour continuer.' });
+      expect(response.body).toMatchObject({ title: 'Choose an organization to continue.' });
       expect(application.organization.listMembers).not.toHaveBeenCalled();
       expect(application.counter.consume).not.toHaveBeenCalled();
     });

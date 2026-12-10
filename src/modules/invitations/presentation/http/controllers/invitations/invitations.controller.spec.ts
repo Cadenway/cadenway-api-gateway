@@ -138,7 +138,7 @@ const BUDGET_AVAILABLE_AT: string = new Date(Date.now() + 900_000).toISOString()
  *
  * @description
  * The public answer to a keyed batch refused by the replay record budget: the reason phrase of
- * `429` as title (the contract gives the code no French one) and `details.nextAvailableAt` only.
+ * `429` as title (the contract gives the code no title of its own) and `details.nextAvailableAt` only.
  *
  * @type {Readonly<Record<string, unknown>>}
  */
@@ -628,7 +628,7 @@ const CASES: readonly RouteCase[] = [
     status: 403,
     code: 'organization.role-forbidden',
     check: (response) => {
-      expect(response.body).toMatchObject({ title: 'Votre rôle ne permet pas cette action.' });
+      expect(response.body).toMatchObject({ title: 'Your role does not allow this action.' });
       expect(response.headers['cache-control']).toBe('private, no-store');
     },
   },
@@ -656,7 +656,7 @@ const CASES: readonly RouteCase[] = [
     status: 404,
     code: 'invitation.not-found',
     check: (response) => {
-      expect(response.body).toMatchObject({ title: 'Invitation introuvable.' });
+      expect(response.body).toMatchObject({ title: 'Invitation not found.' });
     },
   },
   {
@@ -819,7 +819,7 @@ const CASES: readonly RouteCase[] = [
     status: 404,
     code: 'invitation.not-found',
     check: (response) => {
-      expect(response.body).toMatchObject({ title: 'Invitation introuvable.' });
+      expect(response.body).toMatchObject({ title: 'Invitation not found.' });
     },
   },
   {
@@ -952,7 +952,7 @@ const CASES: readonly RouteCase[] = [
     code: 'upstream.failed',
   },
   {
-    name: 'POST /v1/invitations relays 429 invitation.daily-limit-reached with its French title, the emails left and Retry-After',
+    name: 'POST /v1/invitations relays 429 invitation.daily-limit-reached with its English title, the emails left and Retry-After',
     method: 'post',
     path: '/v1/invitations',
     url: '/v1/invitations',
@@ -969,7 +969,7 @@ const CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Limite d’invitations atteinte pour aujourd’hui : réessayez plus tard.',
+        title: 'Invitation limit reached for today: try again later.',
         status: 429,
         code: 'invitation.daily-limit-reached',
         details: { remaining: 1, nextAvailableAt: NEXT_AVAILABLE_AT },
@@ -994,7 +994,7 @@ const CASES: readonly RouteCase[] = [
     absentHeaders: ['Retry-After'],
   },
   {
-    name: 'POST /v1/invitations/{invitationId}/resend relays 429 invitation.resend-throttled with its French title and Retry-After',
+    name: 'POST /v1/invitations/{invitationId}/resend relays 429 invitation.resend-throttled with its English title and Retry-After',
     method: 'post',
     path: '/v1/invitations/{invitationId}/resend',
     url: `${INVITATION_URL}/resend`,
@@ -1010,7 +1010,7 @@ const CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Cette invitation vient d’être renvoyée : réessayez dans une heure.',
+        title: 'This invitation was just resent: try again in an hour.',
         status: 429,
         code: 'invitation.resend-throttled',
         details: { resendAvailableAt: RESEND_AVAILABLE_AT },
@@ -1019,7 +1019,7 @@ const CASES: readonly RouteCase[] = [
     },
   },
   {
-    name: 'POST /v1/invitations/{invitationId}/resend relays 429 invitation.daily-limit-reached with its French title, no email left and Retry-After',
+    name: 'POST /v1/invitations/{invitationId}/resend relays 429 invitation.daily-limit-reached with its English title, no email left and Retry-After',
     method: 'post',
     path: '/v1/invitations/{invitationId}/resend',
     url: `${INVITATION_URL}/resend`,
@@ -1036,7 +1036,7 @@ const CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Limite d’invitations atteinte pour aujourd’hui : réessayez plus tard.',
+        title: 'Invitation limit reached for today: try again later.',
         status: 429,
         code: 'invitation.daily-limit-reached',
         details: { remaining: 0, nextAvailableAt: NEXT_AVAILABLE_AT },

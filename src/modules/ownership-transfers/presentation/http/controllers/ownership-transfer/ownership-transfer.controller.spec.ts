@@ -96,7 +96,7 @@ const GET_CASES: readonly RouteCase[] = [
     status: 404,
     code: 'ownership-transfer.not-found',
     check: (response) => {
-      expect(response.body).toMatchObject({ title: 'Aucun transfert de propriété en attente.' });
+      expect(response.body).toMatchObject({ title: 'No pending transfer of ownership.' });
     },
   },
   {
@@ -226,7 +226,7 @@ const POST_CASES: readonly RouteCase[] = [
     code: 'auth.reauthentication-required',
     check: (response, { organization }) => {
       expect(response.body).toMatchObject({
-        title: 'Confirmez votre identité pour continuer.',
+        title: 'Confirm your identity to continue.',
         details: { methods: ['password', 'authenticator-app'] },
       });
       expect(organization.requestOwnershipTransfer).not.toHaveBeenCalled();
@@ -302,7 +302,7 @@ const POST_CASES: readonly RouteCase[] = [
     code: 'ownership-transfer.recipient-ineligible',
     check: (response) => {
       expect(response.body).toMatchObject({
-        title: 'Seuls un administrateur ou un membre peuvent devenir propriétaire.',
+        title: 'Only an administrator or a member can become the owner.',
         details: { role: 'guest' },
       });
     },

@@ -326,22 +326,22 @@ describe('routes of /v1/auth', () => {
     );
 
     it.each([
-      [409, 'auth.email-taken', {}, 'Un compte existe déjà avec cette adresse.'],
-      [422, 'auth.terms-not-accepted', {}, 'Acceptez les conditions pour créer votre compte.'],
+      [409, 'auth.email-taken', {}, 'An account already uses this address.'],
+      [422, 'auth.terms-not-accepted', {}, 'Accept the terms to create your account.'],
       [
         422,
         'auth.password-too-short',
         { minLength: 12 },
-        'Le mot de passe doit compter 12 caractères minimum.',
+        'The password must have at least 12 characters.',
       ],
       [
         422,
         'auth.password-compromised',
         {},
-        'Ce mot de passe figure parmi des mots de passe divulgués : choisissez-en un autre.',
+        'This password appears among leaked passwords: choose another one.',
       ],
     ] as const)(
-      'answers %i %s with the French title and the details of identity-service',
+      'answers %i %s with the English title and the details of identity-service',
       async (status, code, details, title) => {
         identity.signUp.mockRejectedValue(identityProblem(status, code, details));
 
@@ -375,7 +375,7 @@ describe('routes of /v1/auth', () => {
       expect(response.headers['retry-after']).toBe('22');
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Un code vient d’être envoyé : patientez avant d’en demander un nouveau.',
+        title: 'A code was just sent: wait before asking for a new one.',
         status: 429,
         code: 'auth.code-throttled',
         details: { resendAvailableAt: '2026-11-08T13:07:21.200Z' },
@@ -501,7 +501,7 @@ describe('routes of /v1/auth', () => {
     });
 
     it.each(['auth.code-invalid', 'auth.code-expired'])(
-      'answers 422 %s with the one French line of a refused code',
+      'answers 422 %s with the one English title of a refused code',
       async (code) => {
         identity[operation].mockRejectedValue(identityProblem(422, code));
 
@@ -515,7 +515,7 @@ describe('routes of /v1/auth', () => {
         expect(response.headers['set-cookie']).toBeUndefined();
         expect(response.body).toEqual({
           type: 'about:blank',
-          title: 'Code incorrect ou expiré : vérifiez le dernier e-mail reçu.',
+          title: 'Incorrect or expired code: check the latest email you received.',
           status: 422,
           code,
         });
@@ -588,7 +588,7 @@ describe('routes of /v1/auth', () => {
       expect(identity.verifySignUp.mock.calls[0]?.[0]).not.toHaveProperty('password');
     });
 
-    it('answers 422 auth.sign-up-replaced with its French title and no session', async () => {
+    it('answers 422 auth.sign-up-replaced with its English title and no session', async () => {
       identity.verifySignUp.mockRejectedValue(identityProblem(422, 'auth.sign-up-replaced'));
 
       const response: request.Response = await post(
@@ -604,8 +604,7 @@ describe('routes of /v1/auth', () => {
       expect(response.headers['set-cookie']).toBeUndefined();
       expect(response.body).toEqual({
         type: 'about:blank',
-        title:
-          'Une autre inscription a été faite avec cette adresse : recommencez votre inscription.',
+        title: 'Another sign-up was made with this address: start your sign-up again.',
         status: 422,
         code: 'auth.sign-up-replaced',
       });
@@ -769,7 +768,7 @@ describe('routes of /v1/auth', () => {
       expect(response.status).toBe(422);
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'E-mail ou mot de passe incorrect.',
+        title: 'Incorrect email or password.',
         status: 422,
         code: 'auth.invalid-credentials',
         details: { remainingAttempts: 3 },
@@ -788,7 +787,7 @@ describe('routes of /v1/auth', () => {
       expect(response.headers['retry-after']).toBe('900');
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Trop de tentatives échouées.',
+        title: 'Too many failed attempts.',
         status: 429,
         code: 'auth.account-locked',
         details: { lockedUntil: '2026-11-08T13:22:00Z' },
@@ -806,7 +805,7 @@ describe('routes of /v1/auth', () => {
       expect(response.status).toBe(403);
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Confirmez votre adresse e-mail pour vous connecter.',
+        title: 'Confirm your email address to sign in.',
         status: 403,
         code: 'auth.email-not-verified',
       });
@@ -1157,7 +1156,7 @@ describe('routes of /v1/auth', () => {
         expect(response.status).toBe(429);
         expect(response.body).toEqual({
           type: 'about:blank',
-          title: 'Trop de requêtes : réessayez dans un instant.',
+          title: 'Too many requests: try again in a moment.',
           status: 429,
           code: 'rate-limit.exceeded',
           detail: 'Too many requests from this client; retry after the delay of Retry-After.',
@@ -1428,7 +1427,7 @@ const RECOVERY_CASES: readonly RouteCase[] = [
     code: 'auth.reset-throttled',
     check: (response) => {
       expect(response.body).toMatchObject({
-        title: 'Un lien vient d’être envoyé : patientez avant d’en demander un nouveau.',
+        title: 'A link was just sent: wait before asking for a new one.',
       });
       const body = response.body as { details?: { resendAvailableAt?: unknown } };
       expect(typeof body.details?.resendAvailableAt).toBe('string');
@@ -1515,7 +1514,7 @@ const RECOVERY_CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Ce lien a expiré',
+        title: 'This link has expired',
         status: 422,
         code: 'auth.reset-link-expired',
       });
@@ -1612,16 +1611,16 @@ const RECOVERY_CASES: readonly RouteCase[] = [
   },
   ...(
     [
-      ['auth.reset-link-expired', {}, 'Ce lien a expiré'],
+      ['auth.reset-link-expired', {}, 'This link has expired'],
       [
         'auth.password-too-short',
         { minLength: 12 },
-        'Le mot de passe doit compter 12 caractères minimum.',
+        'The password must have at least 12 characters.',
       ],
       [
         'auth.password-compromised',
         {},
-        'Ce mot de passe figure parmi des mots de passe divulgués : choisissez-en un autre.',
+        'This password appears among leaked passwords: choose another one.',
       ],
     ] as const
   ).map(([code, details, title]): RouteCase => ({

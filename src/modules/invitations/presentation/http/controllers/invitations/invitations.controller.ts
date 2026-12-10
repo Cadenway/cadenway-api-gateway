@@ -74,7 +74,7 @@ const ORGANIZATION_PROBLEMS: AcceptedProblems = {
  * `details.remaining`, `details.nextAvailableAt` and `Retry-After`, and
  * `429 invitation.keyed-batch-limit-reached` when a batch with a new `Idempotency-Key` finds the
  * replay record budget of the organization used up, with `details.nextAvailableAt` and
- * `Retry-After`. The contract gives that code no French title: it keeps the reason phrase of its
+ * `Retry-After`. The contract gives that code no title of its own: it keeps the reason phrase of its
  * status. Only a keyed batch answers it, but both internal routes declare it, so the unkeyed
  * relay accepts it too rather than turning a declared public `429` into a `503`.
  *
@@ -93,7 +93,7 @@ const INVITE_PROBLEMS: AcceptedProblems = {
  * answers as they are: those of `INVITE_PROBLEMS`, and the refusals of the key,
  * `409 idempotency.request-in-progress` (an equivalent request with the key is still running) and
  * `422 idempotency.key-reused` (the key went with another body). The contract gives them no
- * French title: they keep the reason phrase of their status, as on the other keyed routes.
+ * English title: they keep the reason phrase of their status, as on the other keyed routes.
  *
  * @type {AcceptedProblems}
  */

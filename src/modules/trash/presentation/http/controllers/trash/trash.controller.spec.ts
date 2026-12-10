@@ -241,7 +241,7 @@ describe('routes of /v1/tasks/{taskKey}/trash and /v1/trash', () => {
       code: 'task.trashed',
     });
 
-    expect(response.body).toMatchObject({ title: 'Cette tâche a été supprimée' });
+    expect(response.body).toMatchObject({ title: 'This task has been deleted' });
     expect((response.body as { details?: unknown }).details).toEqual(TASK_TRASHED_DETAILS);
   });
 

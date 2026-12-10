@@ -435,7 +435,7 @@ const CASES: readonly RouteCase[] = [
     },
   }),
   post(`${BASE}/inspection`, {
-    name: 'POST inspection relays 422 auth.challenge-expired with its French title',
+    name: 'POST inspection relays 422 auth.challenge-expired with its English title',
     body: { token: CHALLENGE_TOKEN },
     arrange: ({ identity }) =>
       identity.inspectSignInChallenge.mockRejectedValue(
@@ -445,7 +445,7 @@ const CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'La vérification a expiré : connectez-vous de nouveau.',
+        title: 'The verification expired: sign in again.',
         status: 422,
         code: 'auth.challenge-expired',
       });
@@ -567,7 +567,7 @@ const CASES: readonly RouteCase[] = [
       },
     }),
     post(answer.path, {
-      name: `POST ${answer.path} relays 429 auth.two-step-locked with Retry-After and its French title`,
+      name: `POST ${answer.path} relays 429 auth.two-step-locked with Retry-After and its English title`,
       body: answer.body,
       arrange: ({ identity }) =>
         identity[answer.method].mockRejectedValue(
@@ -577,7 +577,7 @@ const CASES: readonly RouteCase[] = [
       check: (response) => {
         expect(response.body).toMatchObject({
           code: 'auth.two-step-locked',
-          title: 'Trop de tentatives échouées : réessayez dans 15 minutes.',
+          title: 'Too many failed attempts: try again in 15 minutes.',
         });
         const retryAfter: number = Number(response.headers['retry-after']);
         expect(retryAfter).toBeGreaterThan(890);

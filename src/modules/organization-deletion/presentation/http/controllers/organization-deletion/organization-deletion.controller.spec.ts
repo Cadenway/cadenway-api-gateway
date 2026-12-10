@@ -341,7 +341,7 @@ const SCHEDULE_CASES: readonly RouteCase[] = [
     code: 'auth.reauthentication-required',
     check: (response, { organization }) => {
       expect(response.body).toMatchObject({
-        title: 'Confirmez votre identité pour continuer.',
+        title: 'Confirm your identity to continue.',
         details: { methods: ['password'] },
       });
       expect(organization.scheduleOrganizationDeletion).not.toHaveBeenCalled();
@@ -372,7 +372,7 @@ const SCHEDULE_CASES: readonly RouteCase[] = [
     code: 'organization.deletion-scheduled',
     check: (response) => {
       expect(response.body).toMatchObject({
-        title: 'La suppression de cette organisation est déjà programmée.',
+        title: 'The deletion of this organization is already scheduled.',
         details: { deleteAt: SCHEDULED.deleteAt },
       });
     },
@@ -416,7 +416,7 @@ const SCHEDULE_CASES: readonly RouteCase[] = [
     code: 'request.version-mismatch',
   },
   {
-    name: 'POST relays 422 organization.deletion-confirmation-mismatch with its French title',
+    name: 'POST relays 422 organization.deletion-confirmation-mismatch with its English title',
     method: 'post',
     path: DELETION_PATH,
     url: DELETION_PATH,
@@ -427,7 +427,7 @@ const SCHEDULE_CASES: readonly RouteCase[] = [
     code: 'organization.deletion-confirmation-mismatch',
     check: (response) => {
       expect(response.body).toMatchObject({
-        title: 'Saisissez le nom exact de l’organisation pour confirmer.',
+        title: 'Type the exact name of the organization to confirm.',
       });
     },
   },

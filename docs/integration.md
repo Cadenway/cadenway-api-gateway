@@ -87,7 +87,7 @@ SameSite=Lax`, plus `Max-Age` (the seconds until `session.expiresAt`) for a pers
   `ETag`. A route that sends a code answers `202`, one that signs in `200`, the sign-out `204`.
 - **Errors** (`src/problems/`): an internal client error is answered with its `code` and its
   `details` (without `service`) when the public operation declares that status and code, under the
-  French title the gateway owns for the codes the web application shows as is; a
+  English title the gateway owns for the codes the web application shows as is; a
   `429` gets `Retry-After` from `details.lockedUntil`, `details.resendAvailableAt` or
   `details.nextAvailableAt`. A refused
   internal token (`401`, or `403` refusing the issuer, the actor or the organization) is
@@ -133,7 +133,7 @@ re-authentication, the password, the address, the deletion and the open sessions
   after the introspection, answers `403 organization.not-selected`.
 - **Recent authentication.** identity-service decides it: the change of address, the deletion and
   the creation of a personal API token relay its `403 auth.reauthentication-required` with
-  `details.methods` and the French title of the contract.
+  `details.methods` and the English title of the contract.
 - **Deletion.** The `202` clears the session cookie (`Max-Age=0`): identity-service has revoked
   every session and token of the account. A refused deletion leaves the cookie.
 - **Answers.** `passwordChangedAt` is passed on in `CurrentUser` when identity-service sends it,
@@ -223,7 +223,7 @@ an organization and its withheld organization.
   (present for the owner and the admins only) are passed on as the services send them. The
   WebAuthn options identity-service builds and the answers the browser sends are passed on whole,
   members the contract does not list included.
-- **Problems.** The ten new codes have their French titles in `PROBLEM_TITLES`:
+- **Problems.** The ten new codes have their English titles in `PROBLEM_TITLES`:
   `auth.challenge-expired`, `auth.two-step-code-invalid`, `auth.security-key-refused`,
   `auth.two-step-locked`, `auth.two-step-not-enabled`, `auth.two-step-setup-expired`,
   `auth.security-key-limit-reached`, `auth.mfa-required-by-organization`,
@@ -243,9 +243,10 @@ Fixed for phase P2a of the integration plan, and open to revision by the maintai
   `Content-Type: application/json` on every unsafe route of `openapi/public/auth.yaml`, signed in
   or not, so that another site cannot sign a browser in to an account it chose. The contract
   declares `403 auth.csrf-rejected` on every one of them since `@cadenway/contracts` 0.3.1.
-- **French titles.** The gateway owns the mapping from an error `code` to the French `title` of
-  the public problem, for the codes the web application shows as is (`src/problems/public-problem.ts`,
-  checked against the examples of the contract); the other codes keep the English reason phrase.
+- **English titles.** The gateway owns the mapping from an error `code` to the English `title` of
+  the public problem the contract gives it (`src/problems/public-problem.ts`, checked against the
+  examples of the contract); the other codes keep the English reason phrase. The web application
+  shows its own copy, its `fr` translation included, chosen by the `code`.
 - **Sign-out on a failure.** When identity-service cannot revoke the session, the sign-out answers
   `503` and keeps the cookie, so that it can be retried rather than leave an active session the
   browser no longer knows.
@@ -322,21 +323,21 @@ Phase P2b of the integration plan and its security follow-ups, `@cadenway/contra
     then share one overflow window. A burst of bad tokens sent concurrently can pass the 10
     failures by the requests it keeps in flight, once per window (see the rate-limit
     `MODULE.md`).
-- **Errors.** Each route answers the client errors its operation declares, with the French title
+- **Errors.** Each route answers the client errors its operation declares, with the English title
   of the contract; any other is `503 upstream.failed`. On a route about one member or invitation,
   `404 organization.not-found` (the caller left the organization) answers the
   `404 member.not-found` or `404 invitation.not-found` the operation declares. On the choice of
   organization, `404 session.not-found` answers `401 auth.session-expired`. `ETag` comes from the
   `version` of the answer; `If-Match` is relayed unchanged unless blank (see Gateway Patterns).
 - **Invitation emails.** organization-service limits them; the gateway relays its refusals with
-  their French titles, their `details` and `Retry-After`, the seconds until the instant of the
+  their English titles, their `details` and `Retry-After`, the seconds until the instant of the
   details, rounded up:
-  - `POST /v1/invitations`: `429 invitation.daily-limit-reached` ("Limite d’invitations atteinte
-    pour aujourd’hui : réessayez plus tard."), with `details.remaining` and
+  - `POST /v1/invitations`: `429 invitation.daily-limit-reached` ("Invitation limit reached for
+    today: try again later."), with `details.remaining` and
     `details.nextAvailableAt`, when the batch needs more of the 100 invitation emails an
     organization may cause in any 24 hours than remain;
-  - `POST /v1/invitations/{invitationId}/resend`: `429 invitation.resend-throttled` ("Cette
-    invitation vient d’être renvoyée : réessayez dans une heure."), with
+  - `POST /v1/invitations/{invitationId}/resend`: `429 invitation.resend-throttled` ("This
+    invitation was just resent: try again in an hour."), with
     `details.resendAvailableAt`, within an hour of the last email of the invitation, and
     `429 invitation.daily-limit-reached`, with `details.remaining: 0` and
     `details.nextAvailableAt`.
@@ -349,7 +350,7 @@ Phase P2b of the integration plan and its security follow-ups, `@cadenway/contra
   first, then calls `POST /internal/v1/invitation-batches` with the key unchanged; without a key
   it keeps `POST /internal/v1/invitations`. A key is never dropped and never sent to the plain
   route. `409 idempotency.request-in-progress` and `422 idempotency.key-reused` are relayed with
-  the reason phrase of their status, as the contract gives no French title. So is
+  the reason phrase of their status, as the contract gives no title of its own. So is
   `429 invitation.keyed-batch-limit-reached` (title `Too Many Requests`), when a new key finds the
   replay record budget of the organization used up: `details.nextAvailableAt` is kept and
   `Retry-After` is the seconds until it, rounded up; the unkeyed relay accepts it too, as both
@@ -446,7 +447,7 @@ request → auth guard (token) → scope guard → organization context → rate
 - The client checks each query and body against the internal contract before the call and each
   answer after it; the route maps the answer through its public validator. The gateway reads
   identifiers and versions where needed for public `Location` and `ETag` headers.
-- Each route relays only the client errors its public operation declares, with their French
+- Each route relays only the client errors its public operation declares, with their English
   titles; any other is `503 upstream.failed`. `If-Match`, `Idempotency-Key`, `today` and every
   query parameter are relayed as declared; `ETag` and `Location` are answered as the public
   operation declares them.
@@ -628,8 +629,8 @@ another tenant's data is not revealed.
 Every error leaves as `application/problem+json` (RFC 9457): `type`, `title`, `status`, `detail`,
 `instance`, plus `code` and, when the contract defines them, `details`.
 
-- `code` is `<domain>.<reason>` in kebab-case and stable; its text is French when the webapp shows it
-  as is.
+- `code` is `<domain>.<reason>` in kebab-case and stable; its `title` is the English text of the
+  public contract, and the webapp shows its own copy chosen by the `code`.
 - The response carries `X-Request-Id`, the reference the webapp displays.
 - The error filter comes from `@cadenway/nest-common`; an internal problem document is translated to
   the public contract, never forwarded.

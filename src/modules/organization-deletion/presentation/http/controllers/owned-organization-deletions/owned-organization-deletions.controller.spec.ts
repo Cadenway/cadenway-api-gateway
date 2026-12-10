@@ -229,7 +229,7 @@ const CANCEL_CASES: readonly RouteCase[] = [
     code: 'auth.api-token-not-accepted',
   },
   {
-    name: 'POST relays 404 organization-deletion.not-found with its French title',
+    name: 'POST relays 404 organization-deletion.not-found with its English title',
     method: 'post',
     path: CANCEL_PATH,
     url: CANCEL_URL,
@@ -241,7 +241,7 @@ const CANCEL_CASES: readonly RouteCase[] = [
     status: 404,
     code: 'organization-deletion.not-found',
     check: (response) => {
-      expect(response.body).toMatchObject({ title: 'Cette suppression n’est plus annulable.' });
+      expect(response.body).toMatchObject({ title: 'This deletion can no longer be cancelled.' });
     },
   },
   {

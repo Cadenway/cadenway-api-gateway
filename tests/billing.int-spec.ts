@@ -773,13 +773,13 @@ describe('Billing plans, seats, plan changes, portal and sales requests through 
       expect(mismatch.status).toBe(412);
       expect(mismatch.body).toMatchObject({
         code: 'request.version-mismatch',
-        title: 'L’abonnement a changé entre-temps.',
+        title: 'The subscription changed in the meantime.',
         details: { version: 9 },
       });
       expect(belowUsage.status).toBe(409);
       expect(belowUsage.body).toMatchObject({
         code: 'billing.seats-below-usage',
-        title: 'Il y a plus de membres que de sièges demandés.',
+        title: 'There are more members than requested seats.',
         details: { seatsInUse: 18 },
       });
       for (const response of [mismatch, belowUsage]) {

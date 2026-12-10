@@ -159,7 +159,7 @@ const EXPLICIT_CASES: readonly RouteCase[] = [
     check: (response, { task }) => {
       expect(response.headers['retry-after']).toBe('4');
       expect((response.body as { title?: unknown }).title).toBe(
-        'Trop de requêtes : réessayez dans un instant.',
+        'Too many requests: try again in a moment.',
       );
       expect(task.createAccessRequest).not.toHaveBeenCalled();
     },
@@ -193,7 +193,7 @@ const EXPLICIT_CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Cette demande d’accès a déjà reçu une réponse.',
+        title: 'This access request has already been answered.',
         status: 409,
         code: 'access-request.already-decided',
         details: { state: 'refused' },
@@ -220,7 +220,7 @@ const CASES: readonly RouteCase[] = [...ROUTES.flatMap(taskRouteCases), ...EXPLI
 
 /**
  * Builds the case of a `429 access-request.limit-reached` of task-service, relayed with its
- * French title, `details.nextAvailableAt` and `Retry-After`.
+ * English title, `details.nextAvailableAt` and `Retry-After`.
  *
  * @param nextAvailableAt - When the oldest request counted leaves the hour.
  * @param retryAfter - The `Retry-After` the gateway answers.
@@ -242,7 +242,7 @@ function limitReached(nextAvailableAt: string, retryAfter: string): RouteCase {
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Trop de demandes d’accès : réessayez plus tard.',
+        title: 'Too many access requests: try again later.',
         status: 429,
         code: 'access-request.limit-reached',
         details: { nextAvailableAt },

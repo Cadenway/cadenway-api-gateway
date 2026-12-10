@@ -118,8 +118,8 @@ export function isUpstreamProblem(error: unknown, status: ProblemStatus, code: s
  *
  * @description
  * Translates the failure of an internal call into what the public route answers. An internal
- * problem document is never forwarded: only its `code` and its `details` are, under the French
- * title the gateway owns (`publicProblem`), and only for a status and code the public operation
+ * problem document is never forwarded: only its `code` and its `details` are, under the English
+ * title of the public contract (`publicProblem`), and only for a status and code the public operation
  * declares (`accepted`).
  *
  * | Failure of the internal call                    | Public answer                             |

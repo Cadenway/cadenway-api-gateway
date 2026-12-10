@@ -153,7 +153,7 @@ describe('RateLimitGuard', () => {
     expect((refusal as ProblemException).problem).toMatchObject({
       status: 429,
       code: 'rate-limit.exceeded',
-      title: 'Trop de requêtes : réessayez dans un instant.',
+      title: 'Too many requests: try again in a moment.',
       detail: 'Too many requests from this client; retry after the delay of Retry-After.',
     });
     expect(headers.get('Retry-After')).toBe('37');
@@ -187,7 +187,7 @@ describe('RateLimitGuard', () => {
     expect((refusal as ProblemException).problem).toMatchObject({
       status: 429,
       code: 'rate-limit.exceeded',
-      title: 'Trop de requêtes : réessayez dans un instant.',
+      title: 'Too many requests: try again in a moment.',
       detail: 'Too many requests for this credential; retry after the delay of Retry-After.',
     });
     expect(headers.get('Retry-After')).toBe('42');

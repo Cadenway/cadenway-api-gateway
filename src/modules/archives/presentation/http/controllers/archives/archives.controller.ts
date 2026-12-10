@@ -155,7 +155,7 @@ const UNARCHIVE_TASK_BODY: z.ZodType<Record<string, never>> = UnarchiveTaskBody.
  * answers `403 auth.scope-missing`, `403 organization.not-selected` and
  * `403 organization.mfa-required` before any call, and `RateLimitGuard` counts the credential.
  * task-service decides everything, who may archive (`edit` on the list) included; the gateway
- * relays the client errors each public operation declares, with their French titles, and maps
+ * relays the client errors each public operation declares, with their English titles, and maps
  * every answer to the public contract through its public validator. The `ETag` of an action is the
  * `version` of the list or task it answers, set by the `EtagInterceptor` of the kit.
  */

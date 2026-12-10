@@ -41,7 +41,7 @@ These routes accept an optional `If-Organization-Match` UUID. A mismatch returns
   answer is `503 upstream.failed`. `tests/support/task-contract-fit.ts` makes a drift between the
   public and internal validators fail `pnpm typecheck`, as hand-written models would.
 - Each route relays the client errors its public operation declares (`<OPERATION>_PROBLEMS`), with
-  the French titles of `PROBLEM_TITLES`; any other is `503 upstream.failed`. An actor task-service
+  the English titles of `PROBLEM_TITLES`; any other is `503 upstream.failed`. An actor task-service
   does not know yet answers `404 organization.not-found`, relayed.
 - `Idempotency-Key` (1 to 255 characters) and `If-Match` are relayed unchanged; a blank
   `If-Match`, or a required body that is zero-byte or not JSON in UTF-8, answers

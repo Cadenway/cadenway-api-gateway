@@ -86,14 +86,14 @@ function actorOf(request: Request): string {
  * Class MyTasksController
  *
  * @description
- * The routes of `openapi/public/tasks.yaml` about the caller: "Mes tâches" and the task part of "Accueil", for the user of the verified credential, never one the request names.
+ * The routes of `openapi/public/tasks.yaml` about the caller: "My tasks" and the task part of "Home", for the user of the verified credential, never one the request names.
  *
  * Every route accepts the session cookie or a personal API token with `tasks:read` (reads) or
  * `tasks:write` (writes, spaces and lists included), on the current organization:
  * `CredentialGuard` answers `403 auth.scope-missing`, `403 organization.not-selected` and
  * `403 organization.mfa-required` before any call, and `RateLimitGuard` counts the credential.
  * task-service decides everything; the gateway relays the client errors each public operation
- * declares, with their French titles, and maps every answer to the public contract through its
+ * declares, with their English titles, and maps every answer to the public contract through its
  * public validator.
  */
 @Controller('v1')
@@ -148,7 +148,7 @@ export class MyTasksController {
    * Method listMyTasks
    *
    * @description
-   * `GET /v1/me/tasks`: one page of the tasks assigned to the caller ("Mes tâches").
+   * `GET /v1/me/tasks`: one page of the tasks assigned to the caller ("My tasks").
    *
    * @param {z.output<typeof ListMyTasksQueryParams>} query - The query, validated.
    * @param {Request} request - Request, for its verified credential.

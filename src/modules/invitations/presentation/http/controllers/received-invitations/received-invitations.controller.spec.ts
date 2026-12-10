@@ -132,7 +132,7 @@ function answerCases(answer: 'accept' | 'refuse'): RouteCase[] {
       code: 'invitation.email-mismatch',
       check: (response) => {
         expect(response.body).toMatchObject({
-          title: 'Cette invitation a été envoyée à une autre adresse e-mail.',
+          title: 'This invitation was sent to another email address.',
         });
       },
     },
@@ -162,7 +162,7 @@ function answerCases(answer: 'accept' | 'refuse'): RouteCase[] {
       check: (response) => {
         expect(response.body).toMatchObject({
           title:
-            'Cette invitation a expiré : demandez-en une nouvelle à un administrateur de l’organisation.',
+            'This invitation has expired: ask an administrator of the organization for a new one.',
           details: { expiresAt: '2026-11-02T15:00:00Z' },
         });
       },

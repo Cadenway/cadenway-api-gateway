@@ -120,7 +120,7 @@ const CHANGE_PASSWORD_PROBLEMS: AcceptedProblems = {
  *
  * @description
  * The `403` identity-service answers to a guarded route without a recent authentication of the
- * session, with `details.methods`; the gateway forwards it with its French title.
+ * session, with `details.methods`; the gateway forwards it with its English title.
  *
  * @type {readonly string[]}
  */
@@ -265,7 +265,7 @@ function toProfileChanges(
  *   answer that carries the account, and `Cache-Control: no-store` from `MeRoutesModule`.
  * - The change of address and the deletion need a recent authentication of the session:
  *   identity-service answers `403 auth.reauthentication-required`, which the gateway forwards with
- *   its `details.methods` and its French title.
+ *   its `details.methods` and its English title.
  * - A session that ended since its introspection, or an account identity-service no longer finds,
  *   answers `401 auth.session-expired`.
  * - Passwords and codes travel in the body only and are never logged.

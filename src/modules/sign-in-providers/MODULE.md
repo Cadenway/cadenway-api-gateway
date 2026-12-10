@@ -45,7 +45,7 @@ security emails.
 - `404 session.not-found` and `404 user.not-found` mean the session of the request ended after its
   introspection: `401 auth.session-expired`. `404 sign-in-provider.not-found` of the removal is
   relayed as is. `403 auth.reauthentication-required` (start and removal), the `409` and `422`
-  codes of the contract are relayed with `details` and the French title of the contract
+  codes of the contract are relayed with `details` and the English title of the contract
   (`PROBLEM_TITLES`). An internal `400` is a defect: `503 upstream.failed`. The `503
 organization.unavailable` of the removal reaches the browser as `503 upstream.unavailable` for
   identity-service, like every other `503`.

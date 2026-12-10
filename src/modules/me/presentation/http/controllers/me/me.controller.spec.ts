@@ -218,7 +218,7 @@ describe('GET /v1/me', () => {
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.body).toEqual({
       type: 'about:blank',
-      title: 'Connectez-vous pour continuer.',
+      title: 'Sign in to continue.',
       status: 401,
       code: 'auth.session-required',
       detail: 'This request needs a session.',
@@ -239,7 +239,7 @@ describe('GET /v1/me', () => {
     expect(response.status).toBe(401);
     expect(response.body).toEqual({
       type: 'about:blank',
-      title: 'Session expirée',
+      title: 'Session expired',
       status: 401,
       code: 'auth.session-expired',
       detail: 'The session of this request has ended.',
@@ -267,7 +267,7 @@ describe('GET /v1/me', () => {
     const response: request.Response = await getMe(application, CAMILLE_TOKEN);
 
     expect(response.status).toBe(401);
-    expect(response.body).toMatchObject({ code: 'auth.session-expired', title: 'Session expirée' });
+    expect(response.body).toMatchObject({ code: 'auth.session-expired', title: 'Session expired' });
   });
 
   it('answers 503 when the introspection cannot be made', async () => {
@@ -852,7 +852,7 @@ const SECURITY_CASES: readonly RouteCase[] = [
     status: 401,
     code: 'auth.session-expired',
     check: (response) => {
-      expect(response.body).toMatchObject({ title: 'Session expirée' });
+      expect(response.body).toMatchObject({ title: 'Session expired' });
     },
   },
   {
@@ -894,7 +894,7 @@ const SECURITY_CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Confirmez votre identité pour continuer.',
+        title: 'Confirm your identity to continue.',
         status: 403,
         code: 'auth.reauthentication-required',
         details: { methods: ['authenticator-app'] },
@@ -920,17 +920,17 @@ const SECURITY_CASES: readonly RouteCase[] = [
       [
         'auth.password-too-short',
         { minLength: 12 },
-        'Le mot de passe doit compter 12 caractères minimum.',
+        'The password must have at least 12 characters.',
       ],
       [
         'auth.password-compromised',
         {},
-        'Ce mot de passe figure parmi des mots de passe divulgués : choisissez-en un autre.',
+        'This password appears among leaked passwords: choose another one.',
       ],
-      ['auth.password-incorrect', { remainingAttempts: 3 }, 'Mot de passe incorrect.'],
+      ['auth.password-incorrect', { remainingAttempts: 3 }, 'Incorrect password.'],
     ] as const
   ).map(([code, details, title]): RouteCase => ({
-    name: `PUT /v1/me/password relays 422 ${code} with its French title`,
+    name: `PUT /v1/me/password relays 422 ${code} with its English title`,
     method: 'put',
     path: '/v1/me/password',
     url: '/v1/me/password',
@@ -961,7 +961,7 @@ const SECURITY_CASES: readonly RouteCase[] = [
     status: 429,
     code: 'auth.account-locked',
     check: (response) => {
-      expect(response.body).toMatchObject({ title: 'Trop de tentatives échouées.' });
+      expect(response.body).toMatchObject({ title: 'Too many failed attempts.' });
       expectRetryAfterAtMost(response, 900);
     },
   },
@@ -1048,7 +1048,7 @@ const SECURITY_CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title: 'Confirmez votre identité pour continuer.',
+        title: 'Confirm your identity to continue.',
         status: 403,
         code: 'auth.reauthentication-required',
         details: { methods: ['password'] },
@@ -1077,7 +1077,7 @@ const SECURITY_CASES: readonly RouteCase[] = [
     status: 409,
     code: 'auth.email-taken',
     check: (response) => {
-      expect(response.body).toMatchObject({ title: 'Un compte existe déjà avec cette adresse.' });
+      expect(response.body).toMatchObject({ title: 'An account already uses this address.' });
     },
   },
   {
@@ -1092,7 +1092,7 @@ const SECURITY_CASES: readonly RouteCase[] = [
     code: 'auth.email-unchanged',
     check: (response) => {
       expect(response.body).toMatchObject({
-        title: 'C’est déjà votre adresse actuelle : saisissez la nouvelle.',
+        title: 'This is already your current address: enter the new one.',
       });
     },
   },
@@ -1202,7 +1202,7 @@ const SECURITY_CASES: readonly RouteCase[] = [
     code,
     check: (response) => {
       expect(response.body).toMatchObject({
-        title: 'Code incorrect ou expiré : vérifiez le dernier e-mail reçu.',
+        title: 'Incorrect or expired code: check the latest email you received.',
       });
     },
   })),
@@ -1295,7 +1295,7 @@ const SECURITY_CASES: readonly RouteCase[] = [
     code: 'auth.reauthentication-required',
     check: (response) => {
       expect(response.body).toMatchObject({
-        title: 'Confirmez votre identité pour continuer.',
+        title: 'Confirm your identity to continue.',
         details: { methods: ['password'] },
       });
       expectNoCookie(response);
@@ -1328,8 +1328,7 @@ const SECURITY_CASES: readonly RouteCase[] = [
     check: (response) => {
       expect(response.body).toEqual({
         type: 'about:blank',
-        title:
-          'Chaque organisation dont vous êtes propriétaire doit d’abord avoir un autre propriétaire.',
+        title: 'Each organization you own must first have another owner.',
         status: 409,
         code: 'account.organization-owner',
         details: { organizationIds: ['019a5f3c-8d2e-7c4a-9b1f-3e5d7a9c1b2f'] },

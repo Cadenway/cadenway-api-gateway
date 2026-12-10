@@ -54,8 +54,8 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   `409 ownership-transfer.not-pending`). The cancellation is never retried either, although it is
   a `DELETE`: it cancels whatever transfer is pending, so a repeat after a cancellation whose answer
   was lost could cancel a transfer requested in between. Only the reads are retried.
-- Titles: `404 ownership-transfer.not-found` of the owner's read is "Aucun transfert de propriété
-  en attente.", the proposed owner's "Demande de transfert introuvable.";
+- Titles: `404 ownership-transfer.not-found` of the owner's read is "No pending transfer of
+  ownership.", the proposed owner's "Transfer request not found.";
   `409 ownership-transfer.not-pending` is titled after `details.status` (`expired`, `cancelled`),
   the reason phrase otherwise.
 - Every answer of both sides carries `Cache-Control: private, no-store`, errors included

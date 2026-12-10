@@ -470,7 +470,7 @@ const ASSIGN_TASK_BODY: z.ZodType<Record<string, never>> = AssignTaskBody.strict
  * task-service decides everything, the roles on a list (`403 access.role-insufficient`), a task
  * in the trash (`404 task.trashed`, with its `details`) and an archived task (`409 task.archived`
  * on a change, an ordinary answer on a read) included; the gateway relays the client errors each
- * public operation declares, with their French titles, and maps every answer to the public
+ * public operation declares, with their English titles, and maps every answer to the public
  * contract through its public validator.
  */
 @Controller('v1')

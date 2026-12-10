@@ -144,7 +144,7 @@ describe('rate limit on Redis', () => {
     expect(refused.status).toBe(429);
     expect(refused.body).toEqual({
       type: 'about:blank',
-      title: 'Trop de requêtes : réessayez dans un instant.',
+      title: 'Too many requests: try again in a moment.',
       status: 429,
       code: 'rate-limit.exceeded',
       detail: 'Too many requests for this credential; retry after the delay of Retry-After.',
@@ -219,7 +219,7 @@ describe('rate limit on Redis', () => {
     expect(refused.status).toBe(429);
     expect(refused.body).toEqual({
       type: 'about:blank',
-      title: 'Trop de requêtes : réessayez dans un instant.',
+      title: 'Too many requests: try again in a moment.',
       status: 429,
       code: 'rate-limit.exceeded',
       detail: 'Too many requests from this client; retry after the delay of Retry-After.',
