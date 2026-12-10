@@ -16,6 +16,7 @@ import type { PasswordResetCompleted } from '../../../../models/auth/password-re
 import type { RecentAuthentication } from '../../../../models/auth/recent-authentication.model.js';
 import type { ReauthenticationEmailCodeSent } from '../../../../models/auth/reauthentication-email-code-sent.model.js';
 import type { ReauthenticateInput } from '../../../../use-cases/commands/auth/reauthenticate/reauthenticate.input.js';
+import type { StartSsoReauthenticationInput } from '../../../../use-cases/commands/auth/start-sso-reauthentication/start-sso-reauthentication.input.js';
 import type { FinishSsoReauthenticationInput } from '../../../../use-cases/commands/auth/finish-sso-reauthentication/finish-sso-reauthentication.input.js';
 import type { SsoReauthenticationFlow } from '../../../../models/auth/sso-reauthentication-flow.model.js';
 import type { SignInOutcome } from '../../../../models/auth/sign-in-outcome.model.js';
@@ -271,10 +272,15 @@ export interface IdentityAuth {
 
   /**
    * `POST /internal/v1/sessions/{sessionId}/reauthentication/sso`, for the user without an
-   * organization. Rejects with `403 auth.reauthentication-required` (`details.methods`),
-   * `422 auth.sso-reauthentication-failed` (no flow created) or `404 session.not-found`.
+   * organization, with the `attemptSequence` of the start when it has one. Rejects with
+   * `403 auth.reauthentication-required` (`details.methods`),
+   * `409 auth.sso-reauthentication-superseded` (a newer flow of the session stays, nothing
+   * replaced), `422 auth.sso-reauthentication-failed` (no flow created) or
+   * `404 session.not-found`.
    */
-  startSsoReauthentication(sessionId: string): Promise<SsoReauthenticationFlow>;
+  startSsoReauthentication(
+    request: StartSsoReauthenticationInput,
+  ): Promise<SsoReauthenticationFlow>;
 
   /**
    * `POST /internal/v1/sessions/{sessionId}/reauthentication/sso/finish`, for the user without an

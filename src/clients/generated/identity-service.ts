@@ -174,6 +174,16 @@ export interface SignInProviderLinkFinishInternal {
   client: Client;
 }
 
+export interface SsoReauthenticationStartInternal {
+  /**
+     * The `attemptSequence` of the public start, unchanged. Only its order among the flows of
+     * the session counts.
+     * @minimum 1
+     * @maximum 9007199254740991
+     */
+  attemptSequence?: number;
+}
+
 /**
  * The 6 digits of the authenticator app. A time step already accepted is refused. Never logged.
  * @pattern ^[0-9]{6}$
@@ -1856,6 +1866,13 @@ export type SignInProviderLinkRefusedResponse = Problem;
  *   authenticator app code is wrong or was used already.
  */
 export type SsoReauthenticationRefusedResponse = Problem;
+
+/**
+ * `auth.sso-reauthentication-superseded`: a flow of the session that has not expired was
+ * started with a higher `attemptSequence`. Nothing was replaced; the gateway forwards the
+ * code with the title of `openapi/public/auth.yaml` and sets or clears no cookie.
+ */
+export type SsoReauthenticationSupersededResponse = Problem;
 
 /**
  * - `user.not-found`: the user id is not the actor, or no account has it;
@@ -3956,17 +3973,26 @@ const getStartSsoReauthenticationInternalUrl = (sessionId: string,) => {
  * start answers `403 auth.reauthentication-required` with the current `details.methods`.
  * Starting neither opens nor extends the window. A session of another user, an unknown or an
  * ended one, answers `404 session.not-found`.
+ *
+ * The optional body carries the `attemptSequence` of the public start, which the flow keeps.
+ * After the checks above, under the locks of the account and the session, a start whose
+ * `attemptSequence` is lower than that of a flow of the session that has not expired (its
+ * row not yet past the end of its flow or receipt) answers
+ * `409 auth.sso-reauthentication-superseded`: nothing is replaced. A start without a body or
+ * without `attemptSequence`, or with one at least as high, replaces the previous flow; a
+ * flow started without `attemptSequence` holds no order.
  * Internal token: actor `user`, no organization.
  * @summary Start the re-authentication of a session at the company SSO
  */
-const startSsoReauthenticationInternal = async (sessionId: string, options?: RequestInit): Promise<startSsoReauthenticationInternalResponse> => {
+const startSsoReauthenticationInternal = async (sessionId: string,
+    ssoReauthenticationStartInternal?: SsoReauthenticationStartInternal, options?: RequestInit): Promise<startSsoReauthenticationInternalResponse> => {
 
   const res = await fetchFn(getStartSsoReauthenticationInternalUrl(sessionId),
   {
     ...options,
-    method: 'POST'
-
-
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(ssoReauthenticationStartInternal)
   }
 )
 
@@ -6791,6 +6817,11 @@ export type startSsoReauthenticationInternalResponse404 = {
   status: 404
 }
 
+export type startSsoReauthenticationInternalResponse409 = {
+  data: SsoReauthenticationSupersededResponse
+  status: 409
+}
+
 export type startSsoReauthenticationInternalResponse422 = {
   data: SsoReauthenticationRefusedResponse
   status: 422
@@ -6804,7 +6835,7 @@ export type startSsoReauthenticationInternalResponse503 = {
 export type startSsoReauthenticationInternalResponseSuccess = (startSsoReauthenticationInternalResponse200) & {
   headers: Headers;
 };
-export type startSsoReauthenticationInternalResponseError = (startSsoReauthenticationInternalResponse401 | startSsoReauthenticationInternalResponse403 | startSsoReauthenticationInternalResponse404 | startSsoReauthenticationInternalResponse422 | startSsoReauthenticationInternalResponse503) & {
+export type startSsoReauthenticationInternalResponseError = (startSsoReauthenticationInternalResponse401 | startSsoReauthenticationInternalResponse403 | startSsoReauthenticationInternalResponse404 | startSsoReauthenticationInternalResponse409 | startSsoReauthenticationInternalResponse422 | startSsoReauthenticationInternalResponse503) & {
   headers: Headers;
 };
 

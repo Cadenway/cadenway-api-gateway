@@ -780,9 +780,11 @@ describe('IdentityServiceClient', () => {
       };
 
       await runWithOrganizationContext(inOrganization, async () => {
-        await expect(client.startSsoReauthentication(CAMILLE_SESSION.sessionId)).resolves.toEqual(
-          flow,
-        );
+        await expect(
+          client.startSsoReauthentication(CAMILLE_SESSION.sessionId, {
+            attemptSequence: 1796900000000,
+          }),
+        ).resolves.toEqual(flow);
         await expect(
           client.finishSsoReauthentication(CAMILLE_SESSION.sessionId, { receipt, code: '261845' }),
         ).resolves.toEqual(recent);
@@ -796,9 +798,50 @@ describe('IdentityServiceClient', () => {
         scopes: ['members:read'],
       };
       expect(calls).toMatchObject([
-        { method: 'POST', url: base, principal },
+        { method: 'POST', url: base, body: { attemptSequence: 1796900000000 }, principal },
         { method: 'POST', url: `${base}/finish`, body: { receipt, code: '261845' }, principal },
       ]);
+    });
+
+    it('starts the SSO re-authentication without order with an empty JSON body', async () => {
+      answer.mockReturnValueOnce(
+        json(200, {
+          authorizationUrl: 'https://idp.example.test/saml2/sso',
+          browserBinding: 'ExampleOnlyFederatedBrowserBinding0000000000',
+          expiresAt: '2026-11-09T13:34:00Z',
+        }),
+      );
+
+      await runWithOrganizationContext(user, () =>
+        client.startSsoReauthentication(CAMILLE_SESSION.sessionId, {}),
+      );
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.body).toEqual({});
+    });
+
+    it('relays a start superseded by a newer flow of the session, once', async () => {
+      answer.mockReturnValue(
+        json(
+          409,
+          {
+            type: 'about:blank',
+            title: 'Conflict',
+            status: 409,
+            code: 'auth.sso-reauthentication-superseded',
+          },
+          'application/problem+json',
+        ),
+      );
+
+      await expect(
+        runWithOrganizationContext(user, () =>
+          client.startSsoReauthentication(CAMILLE_SESSION.sessionId, { attemptSequence: 1 }),
+        ),
+      ).rejects.toMatchObject({
+        problem: { status: 409, code: 'auth.sso-reauthentication-superseded' },
+      });
+      expect(calls).toHaveLength(1);
     });
 
     it('relays the start refusal of an account whose SAML links all failed the membership check, once', async () => {
@@ -817,7 +860,7 @@ describe('IdentityServiceClient', () => {
 
       await expect(
         runWithOrganizationContext(user, () =>
-          client.startSsoReauthentication(CAMILLE_SESSION.sessionId),
+          client.startSsoReauthentication(CAMILLE_SESSION.sessionId, {}),
         ),
       ).rejects.toMatchObject({
         problem: { status: 422, code: 'auth.sso-reauthentication-failed' },

@@ -53,10 +53,16 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   of the session routes. `POST /v1/auth/reauthentication/sso` fails closed with
   `503 upstream.unavailable` while `FEDERATED_REAUTHENTICATION_CONTINUATION_URL` is unset, then
   calls `startSsoReauthenticationInternal` for the introspected session (actor `user`, no
-  organization). It sets the SAML browser binding in `__Host-cw_federated_flow` (`SameSite=None`)
-  and clears any previous receipt on success only. It relays `403 auth.reauthentication-required`
-  with `details.methods` and `422 auth.sso-reauthentication-failed` (every SAML link failed the
-  membership check, no flow created) without setting or clearing a cookie.
+  organization). The strict body accepts only the optional `attemptSequence` (an integer from 1 to
+  2^53 - 1), refused with `400 request.invalid` before identity-service otherwise. The gateway
+  forwards it unchanged in the internal body (`{}` without one) and never compares it: the order
+  of the starts is decided by identity-service. It sets the SAML browser binding in
+  `__Host-cw_federated_flow` (`SameSite=None`) and clears any previous receipt on success only. It
+  relays `403 auth.reauthentication-required` with `details.methods`,
+  `409 auth.sso-reauthentication-superseded` (a flow of the session that has not expired was
+  started with a higher `attemptSequence`, nothing replaced) and
+  `422 auth.sso-reauthentication-failed` (every SAML link failed the membership check, no flow
+  created) without setting or clearing a cookie.
 - `POST /v1/auth/reauthentication/sso/finish` clears `__Host-cw_federated_receipt` on every
   outcome: a module middleware runs before the guards, and the gateway application covers the
   bodies its shared parser refuses. Without a receipt it answers

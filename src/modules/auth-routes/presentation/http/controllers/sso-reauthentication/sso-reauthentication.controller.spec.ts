@@ -33,6 +33,7 @@ const CLEARED_RECEIPT =
   '__Host-cw_federated_receipt=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0';
 const SESSION_AND_RECEIPT = { cookie: `${CAMILLE_ORGANIZATION_TOKEN}; ${RECEIPT_COOKIE}` };
 const RECENT = { authenticatedAt: '2026-11-09T13:12:00Z', expiresAt: '2026-11-09T13:22:00Z' };
+const ATTEMPT_SEQUENCE = 1796900000000;
 
 /** An instant some seconds from now, as identity-service writes it in `details`. */
 function inSeconds(seconds: number): string {
@@ -71,7 +72,7 @@ const START_CASES: readonly RouteCase[] = [
     path: START,
     url: START,
     credential: 'session-without-organization',
-    body: {},
+    body: { attemptSequence: ATTEMPT_SEQUENCE },
     arrange: ({ identity }) => {
       identity.startSsoReauthentication.mockResolvedValueOnce(startedFlow());
     },
@@ -86,8 +87,24 @@ const START_CASES: readonly RouteCase[] = [
       expect(response.text).not.toContain(BINDING);
       expect(identity.startSsoReauthentication).toHaveBeenCalledExactlyOnceWith(
         CAMILLE_SESSION.sessionId,
+        { attemptSequence: ATTEMPT_SEQUENCE },
       );
       expect(counter.consume).toHaveBeenCalledWith(`session:${CAMILLE_SESSION.sessionId}`);
+    },
+  },
+  {
+    name: 'starts without order and forwards no attempt sequence for an empty body',
+    method: 'post',
+    path: START,
+    url: START,
+    body: {},
+    arrange: ({ identity }) => {
+      identity.startSsoReauthentication.mockResolvedValueOnce(startedFlow());
+    },
+    status: 200,
+    check: (response, { identity }) => {
+      expect(response.body).toEqual({ authorizationUrl: AUTHORIZATION_URL });
+      expect(identity.startSsoReauthentication).toHaveBeenCalledExactlyOnceWith(SESSION_ID, {});
     },
   },
   {
@@ -96,6 +113,39 @@ const START_CASES: readonly RouteCase[] = [
     path: START,
     url: START,
     body: { returnUrl: AUTHORIZATION_URL },
+    status: 400,
+    code: 'request.invalid',
+    check: (response, { identity }) => {
+      expectPrivate(response);
+      expectNoCookie(response);
+      expect(identity.startSsoReauthentication).not.toHaveBeenCalled();
+    },
+  },
+  ...[
+    { name: 'zero', attemptSequence: 0 },
+    { name: 'a string', attemptSequence: String(ATTEMPT_SEQUENCE) },
+    { name: 'a fraction', attemptSequence: 1.5 },
+    { name: 'beyond the largest safe integer', attemptSequence: 9007199254740992 },
+  ].map(({ name, attemptSequence }): RouteCase => ({
+    name: `refuses an attempt sequence that is ${name} before identity-service`,
+    method: 'post',
+    path: START,
+    url: START,
+    body: { attemptSequence },
+    status: 400,
+    code: 'request.invalid',
+    check: (response, { identity }) => {
+      expectPrivate(response);
+      expectNoCookie(response);
+      expect(identity.startSsoReauthentication).not.toHaveBeenCalled();
+    },
+  })),
+  {
+    name: 'refuses a member beside the attempt sequence before identity-service',
+    method: 'post',
+    path: START,
+    url: START,
+    body: { attemptSequence: ATTEMPT_SEQUENCE, returnUrl: AUTHORIZATION_URL },
     status: 400,
     code: 'request.invalid',
     check: (response, { identity }) => {
@@ -211,7 +261,34 @@ const START_CASES: readonly RouteCase[] = [
       expect(response.body).not.toHaveProperty('details');
       expectPrivate(response);
       expectNoCookie(response);
-      expect(identity.startSsoReauthentication).toHaveBeenCalledExactlyOnceWith(SESSION_ID);
+      expect(identity.startSsoReauthentication).toHaveBeenCalledExactlyOnceWith(SESSION_ID, {});
+    },
+  },
+  {
+    name: 'relays auth.sso-reauthentication-superseded without touching the federated cookies',
+    method: 'post',
+    path: START,
+    url: START,
+    credential: { cookie: `${CAMILLE_ORGANIZATION_TOKEN}; ${RECEIPT_COOKIE}` },
+    body: { attemptSequence: ATTEMPT_SEQUENCE },
+    arrange: ({ identity }) => {
+      identity.startSsoReauthentication.mockRejectedValueOnce(
+        identityProblem(409, 'auth.sso-reauthentication-superseded'),
+      );
+    },
+    status: 409,
+    check: (response, { identity }) => {
+      expect(response.body).toEqual({
+        type: 'about:blank',
+        title: 'A newer confirmation with your SSO was started.',
+        status: 409,
+        code: 'auth.sso-reauthentication-superseded',
+      });
+      expectPrivate(response);
+      expectNoCookie(response);
+      expect(identity.startSsoReauthentication).toHaveBeenCalledExactlyOnceWith(SESSION_ID, {
+        attemptSequence: ATTEMPT_SEQUENCE,
+      });
     },
   },
   {
