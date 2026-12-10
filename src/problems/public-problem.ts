@@ -241,6 +241,7 @@ export const PROBLEM_TITLES: ReadonlyMap<string, string> = new Map<string, strin
   ['import.not-found', 'Import not found.'],
   ['auth.sso-reauthentication-expired', 'The confirmation expired: start again.'],
   ['auth.sso-reauthentication-failed', 'The confirmation with your SSO failed: try again.'],
+  ['auth.sso-reauthentication-superseded', 'A newer confirmation with your SSO was started.'],
 ]);
 
 const siteProblemTitles = new Map<string, string>([

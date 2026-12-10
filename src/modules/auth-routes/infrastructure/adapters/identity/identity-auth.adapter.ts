@@ -85,7 +85,11 @@ export function createIdentityAuthAdapter(client: IdentityServiceClient): Identi
       }),
     requestReauthenticationEmailCode: (sessionId) =>
       client.requestReauthenticationEmailCode(sessionId),
-    startSsoReauthentication: (sessionId) => client.startSsoReauthentication(sessionId),
+    startSsoReauthentication: (request) =>
+      client.startSsoReauthentication(
+        request.sessionId,
+        request.attemptSequence === undefined ? {} : { attemptSequence: request.attemptSequence },
+      ),
     finishSsoReauthentication: (request) =>
       client.finishSsoReauthentication(request.sessionId, {
         receipt: request.receipt,

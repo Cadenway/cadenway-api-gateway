@@ -67,6 +67,7 @@ import type {
   SignUpRequest,
   SignUpVerification,
   SsoReauthenticationFinishInternal,
+  SsoReauthenticationStartInternal,
   StartAvatarUpload,
   StatusMessageInput,
   StatusMessageLookup,
@@ -1418,21 +1419,27 @@ export class IdentityServiceClient {
 
   /**
    * `POST /internal/v1/sessions/{sessionId}/reauthentication/sso` for the verified user without an
-   * organization (`accountClaims`): starts the SAML re-authentication flow of the session. Not
-   * retried: a new flow replaces the previous one. Rejects with `403 auth.reauthentication-required`
-   * (`details.methods`), `422 auth.sso-reauthentication-failed` (no flow created) and
+   * organization (`accountClaims`): starts the SAML re-authentication flow of the session. Always
+   * sends a JSON body, `{}` when the start carries no `attemptSequence`. Not retried: a new flow
+   * replaces the previous one. Rejects with `403 auth.reauthentication-required`
+   * (`details.methods`), `409 auth.sso-reauthentication-superseded` (a newer flow of the session
+   * stays in force, nothing replaced), `422 auth.sso-reauthentication-failed` (no flow created) and
    * `404 session.not-found`.
    *
    * @param sessionId - The verified session, as the introspection returned it.
+   * @param start - The optional `attemptSequence` of the public start, unchanged.
    * @returns The identity provider URL, the opaque browser binding and its expiry.
    */
-  public async startSsoReauthentication(sessionId: string): Promise<FederatedFlowStarted> {
+  public async startSsoReauthentication(
+    sessionId: string,
+    start: SsoReauthenticationStartInternal,
+  ): Promise<FederatedFlowStarted> {
     const operation = 'startSsoReauthenticationInternal';
     return expectBody(
       operation,
       await answered(
         operation,
-        this.routes.startSsoReauthenticationInternal(sessionId, accountClaims(operation)),
+        this.routes.startSsoReauthenticationInternal(sessionId, start, accountClaims(operation)),
       ),
       200,
       StartSsoReauthenticationInternalResponse,

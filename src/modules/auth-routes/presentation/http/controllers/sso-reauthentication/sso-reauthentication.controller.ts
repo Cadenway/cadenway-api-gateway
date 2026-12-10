@@ -35,12 +35,14 @@ import { StartSsoReauthentication } from '../../../../application/use-cases/comm
 
 /**
  * Client errors of identity-service the start answers as they are: an account that does not
- * confirm at its company SSO, with its `details.methods`, and an account whose SAML links all
- * failed the membership check of organization-service, which starts no flow. The internal call
- * carries no body, so no internal `400` is expected.
+ * confirm at its company SSO, with its `details.methods`, a start older than a flow of the session
+ * that has not expired, which replaces nothing, and an account whose SAML links all failed the
+ * membership check of organization-service, which starts no flow. The internal call carries the
+ * body the gateway validated, so an internal `400` is a defect, answered `503 upstream.failed`.
  */
 const START_PROBLEMS: AcceptedProblems = {
   403: ['auth.reauthentication-required'],
+  409: ['auth.sso-reauthentication-superseded'],
   422: ['auth.sso-reauthentication-failed'],
 };
 
@@ -122,8 +124,10 @@ export class SsoReauthenticationController {
 
   // #region Methods
   /**
-   * `POST /v1/auth/reauthentication/sso`: starts the flow of the session and returns the URL of
-   * the identity provider. Fails closed with `503 upstream.unavailable`, before any flow is
+   * `POST /v1/auth/reauthentication/sso`: starts the flow of the session, with the
+   * `attemptSequence` of the body when it has one, and returns the URL of the identity provider.
+   * A start older than a flow of the session that has not expired answers
+   * `409 auth.sso-reauthentication-superseded` and sets or clears no cookie. Fails closed with `503 upstream.unavailable`, before any flow is
    * created, while the re-authentication continuation is not configured.
    */
   @Post()
@@ -137,7 +141,9 @@ export class SsoReauthenticationController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<FederatedAuthorization> {
-    toRequiredBody(request, StartSsoReauthenticationBody);
+    const body = toRequiredBody(request, StartSsoReauthenticationBody) as z.output<
+      typeof StartSsoReauthenticationBody
+    >;
     const session: RequestSession = sessionOf(request);
     if (this.config.FEDERATED_REAUTHENTICATION_CONTINUATION_URL === undefined) {
       throw reauthenticationUnavailable();
@@ -145,7 +151,11 @@ export class SsoReauthenticationController {
     const flow: SsoReauthenticationFlow = await relaySessionUpstream(
       response,
       START_PROBLEMS,
-      () => this.starting.execute(session.sessionId),
+      () =>
+        this.starting.execute({
+          sessionId: session.sessionId,
+          ...(body.attemptSequence === undefined ? {} : { attemptSequence: body.attemptSequence }),
+        }),
       ENDED_SESSION,
     );
     response.setHeader('Set-Cookie', [
