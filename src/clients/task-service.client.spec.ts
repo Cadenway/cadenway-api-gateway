@@ -1202,7 +1202,7 @@ describe('TaskServiceClient against task-service over HTTP', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('opens an NDJSON export through the generated route with the verified user and organization', async () => {
+  it('opens an NDJSON export through the generated route with the verified user, organization and language', async () => {
     const frames = [
       { kind: 'metadata', filename: 'sprint.csv', header: '"Identifiant"' },
       { kind: 'complete', rowCount: 0 },
@@ -1215,7 +1215,7 @@ describe('TaskServiceClient against task-service over HTTP', () => {
     });
 
     const stream = await asCamille(() =>
-      client.exportListTasks(LIST_ID, { sheetSortColumn: 'people' }),
+      client.exportListTasks(LIST_ID, { sheetSortColumn: 'people', language: 'fr-FR' }),
     );
 
     const result: unknown[] = [];
@@ -1224,6 +1224,7 @@ describe('TaskServiceClient against task-service over HTTP', () => {
     expect(result).toEqual(frames);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toContain('sheetSortColumn=people');
+    expect(calls[0]?.url).toContain('language=fr-FR');
     expect(calls[0]?.principal).toMatchObject({
       issuer: GATEWAY_ISSUER,
       actor: { type: 'user', id: CAMILLE.id },
@@ -1231,7 +1232,7 @@ describe('TaskServiceClient against task-service over HTTP', () => {
     });
   });
 
-  it('sends a QUERY export body and reads the NDJSON stream', async () => {
+  it('sends a QUERY export body with its language and reads the NDJSON stream', async () => {
     const frames = [
       { kind: 'metadata', filename: 'sprint.csv', header: '"Identifiant"' },
       { kind: 'complete', rowCount: 0 },
@@ -1243,7 +1244,7 @@ describe('TaskServiceClient against task-service over HTTP', () => {
         headers: { 'Content-Type': 'application/x-ndjson' },
       });
     });
-    const body = { sheetSortColumn: 'people' };
+    const body = { sheetSortColumn: 'people', language: 'fr' };
     const stream = await asCamille(() => client.queryExportListTasks(LIST_ID, body));
     const result: unknown[] = [];
     for await (const frame of stream) result.push(frame);
@@ -1510,6 +1511,18 @@ describe('TaskServiceClient against task-service over HTTP', () => {
     expect(calls[0]?.body).toEqual(action);
   });
 
+  it('forwards the language of a bulk duplicate action unchanged', async () => {
+    const action = {
+      selection: [{ taskKey: 'CAD-482', version: 12 }],
+      action: { type: 'duplicate', language: 'fr-FR' },
+    };
+    answer('post', '/internal/v1/tasks/bulk-actions', () =>
+      json({ results: [{ taskKey: 'CAD-483', version: 1 }], affectedCount: 1 }),
+    );
+    await asCamille(() => client.executeBulkTaskAction(action, 'bulk-key'));
+    expect(calls[0]?.body).toEqual(action);
+  });
+
   it('forwards favorite pagination and validates the page', async () => {
     answer('get', '/internal/v1/me/favorites', () =>
       json(responseExample('get', '/v1/me/favorites', 200)),
@@ -1604,7 +1617,10 @@ describe('TaskServiceClient against task-service over HTTP', () => {
         'view-key',
       ),
     );
-    await asCamille(() => client.duplicateSavedView(LIST_ID, id, {}, '"1"', 'copy-key'));
+    await asCamille(() =>
+      client.duplicateSavedView(LIST_ID, id, { language: 'fr' }, '"1"', 'copy-key'),
+    );
+    expect(calls[1]?.body).toEqual({ language: 'fr' });
     expect(calls.map((item: ReceivedCall) => item.idempotencyKey)).toEqual([
       'view-key',
       'copy-key',
@@ -1756,9 +1772,10 @@ describe('TaskServiceClient against task-service over HTTP', () => {
         ETag: `"${String(task.version)}"`,
       }),
     );
-    await asCamille(() => client.duplicateTask('CAD-482', {}, '"12"', 'copy-key'));
+    await asCamille(() => client.duplicateTask('CAD-482', { language: 'fr' }, '"12"', 'copy-key'));
     expect(calls[0]?.ifMatch).toBe('"12"');
     expect(calls[0]?.idempotencyKey).toBe('copy-key');
+    expect(calls[0]?.body).toEqual({ language: 'fr' });
   });
 
   it('checks list duplication location and ETag and forwards both request headers', async () => {
@@ -1772,9 +1789,10 @@ describe('TaskServiceClient against task-service over HTTP', () => {
         ETag: `"${String(list.version)}"`,
       }),
     );
-    await asCamille(() => client.duplicateList(LIST_ID, {}, '"12"', 'copy-key'));
+    await asCamille(() => client.duplicateList(LIST_ID, { language: 'fr' }, '"12"', 'copy-key'));
     expect(calls[0]?.ifMatch).toBe('"12"');
     expect(calls[0]?.idempotencyKey).toBe('copy-key');
+    expect(calls[0]?.body).toEqual({ language: 'fr' });
   });
 
   it('refuses task duplication when the upstream ETag disagrees with the body', async () => {

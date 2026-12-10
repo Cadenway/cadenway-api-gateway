@@ -363,6 +363,76 @@ describe('TaskReportingController', () => {
     }
   });
 
+  it.each([
+    ['GET', 'without a language', '', undefined],
+    ['GET', 'with a language', '?language=fr-FR', 'fr-FR'],
+    ['QUERY', 'without a language', {}, undefined],
+    ['QUERY', 'with a language', { language: 'fr' }, 'fr'],
+  ] as const)(
+    'relays the %s CSV export %s unchanged to task-service',
+    async (method, _name, input, language) => {
+      const app = await createRouteApplication(createFakeIdentity());
+      try {
+        app.task.exportListTasks.mockImplementation(() => Promise.resolve(headerOnlyProjection()));
+        app.task.queryExportListTasks.mockImplementation(() =>
+          Promise.resolve(headerOnlyProjection()),
+        );
+        const url = `/v1/lists/${listId}/tasks/export`;
+        const response =
+          typeof input === 'string'
+            ? await request(app.server)
+                .get(`${url}${input}`)
+                .set('Authorization', `Bearer ${TASKS_TOKEN}`)
+            : await (request(app.server).query(url) as unknown as request.Test)
+                .set('Authorization', `Bearer ${TASKS_TOKEN}`)
+                .send(input);
+
+        expect(response.status, JSON.stringify(response.body)).toBe(200);
+        expect(response.text).toBe('"Nom"\r\n');
+        const call = method === 'GET' ? app.task.exportListTasks : app.task.queryExportListTasks;
+        expect(call).toHaveBeenCalledOnce();
+        const relayed: unknown = call.mock.calls[0]?.[1];
+        if (language === undefined) expect(relayed).not.toHaveProperty('language');
+        else expect(relayed).toMatchObject({ language });
+      } finally {
+        await app.app.close();
+      }
+    },
+  );
+
+  it.each([
+    ['GET', `?language=en&language=fr`],
+    ['QUERY', { language: 42 }],
+  ] as const)(
+    'refuses a %s CSV export language outside its schema before any call',
+    async (method, input) => {
+      const app = await createRouteApplication(createFakeIdentity());
+      try {
+        const url = `/v1/lists/${listId}/tasks/export`;
+        const response =
+          typeof input === 'string'
+            ? await request(app.server)
+                .get(`${url}${input}`)
+                .set('Authorization', `Bearer ${TASKS_TOKEN}`)
+            : await (request(app.server).query(url) as unknown as request.Test)
+                .set('Authorization', `Bearer ${TASKS_TOKEN}`)
+                .send(input);
+
+        expectPublicResponse(
+          method === 'GET' ? 'get' : 'query',
+          '/v1/lists/{listId}/tasks/export',
+          response,
+        );
+        expect(response.status).toBe(400);
+        expect(response.body).toMatchObject({ code: 'request.invalid' });
+        expect(app.task.exportListTasks).not.toHaveBeenCalled();
+        expect(app.task.queryExportListTasks).not.toHaveBeenCalled();
+      } finally {
+        await app.app.close();
+      }
+    },
+  );
+
   it('rejects a stale organization before QUERY workload reaches task-service', async () => {
     const app = await createRouteApplication(createFakeIdentity());
     try {

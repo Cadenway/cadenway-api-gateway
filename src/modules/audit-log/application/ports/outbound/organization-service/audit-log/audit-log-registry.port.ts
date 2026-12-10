@@ -1,5 +1,5 @@
+import type { AuditLogExportRequest } from '../../../../models/audit-log/audit-log-export-request.model.js';
 import type { AuditLogFile } from '../../../../models/audit-log/audit-log-file.model.js';
-import type { AuditLogFilter } from '../../../../models/audit-log/audit-log-filter.model.js';
 import type { AuditLogPageRequest } from '../../../../models/audit-log/audit-log-page-request.model.js';
 import type { OrganizationServiceDocument } from '../../../../models/organization-service/organization-service-document.model.js';
 
@@ -33,12 +33,12 @@ export interface AuditLogRegistry {
    *
    * @description
    * `GET /internal/v1/audit-log/export`: the whole filtered log as CSV, refused before its first
-   * byte beyond 10,000 entries.
+   * byte beyond 10,000 entries, with its headers and labels in the language of the request.
    *
-   * @param {AuditLogFilter} filter - The filters.
+   * @param {AuditLogExportRequest} request - The filters and the optional language.
    * @param {AbortSignal} signal - Aborts the download when the client goes away.
    * @returns {Promise<AuditLogFile>} The file, its body still to read.
    */
-  openAuditLogExport(filter: AuditLogFilter, signal: AbortSignal): Promise<AuditLogFile>;
+  openAuditLogExport(request: AuditLogExportRequest, signal: AbortSignal): Promise<AuditLogFile>;
   // #endregion
 }

@@ -31,7 +31,13 @@ export function createAuditLogRegistryAdapter(client: OrganizationServiceClient)
         ...(request.cursor === undefined ? {} : { cursor: request.cursor }),
         limit: request.limit,
       }),
-    openAuditLogExport: (filter, signal) =>
-      client.openAuditLogExport(toInternalFilter(filter), signal),
+    openAuditLogExport: (request, signal) =>
+      client.openAuditLogExport(
+        {
+          ...toInternalFilter(request),
+          ...(request.language === undefined ? {} : { language: request.language }),
+        },
+        signal,
+      ),
   };
 }

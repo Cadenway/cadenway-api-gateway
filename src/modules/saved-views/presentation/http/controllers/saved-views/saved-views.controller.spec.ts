@@ -14,6 +14,7 @@ import {
   type RouteCase,
 } from '../../../../../../../tests/support/route-cases.js';
 import {
+  languageRouteCases,
   taskRouteCases,
   type TaskRoute,
 } from '../../../../../../../tests/support/task-route-matrix.js';
@@ -28,6 +29,23 @@ const COPY = '019a7007-8b9c-7d0e-8f1a-2b3c4d5e6f03';
 const CREATION = {
   name: 'View',
   configuration: { layout: 'list', filters: {}, sort: 'dueDate', groupBy: null },
+};
+/** The duplication of a view, whose copy takes the suffix in the optional language. */
+const DUPLICATE_ROUTE: TaskRoute = {
+  method: 'post',
+  path: '/v1/lists/{listId}/saved-views/{viewId}/duplicate',
+  url: `/v1/lists/${LIST}/saved-views/${VIEW}/duplicate`,
+  call: 'duplicateSavedView',
+  scope: 'tasks:write',
+  status: 201,
+  body: {},
+  headers: { 'If-Match': '"1"', 'Idempotency-Key': 'copy-key' },
+  calledWith: [LIST, VIEW, {}, '"1"', 'copy-key'],
+  invalid: { body: { extra: true } },
+  check: (response) => {
+    expect(response.headers.etag).toBe('"1"');
+    expect(response.headers.location).toBe(`/v1/lists/${LIST}/saved-views/${COPY}`);
+  },
 };
 /** Saved view operations exercised against their contracts. */
 const ROUTES: readonly TaskRoute[] = [
@@ -96,25 +114,18 @@ const ROUTES: readonly TaskRoute[] = [
     calledWith: [LIST, VIEW, '"1"'],
     invalid: { url: `/v1/lists/${LIST}/saved-views/invalid` },
   },
-  {
-    method: 'post',
-    path: '/v1/lists/{listId}/saved-views/{viewId}/duplicate',
-    url: `/v1/lists/${LIST}/saved-views/${VIEW}/duplicate`,
-    call: 'duplicateSavedView',
-    scope: 'tasks:write',
-    status: 201,
-    body: {},
-    headers: { 'If-Match': '"1"', 'Idempotency-Key': 'copy-key' },
-    calledWith: [LIST, VIEW, {}, '"1"', 'copy-key'],
-    invalid: { body: { extra: true } },
-    check: (response) => {
-      expect(response.headers.etag).toBe('"1"');
-      expect(response.headers.location).toBe(`/v1/lists/${LIST}/saved-views/${COPY}`);
-    },
-  },
+  DUPLICATE_ROUTE,
 ];
 /** Cases expanded from the public contract. */
-const CASES: readonly RouteCase[] = ROUTES.flatMap(taskRouteCases);
+const CASES: readonly RouteCase[] = [
+  ...ROUTES.flatMap(taskRouteCases),
+  ...languageRouteCases(DUPLICATE_ROUTE, {
+    withLanguage: { body: { language: 'fr' } },
+    calledWith: [LIST, VIEW, { language: 'fr' }, '"1"', 'copy-key'],
+    argument: 2,
+    invalid: { body: { language: 42 } },
+  }),
+];
 
 describe('saved view routes', () => {
   let identity: FakeIdentity;

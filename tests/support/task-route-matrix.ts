@@ -388,3 +388,101 @@ export function taskRouteCases(route: TaskRoute): readonly RouteCase[] {
   }
   return cases;
 }
+
+/**
+ * A request of a route with its optional `language`, as the language cases send it.
+ */
+export interface LanguageRequest {
+  /** URL of the request; the one of the route by default. */
+  readonly url?: string;
+  /** Body of the request; the one of the route by default. */
+  readonly body?: unknown;
+}
+
+/**
+ * The language of a route that relays the optional BCP 47 `language` of the request unchanged.
+ */
+export interface RouteLanguage {
+  /** The valid request with a language. */
+  readonly withLanguage: LanguageRequest;
+  /** Arguments the call receives for the request with a language. */
+  readonly calledWith: readonly unknown[];
+  /** Index of the call argument that carries the language (the query or the body). */
+  readonly argument: number;
+  /** Path of the language inside that argument (`language`, or `action.language`). */
+  readonly path?: readonly string[];
+  /** A language the public validator refuses with `400 request.invalid`. */
+  readonly invalid: LanguageRequest;
+}
+
+/**
+ * Reads the member at a path of an argument the call received.
+ *
+ * @param value - The argument.
+ * @param path - Path of the member.
+ * @returns The parent of the member, or `undefined` when a segment is missing.
+ */
+function parentOf(value: unknown, path: readonly string[]): unknown {
+  let current: unknown = value;
+  for (const segment of path.slice(0, -1)) {
+    if (typeof current !== 'object' || current === null) return undefined;
+    current = (current as Record<string, unknown>)[segment];
+  }
+  return current;
+}
+
+/**
+ * Builds the language cases of one route: the request without a language reaches task-service
+ * without one, the request with a language reaches it unchanged, and a language outside the
+ * public schema is refused before any call.
+ *
+ * @param route - The route, whose valid request carries no language.
+ * @param language - The language of the route.
+ * @returns Its cases.
+ */
+export function languageRouteCases(
+  route: TaskRoute,
+  language: RouteLanguage,
+): readonly RouteCase[] {
+  const label = `${route.method.toUpperCase()} ${route.path}`;
+  const path = language.path ?? ['language'];
+  const member = path[path.length - 1] ?? 'language';
+  const base = {
+    method: route.method,
+    path: route.path,
+    url: route.url,
+    ...(route.body === undefined ? {} : { body: route.body }),
+    ...(route.headers === undefined ? {} : { headers: route.headers }),
+  };
+  return [
+    {
+      ...base,
+      name: `${label} relays no language when the request has none`,
+      status: route.status,
+      check: (_response, { task }) => {
+        expect(task[route.call]).toHaveBeenCalledWith(...route.calledWith);
+        const argument: unknown = task[route.call].mock.calls[0]?.[language.argument];
+        expect(parentOf(argument, path)).not.toHaveProperty(member);
+      },
+    },
+    {
+      ...base,
+      ...language.withLanguage,
+      name: `${label} relays the language of the request unchanged`,
+      status: route.status,
+      check: (_response, { task }) => {
+        expect(task[route.call]).toHaveBeenCalledWith(...language.calledWith);
+      },
+    },
+    {
+      ...base,
+      ...language.invalid,
+      name: `${label} refuses a language outside its schema before any call`,
+      status: 400,
+      code: 'request.invalid',
+      check: (_response, { task }) => {
+        expect(task[route.call]).not.toHaveBeenCalled();
+      },
+    },
+  ];
+}
