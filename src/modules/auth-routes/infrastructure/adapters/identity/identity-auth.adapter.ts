@@ -95,5 +95,38 @@ export function createIdentityAuthAdapter(client: IdentityServiceClient): Identi
         receipt: request.receipt,
         ...(request.code === undefined ? {} : { code: request.code }),
       }),
+    approveDesktopHandoff: (request) =>
+      client.approveDesktopHandoff(request.sessionId, {
+        codeChallenge: request.codeChallenge,
+        codeChallengeMethod: request.codeChallengeMethod,
+        ...(request.password === undefined ? {} : { password: request.password }),
+        ...(request.code === undefined ? {} : { code: request.code }),
+        ...(request.emailCode === undefined ? {} : { emailCode: request.emailCode }),
+      }),
+    startDesktopHandoffSsoApproval: (request) =>
+      client.startDesktopHandoffSsoApproval(request.sessionId, {
+        codeChallenge: request.codeChallenge,
+        codeChallengeMethod: request.codeChallengeMethod,
+        ...(request.attemptSequence === undefined
+          ? {}
+          : { attemptSequence: request.attemptSequence }),
+      }),
+    finishDesktopHandoffSsoApproval: (request) =>
+      client.finishDesktopHandoffSsoApproval(request.sessionId, {
+        receipt: request.receipt,
+        ...(request.code === undefined ? {} : { code: request.code }),
+      }),
+    issueDesktopHandoff: (request) =>
+      client.issueDesktopHandoff(request.sessionId, {
+        codeChallenge: request.codeChallenge,
+        codeChallengeMethod: request.codeChallengeMethod,
+        ...(request.approvalId === undefined ? {} : { approvalId: request.approvalId }),
+      }),
+    redeemDesktopHandoff: (request) =>
+      client.redeemDesktopHandoff({
+        code: request.code,
+        codeVerifier: request.codeVerifier,
+        client: { ipAddress: request.client.ipAddress, userAgent: request.client.userAgent },
+      }),
   };
 }

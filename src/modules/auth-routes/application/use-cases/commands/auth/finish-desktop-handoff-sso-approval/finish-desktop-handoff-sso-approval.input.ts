@@ -1,0 +1,13 @@
+/** The redemption of a desktop approval receipt in the session of the request. */
+export interface FinishDesktopHandoffSsoApprovalInput {
+  // #region Properties
+  /** Id of the session, as its introspection returned it; never an id the request names. */
+  readonly sessionId: string;
+
+  /** Single-use receipt read from the HTTP-only continuation cookie. A secret: never logged. */
+  readonly receipt: string;
+
+  /** The 6 digits of the authenticator app, when the browser sent them. A secret: never logged. */
+  readonly code?: string;
+  // #endregion
+}

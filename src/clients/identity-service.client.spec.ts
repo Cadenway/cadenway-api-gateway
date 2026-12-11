@@ -903,6 +903,261 @@ describe('IdentityServiceClient', () => {
     });
   });
 
+  describe('the desktop sign-in handoff', () => {
+    const inOrganization: OrganizationContext = {
+      organizationId: ATELIER_NORD_ID,
+      actor: { type: 'user', id: CAMILLE.id },
+      role: 'owner',
+      scopes: ['members:read'],
+    };
+    const challenge = {
+      codeChallenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+      codeChallengeMethod: 'S256' as const,
+    };
+    const approval = {
+      approvalId: '0f5c6a52-8e1d-4c3b-9a7e-2d4b6f1e9c30',
+      expiresAt: '2026-12-11T14:35:00Z',
+    };
+    const handoff = {
+      code: 'SwVximMcG-9I-jL_Bp0SpclsavykF_LwkQg0YIAfiKw',
+      expiresAt: '2026-12-11T14:32:00Z',
+    };
+    const receipt = 'ExampleOnlyFederatedReceiptToken000000000000';
+    const sessions = `http://identity-service.test:3010/internal/v1/sessions/${CAMILLE_SESSION.sessionId}`;
+    const accountPrincipal = {
+      actor: { type: 'user', id: CAMILLE.id },
+      organizationId: null,
+      role: null,
+      scopes: ['members:read'],
+    };
+
+    /** A `200` of identity-service with the `Cache-Control` of a handoff secret. */
+    function noStore(body: unknown, cacheControl = 'no-store'): Response {
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': cacheControl },
+      });
+    }
+
+    /** A problem of identity-service. */
+    function problem(status: number, code: string): Response {
+      return json(
+        status,
+        { type: 'about:blank', title: 'Problem', status, code },
+        'application/problem+json',
+      );
+    }
+
+    it('approves, starts and finishes an SSO approval and issues a code as the user, without the organization', async () => {
+      const flow = {
+        authorizationUrl: 'https://idp.example.test/saml2/sso',
+        browserBinding: 'ExampleOnlyFederatedBrowserBinding0000000000',
+        expiresAt: '2026-12-11T14:40:00Z',
+      };
+      answer
+        .mockReturnValueOnce(noStore({ ...approval, internalNote: 'not public' }))
+        .mockReturnValueOnce(json(200, flow))
+        .mockReturnValueOnce(noStore(approval))
+        .mockReturnValueOnce(noStore(handoff));
+
+      await runWithOrganizationContext(inOrganization, async () => {
+        await expect(
+          client.approveDesktopHandoff(CAMILLE_SESSION.sessionId, {
+            ...challenge,
+            password: 'atelier-nord-sprint-14',
+          }),
+        ).resolves.toEqual(approval);
+        await expect(
+          client.startDesktopHandoffSsoApproval(CAMILLE_SESSION.sessionId, {
+            ...challenge,
+            attemptSequence: 1796900000000,
+          }),
+        ).resolves.toEqual(flow);
+        await expect(
+          client.finishDesktopHandoffSsoApproval(CAMILLE_SESSION.sessionId, {
+            receipt,
+            code: '261845',
+          }),
+        ).resolves.toEqual(approval);
+        await expect(
+          client.issueDesktopHandoff(CAMILLE_SESSION.sessionId, {
+            ...challenge,
+            approvalId: approval.approvalId,
+          }),
+        ).resolves.toEqual(handoff);
+      });
+
+      expect(calls).toMatchObject([
+        {
+          method: 'POST',
+          url: `${sessions}/desktop-handoff-approvals`,
+          body: { ...challenge, password: 'atelier-nord-sprint-14' },
+          principal: accountPrincipal,
+        },
+        {
+          method: 'POST',
+          url: `${sessions}/desktop-handoff-approvals/sso`,
+          body: { ...challenge, attemptSequence: 1796900000000 },
+          principal: accountPrincipal,
+        },
+        {
+          method: 'POST',
+          url: `${sessions}/desktop-handoff-approvals/sso/finish`,
+          body: { receipt, code: '261845' },
+          principal: accountPrincipal,
+        },
+        {
+          method: 'POST',
+          url: `${sessions}/desktop-handoffs`,
+          body: { ...challenge, approvalId: approval.approvalId },
+          principal: accountPrincipal,
+        },
+      ]);
+    });
+
+    it.each([
+      [
+        'approveDesktopHandoff',
+        (client: IdentityServiceClient) =>
+          client.approveDesktopHandoff(CAMILLE_SESSION.sessionId, { ...challenge, code: '261845' }),
+        approval,
+      ],
+      [
+        'finishDesktopHandoffSsoApproval',
+        (client: IdentityServiceClient) =>
+          client.finishDesktopHandoffSsoApproval(CAMILLE_SESSION.sessionId, { receipt }),
+        approval,
+      ],
+      [
+        'issueDesktopHandoff',
+        (client: IdentityServiceClient) =>
+          client.issueDesktopHandoff(CAMILLE_SESSION.sessionId, challenge),
+        handoff,
+      ],
+    ] as const)(
+      'answers a %s without no-store as 503 upstream.failed',
+      async (_name, call, body) => {
+        answer.mockReturnValueOnce(noStore(body, 'private, max-age=60'));
+
+        await expect(
+          runWithOrganizationContext(inOrganization, () => call(client)),
+        ).rejects.toMatchObject({ problem: { status: 503, code: 'upstream.failed' } });
+      },
+    );
+
+    it.each([
+      [
+        'approveDesktopHandoff',
+        (client: IdentityServiceClient) =>
+          client.approveDesktopHandoff(CAMILLE_SESSION.sessionId, { ...challenge, code: '261845' }),
+      ],
+      [
+        'startDesktopHandoffSsoApproval',
+        (client: IdentityServiceClient) =>
+          client.startDesktopHandoffSsoApproval(CAMILLE_SESSION.sessionId, challenge),
+      ],
+      [
+        'finishDesktopHandoffSsoApproval',
+        (client: IdentityServiceClient) =>
+          client.finishDesktopHandoffSsoApproval(CAMILLE_SESSION.sessionId, { receipt }),
+      ],
+      [
+        'issueDesktopHandoff',
+        (client: IdentityServiceClient) =>
+          client.issueDesktopHandoff(CAMILLE_SESSION.sessionId, challenge),
+      ],
+    ] as const)(
+      'answers %s while the handoff is off as 503 upstream.unavailable, relays an ended session and never retries',
+      async (_name, call) => {
+        answer
+          .mockReturnValueOnce(problem(404, 'http.not-found'))
+          .mockReturnValueOnce(problem(404, 'session.not-found'))
+          .mockReturnValueOnce(new Response(null, { status: 503 }));
+
+        await runWithOrganizationContext(inOrganization, async () => {
+          const off: unknown = await call(client).catch((error: unknown) => error);
+          expect(off).toBeInstanceOf(ProblemException);
+          expect((off as ProblemException).problem).toMatchObject({
+            status: 503,
+            code: 'upstream.unavailable',
+            details: { service: IDENTITY_SERVICE },
+          });
+          await expect(call(client)).rejects.toMatchObject({
+            problem: { status: 404, code: 'session.not-found' },
+          });
+          await expect(call(client)).rejects.toMatchObject({
+            problem: { status: 503, code: 'upstream.unavailable' },
+          });
+        });
+        expect(calls).toHaveLength(3);
+      },
+    );
+
+    it('redeems a code as the actor anonymous, keeping the members of the contract only', async () => {
+      const issued = {
+        token: 'opaque-desktop-token',
+        session: {
+          id: CAMILLE_SESSION.sessionId,
+          expiresAt: '2027-01-10T14:31:00Z',
+          persistent: true,
+        },
+        user: CAMILLE,
+      };
+      answer.mockReturnValueOnce(json(200, { ...issued, internalNote: 'not public' }));
+      const browser = {
+        ipAddress: '86.247.12.30',
+        userAgent: 'Mozilla/5.0 CadenwayDesktop/1.0.0',
+      };
+
+      await expect(
+        client.redeemDesktopHandoff({
+          code: handoff.code,
+          codeVerifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
+          client: browser,
+        }),
+      ).resolves.toEqual(issued);
+      expect(calls).toMatchObject([
+        {
+          method: 'POST',
+          url: 'http://identity-service.test:3010/internal/v1/auth/desktop-handoffs/redemption',
+          body: {
+            code: handoff.code,
+            codeVerifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
+            client: browser,
+          },
+          principal: { actor: { type: 'anonymous', id: null }, organizationId: null, scopes: [] },
+        },
+      ]);
+    });
+
+    it('never retries a redemption and answers it 503 upstream.unavailable while the handoff is off', async () => {
+      answer
+        .mockReturnValueOnce(new Response(null, { status: 503 }))
+        .mockReturnValueOnce(problem(404, 'http.not-found'))
+        .mockReturnValueOnce(problem(422, 'auth.desktop-handoff-refused'));
+      const redemption = {
+        code: handoff.code,
+        codeVerifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
+        client: { ipAddress: '86.247.12.30', userAgent: null },
+      };
+
+      await expect(client.redeemDesktopHandoff(redemption)).rejects.toMatchObject({
+        problem: { status: 503, code: 'upstream.unavailable' },
+      });
+      await expect(client.redeemDesktopHandoff(redemption)).rejects.toMatchObject({
+        problem: {
+          status: 503,
+          code: 'upstream.unavailable',
+          details: { service: IDENTITY_SERVICE },
+        },
+      });
+      await expect(client.redeemDesktopHandoff(redemption)).rejects.toMatchObject({
+        problem: { status: 422, code: 'auth.desktop-handoff-refused' },
+      });
+      expect(calls).toHaveLength(3);
+    });
+  });
+
   describe('introspectApiToken', () => {
     const active: Record<string, unknown> = {
       active: true,

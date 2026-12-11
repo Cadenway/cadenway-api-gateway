@@ -18,6 +18,13 @@ import type {
   CurrentStatusMessage,
   DeletionRequest,
   DeletionScheduled,
+  DesktopHandoff,
+  DesktopHandoffApproval,
+  DesktopHandoffApprovalRequest,
+  DesktopHandoffIssuance,
+  DesktopHandoffRedemption,
+  DesktopHandoffSessionIssued,
+  DesktopHandoffSsoApprovalStartInternal,
   EmailChangeCodeSent,
   EmailChangeConfirmation,
   EmailChangeRequest,
@@ -81,6 +88,7 @@ import {
   AnswerSignInChallengeWithAuthenticatorAppInternalResponse,
   AnswerSignInChallengeWithBackupCodeInternalResponse,
   AnswerSignInChallengeWithSecurityKeyInternalResponse,
+  ApproveDesktopHandoffInternalResponse,
   ChangePasswordInternalResponse,
   CompleteOAuthSignInInternalResponse,
   CompleteSamlSignInInternalResponse,
@@ -90,6 +98,7 @@ import {
   CreateApiTokenInternalResponse,
   DiscoverSignInMethodsInternalResponse,
   FinishFederatedSignInInternalResponse,
+  FinishDesktopHandoffSsoApprovalInternalResponse,
   FinishSignInProviderLinkInternalResponse,
   FinishSsoReauthenticationInternalResponse,
   GetAuthenticationPolicyInternalResponse,
@@ -101,6 +110,7 @@ import {
   GetUserResponse,
   InspectPasswordResetLinkInternalResponse,
   InspectSignInChallengeInternalResponse,
+  IssueDesktopHandoffInternalResponse,
   IntrospectApiTokenResponse,
   IntrospectTokenResponse,
   IssueRealtimeTicketInternalResponse,
@@ -112,6 +122,7 @@ import {
   LookupStatusMessagesInternalResponse,
   GetRecentAuthenticationInternalResponse,
   ReauthenticateInternalResponse,
+  RedeemDesktopHandoffInternalResponse,
   RegenerateBackupCodesInternalResponse,
   RequestEmailChangeInternalResponse,
   RequestPasswordResetInternalResponse,
@@ -126,6 +137,7 @@ import {
   SignInWithPasswordInternalResponse,
   SignUpInternalResponse,
   StartAuthenticatorAppSetupInternalResponse,
+  StartDesktopHandoffSsoApprovalInternalResponse,
   StartFederatedSignInInternalResponse,
   StartFederatedSignUpInternalResponse,
   StartSecurityKeyRegistrationInternalResponse,
@@ -437,6 +449,51 @@ async function signInProvidersServed<TResponse>(
       );
     }
     throw error;
+  }
+}
+
+/** The `404` code of a handoff route of identity-service for a session that ended. */
+const DESKTOP_HANDOFF_SESSION_NOT_FOUND: readonly string[] = ['session.not-found'];
+
+/**
+ * Awaits a call to a desktop handoff route of identity-service. While identity-service does not
+ * enable the handoff ("Rollout of the handoff" of the internal contract), every handoff route
+ * answers `404 http.not-found`: that `404`, or any other one the route does not declare, becomes
+ * `503 upstream.unavailable` without `Retry-After`, since nothing ran. A declared `404` and every
+ * other outcome are those of `answered`.
+ */
+async function desktopHandoffServed<TResponse>(
+  operation: string,
+  pending: Promise<TResponse>,
+  declaredNotFound: readonly string[],
+): Promise<TResponse> {
+  try {
+    return await answered(operation, pending);
+  } catch (error) {
+    if (
+      error instanceof ProblemException &&
+      error.problem.status === 404 &&
+      !declaredNotFound.includes(error.problem.code)
+    ) {
+      throw new ProblemException({
+        status: 503,
+        code: 'upstream.unavailable',
+        detail: 'A service this request depends on is not available.',
+        details: { service: IDENTITY_SERVICE },
+        cause: new Error(`${IDENTITY_SERVICE} does not serve ${operation} now.`, { cause: error }),
+      });
+    }
+    throw error;
+  }
+}
+
+/** Checks the `Cache-Control: no-store` identity-service sends with a handoff approval or code. */
+function expectNoStore(
+  operation: string,
+  response: GeneratedResponse & { readonly headers: Headers },
+): void {
+  if (response.headers.get('Cache-Control')?.trim().toLowerCase() !== 'no-store') {
+    throw outsideContract(IDENTITY_SERVICE, operation, 'missing no-store');
   }
 }
 
@@ -1471,6 +1528,153 @@ export class IdentityServiceClient {
       ),
       200,
       FinishSsoReauthenticationInternalResponse,
+    );
+  }
+
+  /**
+   * `POST /internal/v1/sessions/{sessionId}/desktop-handoff-approvals` for the verified user
+   * without an organization (`accountClaims`): checks the proof as the re-authentication does and
+   * records a handoff approval of the session for the challenge. The proof travels in the body
+   * only. Not retried: a failed password or code counts towards a lockout. Rejects with the
+   * problems of the re-authentication, `404 session.not-found`, and `503 upstream.unavailable`
+   * while identity-service does not serve the handoff.
+   *
+   * @param sessionId - The verified session, as the introspection returned it.
+   * @param request - The challenge and the proof required by the account.
+   * @returns The approval, which one issue for this challenge consumes.
+   */
+  public async approveDesktopHandoff(
+    sessionId: string,
+    request: DesktopHandoffApprovalRequest,
+  ): Promise<DesktopHandoffApproval> {
+    const operation = 'approveDesktopHandoffInternal';
+    const response = await desktopHandoffServed(
+      operation,
+      this.routes.approveDesktopHandoffInternal(sessionId, request, accountClaims(operation)),
+      DESKTOP_HANDOFF_SESSION_NOT_FOUND,
+    );
+    const approval = expectBody(operation, response, 200, ApproveDesktopHandoffInternalResponse);
+    expectNoStore(operation, response);
+    return approval;
+  }
+
+  /**
+   * `POST /internal/v1/sessions/{sessionId}/desktop-handoff-approvals/sso` for the verified user
+   * without an organization: starts the SAML flow that approves one handoff for the challenge.
+   * Not retried: a new flow replaces the previous desktop approval flow of the session. Rejects
+   * as the start of the SSO re-authentication, and with `503 upstream.unavailable` while
+   * identity-service does not serve the handoff.
+   *
+   * @param sessionId - The verified session, as the introspection returned it.
+   * @param start - The challenge and the optional `attemptSequence` of the public start.
+   * @returns The identity provider URL, the opaque browser binding and its expiry.
+   */
+  public async startDesktopHandoffSsoApproval(
+    sessionId: string,
+    start: DesktopHandoffSsoApprovalStartInternal,
+  ): Promise<FederatedFlowStarted> {
+    const operation = 'startDesktopHandoffSsoApprovalInternal';
+    return expectBody(
+      operation,
+      await desktopHandoffServed(
+        operation,
+        this.routes.startDesktopHandoffSsoApprovalInternal(
+          sessionId,
+          start,
+          accountClaims(operation),
+        ),
+        DESKTOP_HANDOFF_SESSION_NOT_FOUND,
+      ),
+      200,
+      StartDesktopHandoffSsoApprovalInternalResponse,
+    );
+  }
+
+  /**
+   * `POST /internal/v1/sessions/{sessionId}/desktop-handoff-approvals/sso/finish` for the
+   * verified user without an organization: redeems the receipt of
+   * `purpose: desktop-handoff-approval`, which identity-service consumes on every outcome, and
+   * records the approval. The receipt and the code travel in the body only. Not retried.
+   *
+   * @param sessionId - The verified session, as the introspection returned it.
+   * @param finish - The receipt of the continuation cookie and the optional app code.
+   * @returns The approval, which one issue for the challenge of the flow consumes.
+   */
+  public async finishDesktopHandoffSsoApproval(
+    sessionId: string,
+    finish: SsoReauthenticationFinishInternal,
+  ): Promise<DesktopHandoffApproval> {
+    const operation = 'finishDesktopHandoffSsoApprovalInternal';
+    const response = await desktopHandoffServed(
+      operation,
+      this.routes.finishDesktopHandoffSsoApprovalInternal(
+        sessionId,
+        finish,
+        accountClaims(operation),
+      ),
+      DESKTOP_HANDOFF_SESSION_NOT_FOUND,
+    );
+    const approval = expectBody(
+      operation,
+      response,
+      200,
+      FinishDesktopHandoffSsoApprovalInternalResponse,
+    );
+    expectNoStore(operation, response);
+    return approval;
+  }
+
+  /**
+   * `POST /internal/v1/sessions/{sessionId}/desktop-handoffs` for the verified user without an
+   * organization: issues a handoff code with the approval `approvalId` names, which it consumes.
+   * Never retried: a lost answer may hide a code stored and an approval consumed. The code is
+   * returned once and never logged. Rejects with `403 auth.reauthentication-required`,
+   * `404 session.not-found`, and `503 upstream.unavailable` while identity-service does not serve
+   * the handoff.
+   *
+   * @param sessionId - The verified session, as the introspection returned it.
+   * @param issuance - The challenge and the approval the issue consumes.
+   * @returns The new code and its expiry.
+   */
+  public async issueDesktopHandoff(
+    sessionId: string,
+    issuance: DesktopHandoffIssuance,
+  ): Promise<DesktopHandoff> {
+    const operation = 'issueDesktopHandoffInternal';
+    const response = await desktopHandoffServed(
+      operation,
+      this.routes.issueDesktopHandoffInternal(sessionId, issuance, accountClaims(operation)),
+      DESKTOP_HANDOFF_SESSION_NOT_FOUND,
+    );
+    const handoff = expectBody(operation, response, 200, IssueDesktopHandoffInternalResponse);
+    expectNoStore(operation, response);
+    return handoff;
+  }
+
+  /**
+   * `POST /internal/v1/auth/desktop-handoffs/redemption` as the actor `anonymous`: redeems the
+   * code with its verifier and opens a persistent session for the client. identity-service
+   * consumes the code on receipt, whatever the outcome, so the call is never retried. The code,
+   * the verifier and the session token are never logged. Rejects with
+   * `422 auth.desktop-handoff-refused`, and `503 upstream.unavailable` when identity-service
+   * cannot verify the membership of the issuing session or does not serve the handoff.
+   *
+   * @param redemption - The code, its verifier and the browser's address and User-Agent.
+   * @returns The session opened, its token and the account.
+   */
+  public async redeemDesktopHandoff(
+    redemption: DesktopHandoffRedemption,
+  ): Promise<DesktopHandoffSessionIssued> {
+    const operation = 'redeemDesktopHandoffInternal';
+    return expectBody(
+      operation,
+      await desktopHandoffServed(
+        operation,
+        this.routes.redeemDesktopHandoffInternal(redemption, callerClaims('anonymous')),
+        [],
+      ),
+      200,
+      RedeemDesktopHandoffInternalResponse,
     );
   }
 

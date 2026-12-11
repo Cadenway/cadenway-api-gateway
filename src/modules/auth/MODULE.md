@@ -69,9 +69,12 @@ injector. Route handlers declare the security of their public operation with
   `422 auth.federated-sign-in-refused`, and is logged without the receipt.
 - A callback reads a receipt's `purpose` before its `intent`: `reauthentication` (a SAML flow
   started by `POST /v1/auth/reauthentication/sso` of `auth-routes`) redirects to
-  `FEDERATED_REAUTHENTICATION_CONTINUATION_URL`, whatever the intent. That continuation is
-  validated when set and then requires the sign-in one on the same origin. A re-authentication
-  receipt while it is unset, or a receipt of a `purpose` the gateway does not know, is refused with
+  `FEDERATED_REAUTHENTICATION_CONTINUATION_URL`, and `desktop-handoff-approval` (a SAML flow
+  started by `POST /v1/auth/desktop/handoffs/approvals/sso` of `auth-routes`) redirects to
+  `FEDERATED_DESKTOP_APPROVAL_CONTINUATION_URL`, whatever the intent. Each continuation is
+  validated when set and then requires the sign-in one on the same origin. A re-authentication or
+  desktop approval receipt while its continuation is unset, or a receipt of a `purpose` the
+  gateway does not know, is refused with
   `422 auth.federated-sign-in-refused`, without a redirect or a receipt cookie, and logged without
   the receipt. The flow and receipt cookies are the shared helpers of
   `src/presentation/http/session/federated-cookies.ts`, which the link start and finish use too. A

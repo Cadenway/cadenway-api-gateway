@@ -112,6 +112,7 @@ export class FederatedSignInController {
       readonly FEDERATED_CONTINUATION_URL?: string | undefined;
       readonly FEDERATED_LINK_CONTINUATION_URL?: string | undefined;
       readonly FEDERATED_REAUTHENTICATION_CONTINUATION_URL?: string | undefined;
+      readonly FEDERATED_DESKTOP_APPROVAL_CONTINUATION_URL?: string | undefined;
     },
   ) {}
   // #endregion
@@ -254,7 +255,8 @@ export class FederatedSignInController {
 
   /**
    * Selects the fixed Webapp continuation of a receipt by its `purpose`, then by its `intent`:
-   * the re-authentication continuation for `purpose: reauthentication`, the link continuation for
+   * the re-authentication continuation for `purpose: reauthentication`, the desktop approval
+   * continuation for `purpose: desktop-handoff-approval`, the link continuation for
    * `intent: link`, the sign-in continuation otherwise, an absent intent included (the receipt of a
    * sign-in flow, and every receipt of an identity-service that predates linking). The callbacks
    * checked the sign-in continuation before consuming the flow. A link receipt while the link
@@ -262,8 +264,8 @@ export class FederatedSignInController {
    * continuation, whose finish identity-service refuses with the stable
    * `422 auth.federated-sign-in-refused`; it is logged without the receipt.
    *
-   * A receipt of an unknown `purpose`, or a re-authentication receipt while its continuation is
-   * unset, is refused with `422 auth.federated-sign-in-refused` without redirecting anywhere and
+   * A receipt of an unknown `purpose`, or a re-authentication or desktop approval receipt while its
+   * continuation is unset, is refused with `422 auth.federated-sign-in-refused` without redirecting anywhere and
    * without setting the receipt cookie, as the contract requires; it is logged without the receipt.
    */
   private continuationOf(receipt: FederatedReceipt): string {
@@ -287,6 +289,15 @@ export class FederatedSignInController {
       this.logger.warn(
         { purpose },
         'federated re-authentication receipt refused: no re-authentication continuation is configured',
+      );
+      throw refused();
+    }
+    if (purpose === 'desktop-handoff-approval') {
+      const desktop = this.config.FEDERATED_DESKTOP_APPROVAL_CONTINUATION_URL;
+      if (desktop !== undefined) return desktop;
+      this.logger.warn(
+        { purpose },
+        'federated desktop approval receipt refused: no desktop approval continuation is configured',
       );
       throw refused();
     }

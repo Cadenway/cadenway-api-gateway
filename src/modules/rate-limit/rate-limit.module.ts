@@ -19,6 +19,8 @@ import {
 } from './composition/providers/use-cases/addresses/admit-introspection.provider.js';
 import { checkBearerFailuresProvider } from './composition/providers/use-cases/addresses/check-bearer-failures.provider.js';
 import { countAnonymousRequestProvider } from './composition/providers/use-cases/addresses/count-anonymous-request.provider.js';
+import { countDesktopHandoffRedemptionProvider } from './composition/providers/use-cases/addresses/count-desktop-handoff-redemption.provider.js';
+import { desktopHandoffRedemptionCounterProvider } from './composition/providers/adapters/addresses/desktop-handoff-redemption-counter.provider.js';
 import { countIntakeRequestProvider } from './composition/providers/use-cases/addresses/count-intake-request.provider.js';
 import { countWebhookRequestProvider } from './composition/providers/use-cases/addresses/count-webhook-request.provider.js';
 import { countSiteRequestProvider } from './composition/providers/use-cases/addresses/count-site-request.provider.js';
@@ -28,6 +30,8 @@ import { AdmitIntrospection } from './public/addresses/admit-introspection.js';
 import { CheckBearerFailures } from './public/addresses/check-bearer-failures.js';
 import { CountAnonymousRequest } from './public/addresses/count-anonymous-request.js';
 import { CountIntakeRequest } from './public/addresses/count-intake-request.js';
+import { CountDesktopHandoffRedemption } from './public/addresses/count-desktop-handoff-redemption.js';
+import { DesktopHandoffRedemptionRateLimitGuard } from './public/requests/desktop-handoff-redemption-rate-limit-guard.js';
 import { CountBearerFailure } from './public/addresses/count-bearer-failure.js';
 import { CountRequest } from './public/requests/count-request.js';
 import { RateLimitGuard } from './public/requests/rate-limit-guard.js';
@@ -43,7 +47,7 @@ import { CountSiteRequest } from './public/addresses/count-site-request.js';
  * @description
  * The rate limits of the gateway, counted on the shared Redis of `RedisModule`: 600 requests per
  * minute per session or personal API token, 60 per minute per client address for the requests
- * without a credential, and 10 failed bearer-token authentications per minute per client address.
+ * without a credential, 10 desktop handoff redemptions per minute per client address, and 10 failed bearer-token authentications per minute per client address.
  * A personal API token request the per-minute limit admits is refused once its organization has
  * used its monthly API call allowance (read from Billing through `ClientsModule` while
  * `API_CALLS_QUOTA_ENFORCED` is on), and otherwise metered for that allowance through
@@ -68,6 +72,8 @@ import { CountSiteRequest } from './public/addresses/count-site-request.js';
     apiCallsQuotaProvider,
     checkApiCallsQuotaProvider,
     countIntakeRequestProvider,
+    desktopHandoffRedemptionCounterProvider,
+    countDesktopHandoffRedemptionProvider,
     countWebhookRequestProvider,
     countSiteRequestProvider,
     checkBearerFailuresProvider,
@@ -76,6 +82,7 @@ import { CountSiteRequest } from './public/addresses/count-site-request.js';
     IntakeRateLimitGuard,
     WebhookRateLimitGuard,
     SiteRateLimitGuard,
+    DesktopHandoffRedemptionRateLimitGuard,
   ],
   exports: [
     AdmitIntrospection,
@@ -86,6 +93,8 @@ import { CountSiteRequest } from './public/addresses/count-site-request.js';
     CheckApiCallsQuota,
     CountIntakeRequest,
     IntakeRateLimitGuard,
+    CountDesktopHandoffRedemption,
+    DesktopHandoffRedemptionRateLimitGuard,
     WebhookRateLimitGuard,
     CountWebhookRequest,
     CountSiteRequest,

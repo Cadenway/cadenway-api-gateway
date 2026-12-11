@@ -27,6 +27,13 @@ import type { GetSignInChallengeSecurityKeyOptionsInput } from '../../../../use-
 import type { AnswerSignInChallengeWithAuthenticatorAppInput } from '../../../../use-cases/commands/auth/answer-sign-in-challenge-with-authenticator-app/answer-sign-in-challenge-with-authenticator-app.input.js';
 import type { AnswerSignInChallengeWithBackupCodeInput } from '../../../../use-cases/commands/auth/answer-sign-in-challenge-with-backup-code/answer-sign-in-challenge-with-backup-code.input.js';
 import type { AnswerSignInChallengeWithSecurityKeyInput } from '../../../../use-cases/commands/auth/answer-sign-in-challenge-with-security-key/answer-sign-in-challenge-with-security-key.input.js';
+import type { ApproveDesktopHandoffInput } from '../../../../use-cases/commands/auth/approve-desktop-handoff/approve-desktop-handoff.input.js';
+import type { StartDesktopHandoffSsoApprovalInput } from '../../../../use-cases/commands/auth/start-desktop-handoff-sso-approval/start-desktop-handoff-sso-approval.input.js';
+import type { FinishDesktopHandoffSsoApprovalInput } from '../../../../use-cases/commands/auth/finish-desktop-handoff-sso-approval/finish-desktop-handoff-sso-approval.input.js';
+import type { IssueDesktopHandoffInput } from '../../../../use-cases/commands/auth/issue-desktop-handoff/issue-desktop-handoff.input.js';
+import type { RedeemDesktopHandoffInput } from '../../../../use-cases/commands/auth/redeem-desktop-handoff/redeem-desktop-handoff.input.js';
+import type { DesktopHandoffApproval } from '../../../../models/auth/desktop-handoff-approval.model.js';
+import type { DesktopHandoff } from '../../../../models/auth/desktop-handoff.model.js';
 
 /**
  * Interface IdentityAuth
@@ -290,5 +297,46 @@ export interface IdentityAuth {
    * `409 auth.two-step-not-enabled`, `429 auth.two-step-locked` or `404 session.not-found`.
    */
   finishSsoReauthentication(request: FinishSsoReauthenticationInput): Promise<RecentAuthentication>;
+
+  /**
+   * `POST /internal/v1/sessions/{sessionId}/desktop-handoff-approvals`, for the user without an
+   * organization. Rejects as the re-authentication, with `404 session.not-found`, or with
+   * `503 upstream.unavailable` while identity-service does not serve the handoff.
+   */
+  approveDesktopHandoff(request: ApproveDesktopHandoffInput): Promise<DesktopHandoffApproval>;
+
+  /**
+   * `POST /internal/v1/sessions/{sessionId}/desktop-handoff-approvals/sso`, for the user without an
+   * organization. Rejects as the start of the SSO re-authentication, or with
+   * `503 upstream.unavailable` while identity-service does not serve the handoff.
+   */
+  startDesktopHandoffSsoApproval(
+    request: StartDesktopHandoffSsoApprovalInput,
+  ): Promise<SsoReauthenticationFlow>;
+
+  /**
+   * `POST /internal/v1/sessions/{sessionId}/desktop-handoff-approvals/sso/finish`, for the user
+   * without an organization; the receipt is consumed on every outcome. Rejects as the finish of
+   * the SSO re-authentication, or with `503 upstream.unavailable` while identity-service does not
+   * serve the handoff.
+   */
+  finishDesktopHandoffSsoApproval(
+    request: FinishDesktopHandoffSsoApprovalInput,
+  ): Promise<DesktopHandoffApproval>;
+
+  /**
+   * `POST /internal/v1/sessions/{sessionId}/desktop-handoffs`, for the user without an
+   * organization, never retried. Rejects with `403 auth.reauthentication-required`,
+   * `404 session.not-found`, or `503 upstream.unavailable` while identity-service does not serve
+   * the handoff.
+   */
+  issueDesktopHandoff(request: IssueDesktopHandoffInput): Promise<DesktopHandoff>;
+
+  /**
+   * `POST /internal/v1/auth/desktop-handoffs/redemption`, as the actor `anonymous`, never retried.
+   * Rejects with `422 auth.desktop-handoff-refused`, or with `503 upstream.unavailable` when
+   * identity-service cannot verify a membership or does not serve the handoff.
+   */
+  redeemDesktopHandoff(request: RedeemDesktopHandoffInput): Promise<SessionIssued>;
   // #endregion
 }

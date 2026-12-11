@@ -226,6 +226,61 @@ describe('appConfigSchema', () => {
     },
   );
 
+  it('allows the fixed desktop approval continuation beside the sign-in one', () => {
+    const desktop = 'http://app.cadenway.localhost/auth/desktop/approve/continue';
+    const config = loadConfig(
+      appConfigSchema,
+      validEnvironment({
+        ALLOWED_ORIGINS: 'http://app.cadenway.localhost',
+        FEDERATED_CONTINUATION_URL: 'http://app.cadenway.localhost/auth/federated/continue',
+        FEDERATED_DESKTOP_APPROVAL_CONTINUATION_URL: desktop,
+      }),
+    );
+    expect(config.FEDERATED_DESKTOP_APPROVAL_CONTINUATION_URL).toBe(desktop);
+  });
+
+  it('leaves the desktop approval continuation disabled when Compose passes an empty value', () => {
+    const config = loadConfig(
+      appConfigSchema,
+      validEnvironment({ FEDERATED_DESKTOP_APPROVAL_CONTINUATION_URL: '' }),
+    );
+    expect(config.FEDERATED_DESKTOP_APPROVAL_CONTINUATION_URL).toBeUndefined();
+  });
+
+  it.each([
+    'https://app.cadenway.test/auth/reauthentication/continue',
+    'https://app.cadenway.test/auth/desktop/approve/continue?next=/',
+    'https://app.cadenway.test/fr/auth/desktop/approve/continue',
+  ])('refuses a desktop approval continuation off its fixed path: %s', (desktop) => {
+    expect(
+      configIssues(
+        validEnvironment({
+          FEDERATED_CONTINUATION_URL: 'https://app.cadenway.test/auth/federated/continue',
+          FEDERATED_DESKTOP_APPROVAL_CONTINUATION_URL: desktop,
+        }),
+      ),
+    ).toEqual([expect.stringMatching(/^FEDERATED_DESKTOP_APPROVAL_CONTINUATION_URL: /u)]);
+  });
+
+  it.each<Record<string, string>>([
+    {
+      FEDERATED_DESKTOP_APPROVAL_CONTINUATION_URL:
+        'https://app.cadenway.test/auth/desktop/approve/continue',
+    },
+    {
+      FEDERATED_CONTINUATION_URL: 'https://app.cadenway.test/auth/federated/continue',
+      FEDERATED_DESKTOP_APPROVAL_CONTINUATION_URL:
+        'https://cadenway.test/auth/desktop/approve/continue',
+    },
+  ])(
+    'requires the sign-in continuation on the same origin for the desktop approval one',
+    (variables) => {
+      expect(configIssues(validEnvironment(variables))).toEqual([
+        expect.stringMatching(/^FEDERATED_DESKTOP_APPROVAL_CONTINUATION_URL: /u),
+      ]);
+    },
+  );
+
   it('reads a complete environment with the defaults of the kit', () => {
     const config: Readonly<AppConfig> = loadConfig(appConfigSchema, validEnvironment());
 
