@@ -24,6 +24,7 @@ import {
   createRouteApplication,
   type RouteApplication,
 } from '../../../../../../../tests/support/route-application.js';
+import { ALLOWED_ORIGIN } from '../../../../../../../tests/support/test-environment.js';
 import {
   expectEveryDeclaredStatus,
   runRouteCase,
@@ -125,6 +126,24 @@ const CASES: readonly RouteCase[] = [
     code: 'request.invalid',
     check: (response, { identity }) => {
       expectNoCookie(response);
+      expect(identity.redeemDesktopHandoff).not.toHaveBeenCalled();
+    },
+  },
+  {
+    name: 'answers malformed JSON as request.invalid, readable by the web application',
+    method: 'post',
+    path: REDEMPTION,
+    url: REDEMPTION,
+    credential: 'none',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{"code":',
+    status: 400,
+    code: 'request.invalid',
+    check: (response, { identity }) => {
+      expectNoCookie(response);
+      expect(response.headers['access-control-allow-origin']).toBe(ALLOWED_ORIGIN);
+      expect(response.headers['access-control-allow-credentials']).toBe('true');
+      expect(count).not.toHaveBeenCalled();
       expect(identity.redeemDesktopHandoff).not.toHaveBeenCalled();
     },
   },

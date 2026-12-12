@@ -429,7 +429,41 @@ const SSO_FINISH_CASES: readonly RouteCase[] = [
     code: 'request.invalid',
     check: (response, { identity }) => {
       expectReceiptCleared(response);
+      expect(response.headers['access-control-allow-origin']).toBe(ALLOWED_ORIGIN);
+      expect(response.headers['access-control-allow-credentials']).toBe('true');
       expect(identity.finishDesktopHandoffSsoApproval).not.toHaveBeenCalled();
+    },
+  },
+  {
+    name: 'clears the receipt when the URL-encoded parser refuses an oversized body',
+    method: 'post',
+    path: SSO_FINISH,
+    url: SSO_FINISH,
+    credential: SESSION_AND_RECEIPT,
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: `code=${'1'.repeat(200 * 1024)}`,
+    status: 400,
+    code: 'request.body-too-large',
+    check: (response, { identity }) => {
+      expectReceiptCleared(response);
+      expect(identity.finishDesktopHandoffSsoApproval).not.toHaveBeenCalled();
+    },
+  },
+  {
+    name: 'lets no other site read a parser refusal',
+    method: 'post',
+    path: SSO_FINISH,
+    url: SSO_FINISH,
+    credential: SESSION_AND_RECEIPT,
+    origin: 'https://elsewhere.example.test',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{"code":',
+    status: 400,
+    code: 'request.invalid',
+    check: (response) => {
+      expectReceiptCleared(response);
+      expect(response.headers['access-control-allow-origin']).toBeUndefined();
+      expect(response.headers['access-control-allow-credentials']).toBeUndefined();
     },
   },
   {

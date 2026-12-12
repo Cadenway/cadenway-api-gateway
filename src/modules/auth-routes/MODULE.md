@@ -83,9 +83,13 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   (the rules of the SSO re-authentication: the start fails closed with `503 upstream.unavailable`
   while `FEDERATED_DESKTOP_APPROVAL_CONTINUATION_URL` is unset, sets the SAML binding and clears a
   previous receipt on success only; the finish clears the receipt on every outcome, through the
-  module middleware and the gateway application for parser errors), and `POST
-/v1/auth/desktop/handoffs`, which issues a code with the approval `approvalId` names. The issue is
-  never retried: a lost answer may hide a code stored and an approval consumed. While
+  module middleware and the gateway application, which also clears it before the URL-encoded
+  parser NestJS adds, for parser errors), and `POST /v1/auth/desktop/handoffs`, which issues a code
+  with the approval `approvalId` names. The issue is never retried: a lost answer may hide a code
+  stored and an approval consumed. So the client of identity-service keeps
+  `503 upstream.unreachable`, which tells the page the approval is unused, only for a connection
+  never established (refused, unresolved, unreachable host); any other connection loss, a reset
+  while the code was read included, is `503 upstream.failed`, whose outcome is unknown. While
   identity-service does not serve the handoff, its routes answer `404 http.not-found`, which the
   client of identity-service turns into `503 upstream.unavailable` (`session.not-found` stays
   `401 auth.session-expired`).
@@ -101,6 +105,9 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   an internal `503 organization.unavailable` as `503 upstream.unavailable`, which the contract
   also declares there.
 - Every desktop handoff route answers `Cache-Control: private, no-store` on every outcome, set by
-  the gateway application before any parser; the module `noStore` never applies to them.
+  the gateway application before any parser; the module `noStore` never applies to them. The
+  gateway application also sets the CORS headers of an allowed origin on the refusals of the shared
+  JSON parser, which runs before the regular CORS middleware, so the pages of the web application
+  read them.
 - Passwords, codes, backup codes, challenge and device tokens, federated bindings and receipts,
   desktop handoff codes and verifiers and WebAuthn answers are never logged.

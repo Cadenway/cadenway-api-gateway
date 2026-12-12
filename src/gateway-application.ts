@@ -382,6 +382,26 @@ export async function createGatewayApplication(
       next(error);
     },
   );
+  // The desktop SSO approval finish also clears it before the parsers NestJS adds when the
+  // application starts (URL-encoded bodies), whose refusals skip the module middleware too.
+  app.use(
+    DESKTOP_HANDOFF_SSO_FINISH_PATH,
+    (request: Request, response: Response, next: NextFunction): void => {
+      if (request.method === 'POST') {
+        response.setHeader('Set-Cookie', CLEARED_FEDERATED_RECEIPT_COOKIE);
+      }
+      next();
+    },
+  );
+  // The desktop handoff pages of the web application read the problems of the shared JSON
+  // parser, which runs before the regular CORS middleware.
+  app.use(
+    DESKTOP_HANDOFF_PATH,
+    (error: unknown, request: Request, response: Response, next: NextFunction): void => {
+      setParserErrorCors(request, response);
+      next(error);
+    },
+  );
   app.use(
     [
       ORGANIZATION_BOUND_PATH,

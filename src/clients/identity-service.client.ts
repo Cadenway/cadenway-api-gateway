@@ -487,6 +487,54 @@ async function desktopHandoffServed<TResponse>(
   }
 }
 
+/**
+ * The codes of a connection that failed before it was established: identity-service never
+ * received the request. Any other connection loss may follow the request.
+ */
+const NOT_CONNECTED_CODES: ReadonlySet<string> = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+/** Tells whether a cause chain names a connection that was never established. */
+function neverConnected(error: unknown): boolean {
+  for (let cause: unknown = error, depth = 0; cause instanceof Error && depth < 8; depth += 1) {
+    if ('code' in cause && typeof cause.code === 'string' && NOT_CONNECTED_CODES.has(cause.code)) {
+      return true;
+    }
+    cause = cause.cause;
+  }
+  return false;
+}
+
+/**
+ * Keeps `503 upstream.unreachable` of the issue for a connection never established, the one
+ * reading of that code the public contract allows (no code issued, the approval unused). A
+ * connection lost after the request left, a reset while the answer was read included, may hide a
+ * code stored and an approval consumed: it becomes `503 upstream.failed`, whose outcome is unknown.
+ */
+function issueOutcome(error: unknown): unknown {
+  if (
+    error instanceof ProblemException &&
+    error.problem.status === 503 &&
+    error.problem.code === 'upstream.unreachable' &&
+    !neverConnected(error)
+  ) {
+    return new ProblemException({
+      status: 503,
+      code: 'upstream.failed',
+      detail: 'A service this request depends on is not available.',
+      details: { service: IDENTITY_SERVICE },
+      cause: error,
+    });
+  }
+  return error;
+}
+
 /** Checks the `Cache-Control: no-store` identity-service sends with a handoff approval or code. */
 function expectNoStore(
   operation: string,
@@ -1627,8 +1675,10 @@ export class IdentityServiceClient {
   /**
    * `POST /internal/v1/sessions/{sessionId}/desktop-handoffs` for the verified user without an
    * organization: issues a handoff code with the approval `approvalId` names, which it consumes.
-   * Never retried: a lost answer may hide a code stored and an approval consumed. The code is
-   * returned once and never logged. Rejects with `403 auth.reauthentication-required`,
+   * Never retried: a lost answer may hide a code stored and an approval consumed, so a connection
+   * lost once the request may have left is `503 upstream.failed`, never `upstream.unreachable`
+   * (see `issueOutcome`). The code is returned once and never logged. Rejects with
+   * `403 auth.reauthentication-required`,
    * `404 session.not-found`, and `503 upstream.unavailable` while identity-service does not serve
    * the handoff.
    *
@@ -1645,7 +1695,9 @@ export class IdentityServiceClient {
       operation,
       this.routes.issueDesktopHandoffInternal(sessionId, issuance, accountClaims(operation)),
       DESKTOP_HANDOFF_SESSION_NOT_FOUND,
-    );
+    ).catch((error: unknown) => {
+      throw issueOutcome(error);
+    });
     const handoff = expectBody(operation, response, 200, IssueDesktopHandoffInternalResponse);
     expectNoStore(operation, response);
     return handoff;

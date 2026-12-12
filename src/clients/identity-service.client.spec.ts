@@ -1046,6 +1046,97 @@ describe('IdentityServiceClient', () => {
     );
 
     it.each([
+      ['refused', 'ECONNREFUSED', 'upstream.unreachable'],
+      ['not resolved', 'ENOTFOUND', 'upstream.unreachable'],
+      ['reset once the request may have left', 'ECONNRESET', 'upstream.failed'],
+      ['closed once the request may have left', 'UND_ERR_SOCKET', 'upstream.failed'],
+    ])(
+      'answers an issue whose connection was %s (%s) as %s, without retrying',
+      async (_failure, code, expected) => {
+        answer.mockImplementationOnce(() => {
+          throw new TypeError('fetch failed', {
+            cause: Object.assign(new Error('connection'), { code }),
+          });
+        });
+
+        await expect(
+          runWithOrganizationContext(inOrganization, () =>
+            client.issueDesktopHandoff(CAMILLE_SESSION.sessionId, challenge),
+          ),
+        ).rejects.toMatchObject({
+          problem: { status: 503, code: expected, details: { service: IDENTITY_SERVICE } },
+        });
+        expect(calls).toHaveLength(1);
+      },
+    );
+
+    it.each(['is destroyed', 'is reset'])(
+      'answers an issue whose answer %s after HTTP 200 as upstream.failed, without retrying',
+      async (failure) => {
+        const requests: (string | undefined)[] = [];
+        let interruptBody: (() => void) | undefined;
+        const producer = createServer((request, response) => {
+          requests.push(request.url);
+          request.resume();
+          interruptBody = () => {
+            if (failure === 'is reset') {
+              response.socket?.resetAndDestroy();
+            } else {
+              response.destroy();
+            }
+          };
+          response.writeHead(200, {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store',
+          });
+          response.write('{"code":"SwVximMcG-9I');
+        });
+        producer.listen(0, '127.0.0.1');
+        await once(producer, 'listening');
+
+        try {
+          const address = producer.address();
+          if (address === null || typeof address === 'string') {
+            throw new Error('The loopback server did not obtain a TCP port.');
+          }
+          const issuing = new IdentityServiceClient(
+            new InternalHttpClient({
+              service: IDENTITY_SERVICE,
+              baseUrl: `http://127.0.0.1:${String(address.port)}`,
+              signer,
+              callTimeoutMs: 1500,
+              fetch: async (input, init) => {
+                const response = await fetch(input, init);
+                interruptBody?.();
+                return response;
+              },
+            }),
+          );
+
+          await expect(
+            runWithOrganizationContext(inOrganization, () =>
+              issuing.issueDesktopHandoff(CAMILLE_SESSION.sessionId, challenge),
+            ),
+          ).rejects.toMatchObject({
+            problem: {
+              status: 503,
+              code: 'upstream.failed',
+              details: { service: IDENTITY_SERVICE },
+            },
+          });
+          expect(requests).toEqual([
+            `/internal/v1/sessions/${CAMILLE_SESSION.sessionId}/desktop-handoffs`,
+          ]);
+        } finally {
+          const closed = once(producer, 'close');
+          producer.close();
+          producer.closeAllConnections();
+          await closed;
+        }
+      },
+    );
+
+    it.each([
       [
         'approveDesktopHandoff',
         (client: IdentityServiceClient) =>
