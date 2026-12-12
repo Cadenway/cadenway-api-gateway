@@ -101,9 +101,13 @@ This module exposes its HTTP routes. It publishes no TypeScript entry points to 
   receipt, so the call (actor `anonymous`, with the address and User-Agent of the desktop window,
   whose `CadenwayDesktop/<version>` names the device) is never retried. A `200` sets
   `__Host-cw_session` as a sign-in with `rememberMe` (`Max-Age` up to `session.expiresAt`);
-  `422 auth.desktop-handoff-refused` is relayed without a reason. The internal HTTP client answers
-  an internal `503 organization.unavailable` as `503 upstream.unavailable`, which the contract
-  also declares there.
+  `422 auth.desktop-handoff-refused` is relayed without a reason. An internal
+  `503 organization.unavailable` (the company SSO membership of the issuing session cannot be
+  verified) is relayed as it is: of the internal routes of identity-service that can answer it, the
+  redemption is the only one whose public operation declares it, so `ClientsModule` gives the
+  client of identity-service a second internal HTTP client that relays that code (its own circuit
+  breaker), used by the redemption alone. Every other call still answers it
+  `503 upstream.unavailable`.
 - Every desktop handoff route answers `Cache-Control: private, no-store` on every outcome, set by
   the gateway application before any parser; the module `noStore` never applies to them. The
   gateway application also sets the CORS headers of an allowed origin on the refusals of the shared

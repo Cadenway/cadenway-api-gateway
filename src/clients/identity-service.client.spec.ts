@@ -181,6 +181,13 @@ describe('IdentityServiceClient', () => {
         signer,
         fetch: fetchImplementation,
       }),
+      new InternalHttpClient({
+        service: IDENTITY_SERVICE,
+        baseUrl: 'http://identity-service.test:3010',
+        signer,
+        fetch: fetchImplementation,
+        allowedUnavailableProblemCodes: ['organization.unavailable'],
+      }),
     );
   });
 
@@ -460,20 +467,19 @@ describe('IdentityServiceClient', () => {
         if (address === null || typeof address === 'string') {
           throw new Error('The loopback server did not obtain a TCP port.');
         }
-        const ticketClient = new IdentityServiceClient(
-          new InternalHttpClient({
-            service: IDENTITY_SERVICE,
-            baseUrl: `http://127.0.0.1:${String(address.port)}`,
-            signer,
-            callTimeoutMs: 1500,
-            fetch: async (input, init) => {
-              const response = await fetch(input, init);
-              answerStatus = response.status;
-              if (failure !== 'times out') interruptBody?.();
-              return response;
-            },
-          }),
-        );
+        const ticketClientHttp = new InternalHttpClient({
+          service: IDENTITY_SERVICE,
+          baseUrl: `http://127.0.0.1:${String(address.port)}`,
+          signer,
+          callTimeoutMs: 1500,
+          fetch: async (input, init) => {
+            const response = await fetch(input, init);
+            answerStatus = response.status;
+            if (failure !== 'times out') interruptBody?.();
+            return response;
+          },
+        });
+        const ticketClient = new IdentityServiceClient(ticketClientHttp, ticketClientHttp);
 
         await expect(
           runWithOrganizationContext(owner, () =>
@@ -1099,19 +1105,18 @@ describe('IdentityServiceClient', () => {
           if (address === null || typeof address === 'string') {
             throw new Error('The loopback server did not obtain a TCP port.');
           }
-          const issuing = new IdentityServiceClient(
-            new InternalHttpClient({
-              service: IDENTITY_SERVICE,
-              baseUrl: `http://127.0.0.1:${String(address.port)}`,
-              signer,
-              callTimeoutMs: 1500,
-              fetch: async (input, init) => {
-                const response = await fetch(input, init);
-                interruptBody?.();
-                return response;
-              },
-            }),
-          );
+          const issuingHttp = new InternalHttpClient({
+            service: IDENTITY_SERVICE,
+            baseUrl: `http://127.0.0.1:${String(address.port)}`,
+            signer,
+            callTimeoutMs: 1500,
+            fetch: async (input, init) => {
+              const response = await fetch(input, init);
+              interruptBody?.();
+              return response;
+            },
+          });
+          const issuing = new IdentityServiceClient(issuingHttp, issuingHttp);
 
           await expect(
             runWithOrganizationContext(inOrganization, () =>
@@ -1220,6 +1225,65 @@ describe('IdentityServiceClient', () => {
         },
       ]);
     });
+
+    it('relays the 503 organization.unavailable of a redemption, which the public operation declares', async () => {
+      answer.mockReturnValueOnce(problem(503, 'organization.unavailable'));
+
+      await expect(
+        client.redeemDesktopHandoff({
+          code: handoff.code,
+          codeVerifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
+          client: { ipAddress: '86.247.12.30', userAgent: null },
+        }),
+      ).rejects.toMatchObject({
+        problem: {
+          status: 503,
+          code: 'organization.unavailable',
+          details: { service: IDENTITY_SERVICE },
+        },
+      });
+      expect(calls).toHaveLength(1);
+    });
+
+    it.each([
+      ['introspect', (client: IdentityServiceClient) => client.introspect('cookie-token')],
+      [
+        'startDesktopHandoffSsoApproval',
+        (client: IdentityServiceClient) =>
+          client.startDesktopHandoffSsoApproval(CAMILLE_SESSION.sessionId, challenge),
+      ],
+      [
+        'finishDesktopHandoffSsoApproval',
+        (client: IdentityServiceClient) =>
+          client.finishDesktopHandoffSsoApproval(CAMILLE_SESSION.sessionId, { receipt }),
+      ],
+      [
+        'issueDesktopHandoff',
+        (client: IdentityServiceClient) =>
+          client.issueDesktopHandoff(CAMILLE_SESSION.sessionId, challenge),
+      ],
+      [
+        'finishSsoReauthentication',
+        (client: IdentityServiceClient) =>
+          client.finishSsoReauthentication(CAMILLE_SESSION.sessionId, { receipt }),
+      ],
+    ] as const)(
+      'keeps answering the 503 organization.unavailable of %s as upstream.unavailable',
+      async (_name, call) => {
+        answer.mockImplementation(() => problem(503, 'organization.unavailable'));
+
+        await expect(
+          runWithOrganizationContext(inOrganization, () => call(client)),
+        ).rejects.toMatchObject({
+          problem: {
+            status: 503,
+            code: 'upstream.unavailable',
+            details: { service: IDENTITY_SERVICE },
+          },
+        });
+        expect(calls.length).toBeGreaterThan(0);
+      },
+    );
 
     it('never retries a redemption and answers it 503 upstream.unavailable while the handoff is off', async () => {
       answer

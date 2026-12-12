@@ -334,8 +334,9 @@ export interface IdentityAuth {
 
   /**
    * `POST /internal/v1/auth/desktop-handoffs/redemption`, as the actor `anonymous`, never retried.
-   * Rejects with `422 auth.desktop-handoff-refused`, or with `503 upstream.unavailable` when
-   * identity-service cannot verify a membership or does not serve the handoff.
+   * Rejects with `422 auth.desktop-handoff-refused`, with `503 organization.unavailable` when
+   * identity-service cannot verify the company SSO membership of the issuing session, or with
+   * `503 upstream.unavailable` while identity-service does not serve the handoff.
    */
   redeemDesktopHandoff(request: RedeemDesktopHandoffInput): Promise<SessionIssued>;
   // #endregion

@@ -248,6 +248,25 @@ const CASES: readonly RouteCase[] = [
     },
   },
   {
+    name: 'relays 503 organization.unavailable of a membership that cannot be verified',
+    method: 'post',
+    path: REDEMPTION,
+    url: REDEMPTION,
+    credential: 'none',
+    body: BODY,
+    arrange: ({ identity }) => {
+      identity.redeemDesktopHandoff.mockRejectedValueOnce(
+        identityProblem(503, 'organization.unavailable'),
+      );
+    },
+    status: 503,
+    code: 'organization.unavailable',
+    check: (response, { identity }) => {
+      expectNoCookie(response);
+      expect(identity.redeemDesktopHandoff).toHaveBeenCalledOnce();
+    },
+  },
+  {
     name: 'answers an internal 400 as 503 upstream.failed',
     method: 'post',
     path: REDEMPTION,

@@ -21,9 +21,9 @@ import { toSignedIn } from '../../mappers/auth/sign-in.mapper.js';
 /**
  * Client errors of identity-service the redemption answers as they are: the single refusal of a
  * code that cannot open a session, whatever the reason. The gateway validated the body, so an
- * internal `400` is a defect, answered `503 upstream.failed`. The internal HTTP client answers an
- * internal `503` (`organization.unavailable` of a company SSO membership that cannot be verified
- * included) as `503 upstream.unavailable`, one of the codes the contract declares for it.
+ * internal `400` is a defect, answered `503 upstream.failed`. Every `503` is answered as it is:
+ * `organization.unavailable` of a company SSO membership that cannot be verified, which the client
+ * of identity-service relays for this call alone, and the `upstream.*` codes.
  */
 const REDEMPTION_PROBLEMS: AcceptedProblems = {
   422: ['auth.desktop-handoff-refused'],

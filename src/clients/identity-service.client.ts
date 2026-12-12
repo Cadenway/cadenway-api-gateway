@@ -535,6 +535,18 @@ function issueOutcome(error: unknown): unknown {
   return error;
 }
 
+/** Binds the generated functions, which pass a path, to an internal HTTP client. */
+function pathFetch(
+  http: InternalHttpClient,
+): (input: string | URL | Request, init?: RequestInit) => Promise<Response> {
+  return async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    if (typeof input !== 'string') {
+      throw new Error('The generated identity-service client passes a path.');
+    }
+    return http.fetch(input, init);
+  };
+}
+
 /** Checks the `Cache-Control: no-store` identity-service sends with a handoff approval or code. */
 function expectNoStore(
   operation: string,
@@ -584,6 +596,20 @@ export class IdentityServiceClient {
    * @readonly
    */
   private readonly routes: IdentityServiceRoutes;
+
+  /**
+   * Property membershipAwareRoutes
+   *
+   * @description
+   * The same functions, bound to the internal HTTP client of identity-service that relays
+   * `503 organization.unavailable`. Only the redemption of a desktop handoff code uses them: of the
+   * internal routes that can answer that code, it is the only one whose public operation declares
+   * it, so every other call keeps answering it `503 upstream.unavailable`.
+   *
+   * @type {IdentityServiceRoutes}
+   * @readonly
+   */
+  private readonly membershipAwareRoutes: IdentityServiceRoutes;
   // #endregion
 
   // #region Constructor
@@ -597,17 +623,13 @@ export class IdentityServiceClient {
    * `IDENTITY_SERVICE_URL`.
    *
    * @param {InternalHttpClient} http - Internal HTTP client built for identity-service.
+   * @param {InternalHttpClient} membershipAware - Internal HTTP client of identity-service whose
+   * `allowedUnavailableProblemCodes` is `['organization.unavailable']`, for the redemption only.
    * @constructor
    */
-  public constructor(http: InternalHttpClient) {
-    this.routes = getIdentityServiceInternalRoutes(
-      async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-        if (typeof input !== 'string') {
-          throw new Error('The generated identity-service client passes a path.');
-        }
-        return http.fetch(input, init);
-      },
-    );
+  public constructor(http: InternalHttpClient, membershipAware: InternalHttpClient) {
+    this.routes = getIdentityServiceInternalRoutes(pathFetch(http));
+    this.membershipAwareRoutes = getIdentityServiceInternalRoutes(pathFetch(membershipAware));
   }
   // #endregion
 
@@ -1707,9 +1729,11 @@ export class IdentityServiceClient {
    * `POST /internal/v1/auth/desktop-handoffs/redemption` as the actor `anonymous`: redeems the
    * code with its verifier and opens a persistent session for the client. identity-service
    * consumes the code on receipt, whatever the outcome, so the call is never retried. The code,
-   * the verifier and the session token are never logged. Rejects with
-   * `422 auth.desktop-handoff-refused`, and `503 upstream.unavailable` when identity-service
-   * cannot verify the membership of the issuing session or does not serve the handoff.
+   * the verifier and the session token are never logged. Called through the client that relays
+   * `503 organization.unavailable`, which the public operation declares. Rejects with
+   * `422 auth.desktop-handoff-refused`, `503 organization.unavailable` when identity-service
+   * cannot verify the company SSO membership of the issuing session, and
+   * `503 upstream.unavailable` while identity-service does not serve the handoff.
    *
    * @param redemption - The code, its verifier and the browser's address and User-Agent.
    * @returns The session opened, its token and the account.
@@ -1722,7 +1746,10 @@ export class IdentityServiceClient {
       operation,
       await desktopHandoffServed(
         operation,
-        this.routes.redeemDesktopHandoffInternal(redemption, callerClaims('anonymous')),
+        this.membershipAwareRoutes.redeemDesktopHandoffInternal(
+          redemption,
+          callerClaims('anonymous'),
+        ),
         [],
       ),
       200,
