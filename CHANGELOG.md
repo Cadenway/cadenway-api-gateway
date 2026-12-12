@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/Cadenway/cadenway-api-gateway/compare/v0.5.0...v0.6.0) (2026-12-12)
+
+
+### Features
+
+* **auth:** serve the desktop sign-in handoff routes ([#95](https://github.com/Cadenway/cadenway-api-gateway/issues/95)) ([d12ea8e](https://github.com/Cadenway/cadenway-api-gateway/commit/d12ea8ec1d617f5491a458622e8dee77cff4df6f))
+
 ## [0.5.0](https://github.com/Cadenway/cadenway-api-gateway/compare/v0.4.0...v0.5.0) (2026-12-10)
 
 
