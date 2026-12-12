@@ -129,11 +129,16 @@ export interface FederatedReceipt {
      * identity-service sends `reauthentication`, without `intent`, only for the receipt of
      * a flow started by `POST /internal/v1/sessions/{sessionId}/reauthentication/sso`,
      * finished by `POST /internal/v1/sessions/{sessionId}/reauthentication/sso/finish`
-     * behind the re-authentication continuation URL, and omits it otherwise. The gateway
+     * behind the re-authentication continuation URL, `desktop-handoff-approval` only for
+     * the receipt of a flow started by
+     * `POST /internal/v1/sessions/{sessionId}/desktop-handoff-approvals/sso`, finished by
+     * `POST /internal/v1/sessions/{sessionId}/desktop-handoff-approvals/sso/finish` behind
+     * the desktop approval continuation URL, and omits it otherwise. The gateway
      * reads `purpose` before `intent`, and refuses a receipt whose `purpose` it does not
      * know without redirecting to any continuation. Only the gateway that serves
-     * `POST /v1/auth/reauthentication/sso` calls the internal start, so no receipt with a
-     * `purpose` reaches a gateway that predates it.
+     * `POST /v1/auth/reauthentication/sso` calls the internal start, and only the gateway
+     * that serves `POST /v1/auth/desktop/handoffs/approvals/sso` calls the start of a
+     * desktop approval, so no receipt with a `purpose` reaches a gateway that predates it.
      */
   purpose?: string;
   /** At most two minutes after issue. */
@@ -525,6 +530,86 @@ export interface PasswordSignIn {
   trustedDeviceToken?: TrustedDeviceToken;
 }
 
+/**
+ * The base64url SHA-256 of the desktop application's verifier, without padding (RFC 7636 `S256`).
+ * @pattern ^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$
+ */
+export type DesktopHandoffCodeChallenge = string;
+
+/**
+ * Identifier of one handoff approval, which the issue that consumes it names.
+ */
+export type DesktopHandoffApprovalId = string;
+
+export interface DesktopHandoffIssuance {
+  codeChallenge: DesktopHandoffCodeChallenge;
+  codeChallengeMethod: 'S256';
+  /** The approval the issue consumes, as the public request named it. */
+  approvalId?: DesktopHandoffApprovalId;
+}
+
+/**
+ * The challenge and the proof required by the account: `password`, `code`, `emailCode` or
+ * both codes together. A password cannot be combined with either code.
+ */
+export interface DesktopHandoffApprovalRequest {
+  codeChallenge: DesktopHandoffCodeChallenge;
+  codeChallengeMethod: 'S256';
+  /**
+     * Never logged.
+     * @minLength 1
+     * @maxLength 256
+     */
+  password?: string;
+  code?: TwoStepCode;
+  /**
+     * The single-use verification code emailed for this session. Never logged.
+     * @pattern ^[0-9]{6}$
+     */
+  emailCode?: string;
+}
+
+export interface DesktopHandoffSsoApprovalStartInternal {
+  codeChallenge: DesktopHandoffCodeChallenge;
+  codeChallengeMethod: 'S256';
+  /**
+     * The `attemptSequence` of the public start, unchanged. Only its order among the desktop
+     * approval flows of the session counts.
+     * @minimum 1
+     * @maximum 9007199254740991
+     */
+  attemptSequence?: number;
+}
+
+export interface DesktopHandoffApproval {
+  approvalId: DesktopHandoffApprovalId;
+  /** When the approval ends unused, 5 minutes after the confirmation. */
+  expiresAt: string;
+}
+
+/**
+ * Opaque handoff code, 256 random bits in base64url without padding, returned once. A
+ * secret: never logged; identity-service keeps only its SHA-256 hash.
+ * @pattern ^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$
+ */
+export type DesktopHandoffCode = string;
+
+export interface DesktopHandoff {
+  code: DesktopHandoffCode;
+  /** When the code stops working, 120 seconds after the issue. */
+  expiresAt: string;
+}
+
+export interface DesktopHandoffRedemption {
+  code: DesktopHandoffCode;
+  /**
+     * The verifier of the challenge of the code (RFC 7636). A secret, never logged.
+     * @pattern ^[A-Za-z0-9._~-]{43,128}$
+     */
+  codeVerifier: string;
+  client: Client;
+}
+
 export interface Session {
   id: string;
   /** When the session ends at the latest, whatever its activity. */
@@ -626,6 +711,28 @@ export interface SessionIssued {
      */
   deletionCancelled?: boolean;
   trustedDevice?: TrustedDevice;
+}
+
+export type DesktopHandoffSessionIssuedSession = Session & {
+  /** A desktop session lasts until `expiresAt`, whatever the window does. */
+  persistent: true;
+};
+
+/**
+ * The answer of a redemption. Unlike `SessionIssued`, it never cancels a deletion (a
+ * scheduled deletion refuses the redemption) and never trusts a device, and its session is
+ * always persistent.
+ */
+export interface DesktopHandoffSessionIssued {
+  /**
+     * Opaque session token (256 random bits), returned once. A secret: never logged, never
+     * stored by the gateway.
+     * @minLength 1
+     * @maxLength 256
+     */
+  token: string;
+  session: DesktopHandoffSessionIssuedSession;
+  user: User;
 }
 
 export interface IntrospectionRequest {
@@ -1078,7 +1185,10 @@ export interface DeletionScheduled {
 export interface Device {
   /** `desktop`, `mobile`, `tablet` or `unknown` today; more later (`x-extensible-enum`). */
   type: string;
-  /** @nullable */
+  /**
+     * `Cadenway Desktop` for a session of the desktop application (see "Desktop sign-in handoff").
+     * @nullable
+     */
   browser: string | null;
   /**
      * Major version.
@@ -2061,6 +2171,13 @@ export type OrganizationNotFoundResponse = Problem;
 export type SessionIssuedResponse = SessionIssued;
 
 /**
+ * The desktop session is open. As for `SessionIssued`, `token` is returned here only, once;
+ * the session is always persistent, so the gateway sets the cookie with `Max-Age` until
+ * `session.expiresAt`, and the desktop window keeps it when it closes.
+ */
+export type DesktopHandoffSessionIssuedResponse = DesktopHandoffSessionIssued;
+
+/**
  * `request.invalid`: the request does not match the schema; one `details.issues` entry per issue.
  */
 export type BadRequestResponse = Problem;
@@ -2165,6 +2282,39 @@ export type AccountLockedResponse = Problem;
  * seconds after the last accepted request, or the end of the hour.
  */
 export type CodeThrottledResponse = Problem;
+
+/**
+ * `auth.desktop-handoff-refused`: the code is unknown, expired, already redeemed or redeemed
+ * with a verifier of another challenge, the issuing session ended, the SAML source
+ * membership of the issuing session ended, or the deletion of the account is scheduled. The
+ * reason is not disclosed.
+ */
+export type DesktopHandoffRefusedResponse = Problem;
+
+/**
+ * - `auth.reauthentication-required`: `approvalId` is absent or names no unused handoff
+ *   approval of the session for this challenge from the last 5 minutes, recorded under the
+ *   account's current revocation generation and the current epoch (see "Desktop sign-in
+ *   handoff").
+ *   `details.methods` lists the methods of the account, as for "Recent authentication". The
+ *   gateway forwards the code, details and English title of `openapi/public/auth.yaml`;
+ * - `auth.issuer-not-allowed`, `auth.actor-not-allowed`: see the internal token.
+ */
+export type DesktopHandoffForbiddenResponse = Problem;
+
+/**
+ * - `session.not-found`: no open session with this id belongs to the actor. The gateway
+ *   answers `401 auth.session-expired`, since the session ended after its introspection;
+ * - `http.not-found`: the handoff is not enabled yet (see "Rollout of the handoff"). The
+ *   gateway answers `503 upstream.unavailable`.
+ */
+export type DesktopHandoffSessionNotFoundResponse = Problem;
+
+/**
+ * `http.not-found`: the handoff is not enabled yet (see "Rollout of the handoff"). The gateway
+ * answers `503 upstream.unavailable`.
+ */
+export type DesktopHandoffDisabledResponse = Problem;
 
 /**
  * `session.not-found`: no session with this id belongs to the actor.
@@ -2508,7 +2658,10 @@ const getCompleteSamlSignInInternalUrl = () => {
  * provider failure, an assertion that does not verify, a stale authentication or another
  * account is recorded as the outcome of the receipt, without a reason, and the finish
  * reports it. The finish, not the callback, verifies the originating membership. Neither
- * the callback nor the receipt opens a window of recent authentication.
+ * the callback nor the receipt opens a window of recent authentication. A flow of
+ * `POST /internal/v1/sessions/{sessionId}/desktop-handoff-approvals/sso` is checked the same
+ * way and answers a receipt of `purpose: desktop-handoff-approval`, which records no
+ * approval by itself.
  * Internal token: actor `anonymous`, no organization.
  * @summary Validate a SAML assertion and issue a continuation receipt
  */
@@ -3817,7 +3970,8 @@ const getConfirmPasswordResetInternalUrl = () => {
  *   `422 auth.password-too-short` or `422 auth.password-compromised`, which leave the link
  *   usable.
  * - `closeOtherSessions` (`true` by default) revokes every open session of the account, each
- *   with `session.revoked.v1`.
+ *   with `session.revoked.v1`, and advances the session revocation generation of the account,
+ *   which refuses every desktop handoff approval and code issued before.
  * - Ends the lockout of the password sign-in of the address, drops a pending change of
  *   address, ends the recent authentication of the sessions it leaves open, voids the open
  *   challenge and every pending two-step setup and key registration of the account, and
@@ -3858,7 +4012,8 @@ const getReauthenticateInternalUrl = (sessionId: string,) => {
 
 /**
  * Checks the proof required by the account and opens the 10-minute window of recent
- * authentication for this session. The proof is one of `password`, `code`, `emailCode` or
+ * authentication for this session. It never stores a handoff approval (see "Desktop sign-in
+ * handoff"). The proof is one of `password`, `code`, `emailCode` or
  * both codes together. An empty request or a password combined with either code answers
  * `400 request.invalid`. A proof that does not match the required method answers
  * `403 auth.reauthentication-required` with `details.methods` without counting an attempt,
@@ -4114,11 +4269,14 @@ const getRevokeOtherSessionsInternalUrl = (sessionId: string,) => {
 }
 
 /**
- * Revokes every open session of the actor except `sessionId`, each with
- * `session.revoked.v1`, and says how many, and forgets every trusted device of the account,
- * the one of `sessionId` included. The personal API tokens stay. A session of another
- * user, an unknown or an ended one, answers `404 session.not-found` and revokes nothing.
- * Internal token: actor `user`, no organization.
+ * Revokes every open session of the actor except `sessionId`, each with `session.revoked.v1`,
+ * and says how many, forgets every trusted device of the account, the one of `sessionId`
+ * included, and advances the session revocation generation of the account, which refuses every
+ * desktop handoff approval and code issued before, those of `sessionId` and those being
+ * redeemed included
+ * (see "Desktop sign-in handoff"). The personal API tokens stay. A session of another user, an
+ * unknown or an ended one, answers `404 session.not-found` and revokes nothing. Internal
+ * token: actor `user`, no organization.
  * @summary Revoke every other session of the actor
  */
 const revokeOtherSessionsInternal = async (sessionId: string, options?: RequestInit): Promise<revokeOtherSessionsInternalResponse> => {
@@ -4137,6 +4295,229 @@ const revokeOtherSessionsInternal = async (sessionId: string, options?: RequestI
 
   const data: revokeOtherSessionsInternalResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as revokeOtherSessionsInternalResponse
+}
+
+
+
+const getApproveDesktopHandoffInternalUrl = (sessionId: string,) => {
+
+
+
+
+  return `/internal/v1/sessions/${sessionId}/desktop-handoff-approvals`
+}
+
+/**
+ * Checks the proof as `POST /internal/v1/sessions/{sessionId}/reauthentication` does, with
+ * the same answers, attempts and lockouts, then records a handoff approval of `sessionId` for
+ * `codeChallenge`, valid 5 minutes, by the rules of "Desktop sign-in handoff" above, for
+ * `POST /v1/auth/desktop/handoffs/approvals`. Under the lock on the account and in one
+ * transaction, it reads the methods the account requires now, checks the proof against them,
+ * deletes the approvals of the session not used yet and stores the new one with the account's
+ * current revocation generation and the handoff epoch. It opens no window of recent
+ * authentication. An account whose method is `sso` or `sso-and-authenticator-app` answers
+ * `403 auth.reauthentication-required` with its `details.methods`.
+ * A session of another user, an unknown or an ended one, answers `404 session.not-found`,
+ * which the gateway answers as `401 auth.session-expired`. While the handoff is not enabled
+ * (see "Rollout of the handoff"), the route answers `404 http.not-found`, which the gateway
+ * answers as `503 upstream.unavailable`. Internal token: actor `user`, no organization.
+ * @summary Record a desktop sign-in handoff approval for a session
+ */
+const approveDesktopHandoffInternal = async (sessionId: string,
+    desktopHandoffApprovalRequest: DesktopHandoffApprovalRequest, options?: RequestInit): Promise<approveDesktopHandoffInternalResponse> => {
+
+  const res = await fetchFn(getApproveDesktopHandoffInternalUrl(sessionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(desktopHandoffApprovalRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: approveDesktopHandoffInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as approveDesktopHandoffInternalResponse
+}
+
+
+
+const getStartDesktopHandoffSsoApprovalInternalUrl = (sessionId: string,) => {
+
+
+
+
+  return `/internal/v1/sessions/${sessionId}/desktop-handoff-approvals/sso`
+}
+
+/**
+ * Starts a SAML flow with the same selection of the link, checks, answers and order of the
+ * starts as `POST /internal/v1/sessions/{sessionId}/reauthentication/sso`, for
+ * `POST /v1/auth/desktop/handoffs/approvals/sso`. The flow keeps `codeChallenge` and the
+ * handoff epoch, and is stored apart from the re-authentication flows: it replaces the
+ * previous desktop approval flow of the session only, its `attemptSequence` is compared with
+ * those flows only, and its callback receipt carries `purpose: desktop-handoff-approval`,
+ * which no re-authentication finish accepts. A version of identity-service without this route
+ * has no such flow, so its callback finds none for the RelayState. Starting stores no
+ * approval and opens no window. A session of another user, an unknown or an ended one,
+ * answers `404 session.not-found`; while the handoff is not enabled, `404 http.not-found`.
+ * Internal token: actor `user`, no organization.
+ * @summary Start a company SSO flow that approves one desktop sign-in handoff
+ */
+const startDesktopHandoffSsoApprovalInternal = async (sessionId: string,
+    desktopHandoffSsoApprovalStartInternal: DesktopHandoffSsoApprovalStartInternal, options?: RequestInit): Promise<startDesktopHandoffSsoApprovalInternalResponse> => {
+
+  const res = await fetchFn(getStartDesktopHandoffSsoApprovalInternalUrl(sessionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(desktopHandoffSsoApprovalStartInternal)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: startDesktopHandoffSsoApprovalInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as startDesktopHandoffSsoApprovalInternalResponse
+}
+
+
+
+const getFinishDesktopHandoffSsoApprovalInternalUrl = (sessionId: string,) => {
+
+
+
+
+  return `/internal/v1/sessions/${sessionId}/desktop-handoff-approvals/sso/finish`
+}
+
+/**
+ * Consumes the unexpired receipt once, on every outcome, then runs the checks of
+ * `POST /internal/v1/sessions/{sessionId}/reauthentication/sso/finish` in the same order,
+ * with the same answers, except that the receipt must be of
+ * `purpose: desktop-handoff-approval`, bound to the account and `sessionId` and of the
+ * current handoff epoch (`422 auth.sso-reauthentication-expired` otherwise). Then it records
+ * the approval of the challenge of the flow as
+ * `POST /internal/v1/sessions/{sessionId}/desktop-handoff-approvals` does, under the lock on
+ * the account with the methods the account requires now, the current revocation generation
+ * and the epoch, and returns it; it opens no window of recent authentication. A session of
+ * another user, an unknown or an ended one, answers `404 session.not-found`; while the
+ * handoff is not enabled, `404 http.not-found`. Internal token: actor `user`, no
+ * organization.
+ * @summary Redeem a desktop approval receipt and record the approval
+ */
+const finishDesktopHandoffSsoApprovalInternal = async (sessionId: string,
+    ssoReauthenticationFinishInternal: SsoReauthenticationFinishInternal, options?: RequestInit): Promise<finishDesktopHandoffSsoApprovalInternalResponse> => {
+
+  const res = await fetchFn(getFinishDesktopHandoffSsoApprovalInternalUrl(sessionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(ssoReauthenticationFinishInternal)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: finishDesktopHandoffSsoApprovalInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as finishDesktopHandoffSsoApprovalInternalResponse
+}
+
+
+
+const getIssueDesktopHandoffInternalUrl = (sessionId: string,) => {
+
+
+
+
+  return `/internal/v1/sessions/${sessionId}/desktop-handoffs`
+}
+
+/**
+ * Issues a handoff code bound to the actor, `sessionId` and `codeChallenge`, by the rules of
+ * "Desktop sign-in handoff" above, for `POST /v1/auth/desktop/handoffs`. Each call issues a
+ * new code; the earlier ones stay valid until they expire or are redeemed. Issuing a code
+ * neither opens nor extends a session. It requires the handoff approval that `approvalId`
+ * names, of the session, for `codeChallenge`, unused, unexpired and recorded under the
+ * account's current revocation generation and the current epoch, and consumes it, under the
+ * lock on the account, in the transaction that stores the code; without one the route
+ * answers `403 auth.reauthentication-required` (see "Desktop sign-in handoff"). The gateway never retries the call: a lost answer may hide a
+ * code stored and an approval consumed.
+ * A session of another user, an unknown or an ended one, answers `404 session.not-found`,
+ * which the gateway answers as `401 auth.session-expired`. While the handoff is not enabled
+ * (see "Rollout of the handoff"), the route answers `404 http.not-found`, which the gateway
+ * answers as `503 upstream.unavailable`. Internal token: actor `user`, no organization.
+ * @summary Issue a desktop sign-in handoff code
+ */
+const issueDesktopHandoffInternal = async (sessionId: string,
+    desktopHandoffIssuance: DesktopHandoffIssuance, options?: RequestInit): Promise<issueDesktopHandoffInternalResponse> => {
+
+  const res = await fetchFn(getIssueDesktopHandoffInternalUrl(sessionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(desktopHandoffIssuance)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: issueDesktopHandoffInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as issueDesktopHandoffInternalResponse
+}
+
+
+
+const getRedeemDesktopHandoffInternalUrl = () => {
+
+
+
+
+  return `/internal/v1/auth/desktop-handoffs/redemption`
+}
+
+/**
+ * Redeems `code` with `codeVerifier` and opens a persistent session for the `client`, by
+ * the rules of "Desktop sign-in handoff" above, for
+ * `POST /v1/auth/desktop/handoffs/redemption`. The first redemption consumes the code,
+ * whatever its outcome, `503` included; concurrent redemptions of one code open at most one
+ * session. A SAML-bound issuing session needs its source membership verified with
+ * Organization first: `422` when it ended, `503 organization.unavailable` when it cannot be
+ * verified. The session opens under the account lock that the account-wide revocations
+ * take, and only while the account's revocation generation is the one of the code's issue,
+ * so none of them can leave a session opened by a code issued before it. A
+ * session opened on a device the account did not use in the last 90 days emits
+ * `session.opened-on-new-device.v1`. While the handoff is not enabled (see "Rollout of the
+ * handoff"), the route answers `404 http.not-found`, which the gateway answers as
+ * `503 upstream.unavailable`. Do not retry after an ambiguous result: the desktop
+ * application starts the sign-in again. Internal token: actor `anonymous`, no
+ * organization.
+ * @summary Open a desktop session with a handoff code
+ */
+const redeemDesktopHandoffInternal = async (desktopHandoffRedemption: DesktopHandoffRedemption, options?: RequestInit): Promise<redeemDesktopHandoffInternalResponse> => {
+
+  const res = await fetchFn(getRedeemDesktopHandoffInternalUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(desktopHandoffRedemption)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: redeemDesktopHandoffInternalResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as redeemDesktopHandoffInternalResponse
 }
 
 
@@ -4431,10 +4812,12 @@ const getScheduleAccountDeletionInternalUrl = (userId: string,) => {
  * memberships (`409 account.organization-owner`, with `details.organizationIds`), then the
  * recent authentication of `sessionId` (`403 auth.reauthentication-required`).
  *
- * On success, in the same transaction: every session of the account, `sessionId` included,
- * is revoked (`session.revoked.v1` each), every personal API token is revoked, every trusted
- * device is forgotten, a pending change of address is dropped, and
- * `user.deletion-scheduled.v1` is emitted. The two-step verification stays. The gateway
+ * On success, in the same transaction: every session of the account, `sessionId` included, is
+ * revoked (`session.revoked.v1` each), the session revocation generation advances (no desktop
+ * handoff approval or code made before opens a session), every personal API token is revoked, every
+ * trusted device is forgotten, a pending change of address is dropped, and
+ * `user.deletion-scheduled.v1` is emitted. The two-step verification
+ * stays. The gateway
  * then clears the session cookie. A sign-in before `deleteAt` cancels the deletion. Once
  * the deadline is reached, Identity durably claims a deletion attempt and asks
  * organization-service to reserve the account for that attempt. An account that still owns
@@ -4600,7 +4983,9 @@ const getConfirmAuthenticatorAppSetupInternalUrl = (userId: string,) => {
  * the new app replaces the previous one and the backup codes stay (`backupCodes: null`,
  * `change: authenticator-app-replaced`). The right code records a recent two-step
  * authentication of `sessionId`, and turning two-step verification on ends the recent
- * authentication other sessions of the actor opened with a password. Emits
+ * authentication other sessions of the actor opened with a password and, under the account
+ * lock, advances its session revocation generation, which refuses every desktop handoff approval
+ * and code made before (see "Desktop sign-in handoff"). Emits
  * `user.two-step-verification-changed.v1` with the device of the `client`. No pending setup
  * of `sessionId`, or an expired one: `422 auth.two-step-setup-expired`; a wrong code:
  * `422 auth.two-step-code-invalid`, without a count. Recent authentication is not required
@@ -5334,7 +5719,7 @@ const introspectApiToken = async (apiTokenIntrospectionRequest: ApiTokenIntrospe
 
 
 
-return { discoverSignInMethodsInternal, getDiscoverSignInMethodsInternalUrl, startFederatedSignInInternal, getStartFederatedSignInInternalUrl, completeOAuthSignInInternal, getCompleteOAuthSignInInternalUrl, completeSamlSignInInternal, getCompleteSamlSignInInternalUrl, finishFederatedSignInInternal, getFinishFederatedSignInInternalUrl, listEnabledSignInProvidersInternal, getListEnabledSignInProvidersInternalUrl, listEnabledSignUpProvidersInternal, getListEnabledSignUpProvidersInternalUrl, startFederatedSignUpInternal, getStartFederatedSignUpInternalUrl, signUpInternal, getSignUpInternalUrl, resendSignUpCodeInternal, getResendSignUpCodeInternalUrl, verifySignUpInternal, getVerifySignUpInternalUrl, signInWithPasswordInternal, getSignInWithPasswordInternalUrl, requestSignInCodeInternal, getRequestSignInCodeInternalUrl, signInWithCodeInternal, getSignInWithCodeInternalUrl, inspectSignInChallengeInternal, getInspectSignInChallengeInternalUrl, answerSignInChallengeWithAuthenticatorAppInternal, getAnswerSignInChallengeWithAuthenticatorAppInternalUrl, answerSignInChallengeWithBackupCodeInternal, getAnswerSignInChallengeWithBackupCodeInternalUrl, getSignInChallengeSecurityKeyOptionsInternal, getGetSignInChallengeSecurityKeyOptionsInternalUrl, answerSignInChallengeWithSecurityKeyInternal, getAnswerSignInChallengeWithSecurityKeyInternalUrl, introspectToken, getIntrospectTokenUrl, revokeSession, getRevokeSessionUrl, reserveAvatarUploadInternal, getReserveAvatarUploadInternalUrl, getAvatarUploadStateInternal, getGetAvatarUploadStateInternalUrl, setAvatarInternal, getSetAvatarInternalUrl, deleteAvatarInternal, getDeleteAvatarInternalUrl, getAvatarReferenceInternal, getGetAvatarReferenceInternalUrl, getStatusMessageInternal, getGetStatusMessageInternalUrl, setStatusMessageInternal, getSetStatusMessageInternalUrl, clearStatusMessageInternal, getClearStatusMessageInternalUrl, lookupStatusMessagesInternal, getLookupStatusMessagesInternalUrl, getUser, getGetUserUrl, updateUser, getUpdateUserUrl, switchSessionOrganization, getSwitchSessionOrganizationUrl, requestPasswordResetInternal, getRequestPasswordResetInternalUrl, inspectPasswordResetLinkInternal, getInspectPasswordResetLinkInternalUrl, confirmPasswordResetInternal, getConfirmPasswordResetInternalUrl, reauthenticateInternal, getReauthenticateInternalUrl, requestReauthenticationEmailCodeInternal, getRequestReauthenticationEmailCodeInternalUrl, startSsoReauthenticationInternal, getStartSsoReauthenticationInternalUrl, finishSsoReauthenticationInternal, getFinishSsoReauthenticationInternalUrl, getRecentAuthenticationInternal, getGetRecentAuthenticationInternalUrl, revokeOtherSessionsInternal, getRevokeOtherSessionsInternalUrl, getNotificationRecipientInternal, getGetNotificationRecipientInternalUrl, getVerifiedEmailInternal, getGetVerifiedEmailInternalUrl, listUserSessionsInternal, getListUserSessionsInternalUrl, changePasswordInternal, getChangePasswordInternalUrl, requestEmailChangeInternal, getRequestEmailChangeInternalUrl, confirmEmailChangeInternal, getConfirmEmailChangeInternalUrl, scheduleAccountDeletionInternal, getScheduleAccountDeletionInternalUrl, getTwoStepVerificationInternal, getGetTwoStepVerificationInternalUrl, disableTwoStepVerificationInternal, getDisableTwoStepVerificationInternalUrl, startAuthenticatorAppSetupInternal, getStartAuthenticatorAppSetupInternalUrl, confirmAuthenticatorAppSetupInternal, getConfirmAuthenticatorAppSetupInternalUrl, regenerateBackupCodesInternal, getRegenerateBackupCodesInternalUrl, startSecurityKeyRegistrationInternal, getStartSecurityKeyRegistrationInternalUrl, addSecurityKeyInternal, getAddSecurityKeyInternalUrl, removeSecurityKeyInternal, getRemoveSecurityKeyInternalUrl, listLinkedSignInProvidersInternal, getListLinkedSignInProvidersInternalUrl, startSignInProviderLinkInternal, getStartSignInProviderLinkInternalUrl, finishSignInProviderLinkInternal, getFinishSignInProviderLinkInternalUrl, unlinkSignInProviderInternal, getUnlinkSignInProviderInternalUrl, getAuthenticationPolicyInternal, getGetAuthenticationPolicyInternalUrl, updateAuthenticationPolicyInternal, getUpdateAuthenticationPolicyInternalUrl, issueRealtimeTicketInternal, getIssueRealtimeTicketInternalUrl, redeemRealtimeTicketInternal, getRedeemRealtimeTicketInternalUrl, createApiTokenInternal, getCreateApiTokenInternalUrl, listApiTokensInternal, getListApiTokensInternalUrl, revokeApiTokenInternal, getRevokeApiTokenInternalUrl, introspectApiToken, getIntrospectApiTokenUrl };
+return { discoverSignInMethodsInternal, getDiscoverSignInMethodsInternalUrl, startFederatedSignInInternal, getStartFederatedSignInInternalUrl, completeOAuthSignInInternal, getCompleteOAuthSignInInternalUrl, completeSamlSignInInternal, getCompleteSamlSignInInternalUrl, finishFederatedSignInInternal, getFinishFederatedSignInInternalUrl, listEnabledSignInProvidersInternal, getListEnabledSignInProvidersInternalUrl, listEnabledSignUpProvidersInternal, getListEnabledSignUpProvidersInternalUrl, startFederatedSignUpInternal, getStartFederatedSignUpInternalUrl, signUpInternal, getSignUpInternalUrl, resendSignUpCodeInternal, getResendSignUpCodeInternalUrl, verifySignUpInternal, getVerifySignUpInternalUrl, signInWithPasswordInternal, getSignInWithPasswordInternalUrl, requestSignInCodeInternal, getRequestSignInCodeInternalUrl, signInWithCodeInternal, getSignInWithCodeInternalUrl, inspectSignInChallengeInternal, getInspectSignInChallengeInternalUrl, answerSignInChallengeWithAuthenticatorAppInternal, getAnswerSignInChallengeWithAuthenticatorAppInternalUrl, answerSignInChallengeWithBackupCodeInternal, getAnswerSignInChallengeWithBackupCodeInternalUrl, getSignInChallengeSecurityKeyOptionsInternal, getGetSignInChallengeSecurityKeyOptionsInternalUrl, answerSignInChallengeWithSecurityKeyInternal, getAnswerSignInChallengeWithSecurityKeyInternalUrl, introspectToken, getIntrospectTokenUrl, revokeSession, getRevokeSessionUrl, reserveAvatarUploadInternal, getReserveAvatarUploadInternalUrl, getAvatarUploadStateInternal, getGetAvatarUploadStateInternalUrl, setAvatarInternal, getSetAvatarInternalUrl, deleteAvatarInternal, getDeleteAvatarInternalUrl, getAvatarReferenceInternal, getGetAvatarReferenceInternalUrl, getStatusMessageInternal, getGetStatusMessageInternalUrl, setStatusMessageInternal, getSetStatusMessageInternalUrl, clearStatusMessageInternal, getClearStatusMessageInternalUrl, lookupStatusMessagesInternal, getLookupStatusMessagesInternalUrl, getUser, getGetUserUrl, updateUser, getUpdateUserUrl, switchSessionOrganization, getSwitchSessionOrganizationUrl, requestPasswordResetInternal, getRequestPasswordResetInternalUrl, inspectPasswordResetLinkInternal, getInspectPasswordResetLinkInternalUrl, confirmPasswordResetInternal, getConfirmPasswordResetInternalUrl, reauthenticateInternal, getReauthenticateInternalUrl, requestReauthenticationEmailCodeInternal, getRequestReauthenticationEmailCodeInternalUrl, startSsoReauthenticationInternal, getStartSsoReauthenticationInternalUrl, finishSsoReauthenticationInternal, getFinishSsoReauthenticationInternalUrl, getRecentAuthenticationInternal, getGetRecentAuthenticationInternalUrl, revokeOtherSessionsInternal, getRevokeOtherSessionsInternalUrl, approveDesktopHandoffInternal, getApproveDesktopHandoffInternalUrl, startDesktopHandoffSsoApprovalInternal, getStartDesktopHandoffSsoApprovalInternalUrl, finishDesktopHandoffSsoApprovalInternal, getFinishDesktopHandoffSsoApprovalInternalUrl, issueDesktopHandoffInternal, getIssueDesktopHandoffInternalUrl, redeemDesktopHandoffInternal, getRedeemDesktopHandoffInternalUrl, getNotificationRecipientInternal, getGetNotificationRecipientInternalUrl, getVerifiedEmailInternal, getGetVerifiedEmailInternalUrl, listUserSessionsInternal, getListUserSessionsInternalUrl, changePasswordInternal, getChangePasswordInternalUrl, requestEmailChangeInternal, getRequestEmailChangeInternalUrl, confirmEmailChangeInternal, getConfirmEmailChangeInternalUrl, scheduleAccountDeletionInternal, getScheduleAccountDeletionInternalUrl, getTwoStepVerificationInternal, getGetTwoStepVerificationInternalUrl, disableTwoStepVerificationInternal, getDisableTwoStepVerificationInternalUrl, startAuthenticatorAppSetupInternal, getStartAuthenticatorAppSetupInternalUrl, confirmAuthenticatorAppSetupInternal, getConfirmAuthenticatorAppSetupInternalUrl, regenerateBackupCodesInternal, getRegenerateBackupCodesInternalUrl, startSecurityKeyRegistrationInternal, getStartSecurityKeyRegistrationInternalUrl, addSecurityKeyInternal, getAddSecurityKeyInternalUrl, removeSecurityKeyInternal, getRemoveSecurityKeyInternalUrl, listLinkedSignInProvidersInternal, getListLinkedSignInProvidersInternalUrl, startSignInProviderLinkInternal, getStartSignInProviderLinkInternalUrl, finishSignInProviderLinkInternal, getFinishSignInProviderLinkInternalUrl, unlinkSignInProviderInternal, getUnlinkSignInProviderInternalUrl, getAuthenticationPolicyInternal, getGetAuthenticationPolicyInternalUrl, updateAuthenticationPolicyInternal, getUpdateAuthenticationPolicyInternalUrl, issueRealtimeTicketInternal, getIssueRealtimeTicketInternalUrl, redeemRealtimeTicketInternal, getRedeemRealtimeTicketInternalUrl, createApiTokenInternal, getCreateApiTokenInternalUrl, listApiTokensInternal, getListApiTokensInternalUrl, revokeApiTokenInternal, getRevokeApiTokenInternalUrl, introspectApiToken, getIntrospectApiTokenUrl };
 };
 
 export type discoverSignInMethodsInternalResponse200 = {
@@ -6965,6 +7350,241 @@ export type revokeOtherSessionsInternalResponseError = (revokeOtherSessionsInter
 };
 
 export type revokeOtherSessionsInternalResponse = (revokeOtherSessionsInternalResponseSuccess | revokeOtherSessionsInternalResponseError)
+
+
+export type approveDesktopHandoffInternalResponse200 = {
+  data: DesktopHandoffApproval
+  status: 200
+}
+
+export type approveDesktopHandoffInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type approveDesktopHandoffInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type approveDesktopHandoffInternalResponse403 = {
+  data: RecentAuthenticationRequiredResponse
+  status: 403
+}
+
+export type approveDesktopHandoffInternalResponse404 = {
+  data: DesktopHandoffSessionNotFoundResponse
+  status: 404
+}
+
+export type approveDesktopHandoffInternalResponse409 = {
+  data: TwoStepNotEnabledResponse
+  status: 409
+}
+
+export type approveDesktopHandoffInternalResponse422 = {
+  data: PasswordRefusedResponse
+  status: 422
+}
+
+export type approveDesktopHandoffInternalResponse429 = {
+  data: AccountLockedResponse
+  status: 429
+}
+
+export type approveDesktopHandoffInternalResponseSuccess = (approveDesktopHandoffInternalResponse200) & {
+  headers: Headers;
+};
+export type approveDesktopHandoffInternalResponseError = (approveDesktopHandoffInternalResponse400 | approveDesktopHandoffInternalResponse401 | approveDesktopHandoffInternalResponse403 | approveDesktopHandoffInternalResponse404 | approveDesktopHandoffInternalResponse409 | approveDesktopHandoffInternalResponse422 | approveDesktopHandoffInternalResponse429) & {
+  headers: Headers;
+};
+
+export type approveDesktopHandoffInternalResponse = (approveDesktopHandoffInternalResponseSuccess | approveDesktopHandoffInternalResponseError)
+
+
+export type startDesktopHandoffSsoApprovalInternalResponse200 = {
+  data: FederatedFlowStarted
+  status: 200
+}
+
+export type startDesktopHandoffSsoApprovalInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type startDesktopHandoffSsoApprovalInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type startDesktopHandoffSsoApprovalInternalResponse403 = {
+  data: RecentAuthenticationRequiredResponse
+  status: 403
+}
+
+export type startDesktopHandoffSsoApprovalInternalResponse404 = {
+  data: DesktopHandoffSessionNotFoundResponse
+  status: 404
+}
+
+export type startDesktopHandoffSsoApprovalInternalResponse409 = {
+  data: SsoReauthenticationSupersededResponse
+  status: 409
+}
+
+export type startDesktopHandoffSsoApprovalInternalResponse422 = {
+  data: SsoReauthenticationRefusedResponse
+  status: 422
+}
+
+export type startDesktopHandoffSsoApprovalInternalResponse503 = {
+  data: SamlAuthorityUnavailableResponse
+  status: 503
+}
+
+export type startDesktopHandoffSsoApprovalInternalResponseSuccess = (startDesktopHandoffSsoApprovalInternalResponse200) & {
+  headers: Headers;
+};
+export type startDesktopHandoffSsoApprovalInternalResponseError = (startDesktopHandoffSsoApprovalInternalResponse400 | startDesktopHandoffSsoApprovalInternalResponse401 | startDesktopHandoffSsoApprovalInternalResponse403 | startDesktopHandoffSsoApprovalInternalResponse404 | startDesktopHandoffSsoApprovalInternalResponse409 | startDesktopHandoffSsoApprovalInternalResponse422 | startDesktopHandoffSsoApprovalInternalResponse503) & {
+  headers: Headers;
+};
+
+export type startDesktopHandoffSsoApprovalInternalResponse = (startDesktopHandoffSsoApprovalInternalResponseSuccess | startDesktopHandoffSsoApprovalInternalResponseError)
+
+
+export type finishDesktopHandoffSsoApprovalInternalResponse200 = {
+  data: DesktopHandoffApproval
+  status: 200
+}
+
+export type finishDesktopHandoffSsoApprovalInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type finishDesktopHandoffSsoApprovalInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type finishDesktopHandoffSsoApprovalInternalResponse403 = {
+  data: RecentAuthenticationRequiredResponse
+  status: 403
+}
+
+export type finishDesktopHandoffSsoApprovalInternalResponse404 = {
+  data: DesktopHandoffSessionNotFoundResponse
+  status: 404
+}
+
+export type finishDesktopHandoffSsoApprovalInternalResponse409 = {
+  data: TwoStepNotEnabledResponse
+  status: 409
+}
+
+export type finishDesktopHandoffSsoApprovalInternalResponse422 = {
+  data: SsoReauthenticationRefusedResponse
+  status: 422
+}
+
+export type finishDesktopHandoffSsoApprovalInternalResponse429 = {
+  data: TwoStepLockedResponse
+  status: 429
+}
+
+export type finishDesktopHandoffSsoApprovalInternalResponse503 = {
+  data: MembershipAuthorityUnavailableResponse
+  status: 503
+}
+
+export type finishDesktopHandoffSsoApprovalInternalResponseSuccess = (finishDesktopHandoffSsoApprovalInternalResponse200) & {
+  headers: Headers;
+};
+export type finishDesktopHandoffSsoApprovalInternalResponseError = (finishDesktopHandoffSsoApprovalInternalResponse400 | finishDesktopHandoffSsoApprovalInternalResponse401 | finishDesktopHandoffSsoApprovalInternalResponse403 | finishDesktopHandoffSsoApprovalInternalResponse404 | finishDesktopHandoffSsoApprovalInternalResponse409 | finishDesktopHandoffSsoApprovalInternalResponse422 | finishDesktopHandoffSsoApprovalInternalResponse429 | finishDesktopHandoffSsoApprovalInternalResponse503) & {
+  headers: Headers;
+};
+
+export type finishDesktopHandoffSsoApprovalInternalResponse = (finishDesktopHandoffSsoApprovalInternalResponseSuccess | finishDesktopHandoffSsoApprovalInternalResponseError)
+
+
+export type issueDesktopHandoffInternalResponse200 = {
+  data: DesktopHandoff
+  status: 200
+}
+
+export type issueDesktopHandoffInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type issueDesktopHandoffInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type issueDesktopHandoffInternalResponse403 = {
+  data: DesktopHandoffForbiddenResponse
+  status: 403
+}
+
+export type issueDesktopHandoffInternalResponse404 = {
+  data: DesktopHandoffSessionNotFoundResponse
+  status: 404
+}
+
+export type issueDesktopHandoffInternalResponseSuccess = (issueDesktopHandoffInternalResponse200) & {
+  headers: Headers;
+};
+export type issueDesktopHandoffInternalResponseError = (issueDesktopHandoffInternalResponse400 | issueDesktopHandoffInternalResponse401 | issueDesktopHandoffInternalResponse403 | issueDesktopHandoffInternalResponse404) & {
+  headers: Headers;
+};
+
+export type issueDesktopHandoffInternalResponse = (issueDesktopHandoffInternalResponseSuccess | issueDesktopHandoffInternalResponseError)
+
+
+export type redeemDesktopHandoffInternalResponse200 = {
+  data: DesktopHandoffSessionIssuedResponse
+  status: 200
+}
+
+export type redeemDesktopHandoffInternalResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type redeemDesktopHandoffInternalResponse401 = {
+  data: InternalTokenRefusedResponse
+  status: 401
+}
+
+export type redeemDesktopHandoffInternalResponse403 = {
+  data: InternalAccessRefusedResponse
+  status: 403
+}
+
+export type redeemDesktopHandoffInternalResponse404 = {
+  data: DesktopHandoffDisabledResponse
+  status: 404
+}
+
+export type redeemDesktopHandoffInternalResponse422 = {
+  data: DesktopHandoffRefusedResponse
+  status: 422
+}
+
+export type redeemDesktopHandoffInternalResponse503 = {
+  data: MembershipAuthorityUnavailableResponse
+  status: 503
+}
+
+export type redeemDesktopHandoffInternalResponseSuccess = (redeemDesktopHandoffInternalResponse200) & {
+  headers: Headers;
+};
+export type redeemDesktopHandoffInternalResponseError = (redeemDesktopHandoffInternalResponse400 | redeemDesktopHandoffInternalResponse401 | redeemDesktopHandoffInternalResponse403 | redeemDesktopHandoffInternalResponse404 | redeemDesktopHandoffInternalResponse422 | redeemDesktopHandoffInternalResponse503) & {
+  headers: Headers;
+};
+
+export type redeemDesktopHandoffInternalResponse = (redeemDesktopHandoffInternalResponseSuccess | redeemDesktopHandoffInternalResponseError)
 
 
 export type getNotificationRecipientInternalResponse200 = {

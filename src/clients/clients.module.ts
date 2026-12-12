@@ -19,7 +19,9 @@ import { TASK_SERVICE, TaskServiceClient } from './task-service.client.js';
  *
  * @description
  * Builds and exports shared technical clients for the internal services, one `InternalHttpClient`
- * (deadline, retry, circuit breaker, internal token) per service.
+ * (deadline, retry, circuit breaker, internal token) per service, and a second one for
+ * identity-service that relays `503 organization.unavailable`, used by the redemption of a desktop
+ * handoff code only, the one public operation that declares that code for an internal answer.
  */
 @Module({
   providers: [
@@ -121,6 +123,13 @@ import { TASK_SERVICE, TaskServiceClient } from './task-service.client.js';
             service: IDENTITY_SERVICE,
             baseUrl: config.IDENTITY_SERVICE_URL,
             signer,
+          }),
+          // The redemption of a desktop handoff code alone relays `organization.unavailable`.
+          new InternalHttpClient({
+            service: IDENTITY_SERVICE,
+            baseUrl: config.IDENTITY_SERVICE_URL,
+            signer,
+            allowedUnavailableProblemCodes: ['organization.unavailable'],
           }),
         ),
     },

@@ -181,6 +181,13 @@ describe('IdentityServiceClient', () => {
         signer,
         fetch: fetchImplementation,
       }),
+      new InternalHttpClient({
+        service: IDENTITY_SERVICE,
+        baseUrl: 'http://identity-service.test:3010',
+        signer,
+        fetch: fetchImplementation,
+        allowedUnavailableProblemCodes: ['organization.unavailable'],
+      }),
     );
   });
 
@@ -460,20 +467,19 @@ describe('IdentityServiceClient', () => {
         if (address === null || typeof address === 'string') {
           throw new Error('The loopback server did not obtain a TCP port.');
         }
-        const ticketClient = new IdentityServiceClient(
-          new InternalHttpClient({
-            service: IDENTITY_SERVICE,
-            baseUrl: `http://127.0.0.1:${String(address.port)}`,
-            signer,
-            callTimeoutMs: 1500,
-            fetch: async (input, init) => {
-              const response = await fetch(input, init);
-              answerStatus = response.status;
-              if (failure !== 'times out') interruptBody?.();
-              return response;
-            },
-          }),
-        );
+        const ticketClientHttp = new InternalHttpClient({
+          service: IDENTITY_SERVICE,
+          baseUrl: `http://127.0.0.1:${String(address.port)}`,
+          signer,
+          callTimeoutMs: 1500,
+          fetch: async (input, init) => {
+            const response = await fetch(input, init);
+            answerStatus = response.status;
+            if (failure !== 'times out') interruptBody?.();
+            return response;
+          },
+        });
+        const ticketClient = new IdentityServiceClient(ticketClientHttp, ticketClientHttp);
 
         await expect(
           runWithOrganizationContext(owner, () =>
@@ -900,6 +906,410 @@ describe('IdentityServiceClient', () => {
     it('refuses to read an account outside an organization context', async () => {
       await expect(client.getUser(CAMILLE.id)).rejects.toThrow(/outside an organization context/u);
       expect(calls).toHaveLength(0);
+    });
+  });
+
+  describe('the desktop sign-in handoff', () => {
+    const inOrganization: OrganizationContext = {
+      organizationId: ATELIER_NORD_ID,
+      actor: { type: 'user', id: CAMILLE.id },
+      role: 'owner',
+      scopes: ['members:read'],
+    };
+    const challenge = {
+      codeChallenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+      codeChallengeMethod: 'S256' as const,
+    };
+    const approval = {
+      approvalId: '0f5c6a52-8e1d-4c3b-9a7e-2d4b6f1e9c30',
+      expiresAt: '2026-12-11T14:35:00Z',
+    };
+    const handoff = {
+      code: 'SwVximMcG-9I-jL_Bp0SpclsavykF_LwkQg0YIAfiKw',
+      expiresAt: '2026-12-11T14:32:00Z',
+    };
+    const receipt = 'ExampleOnlyFederatedReceiptToken000000000000';
+    const sessions = `http://identity-service.test:3010/internal/v1/sessions/${CAMILLE_SESSION.sessionId}`;
+    const accountPrincipal = {
+      actor: { type: 'user', id: CAMILLE.id },
+      organizationId: null,
+      role: null,
+      scopes: ['members:read'],
+    };
+
+    /** A `200` of identity-service with the `Cache-Control` of a handoff secret. */
+    function noStore(body: unknown, cacheControl = 'no-store'): Response {
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': cacheControl },
+      });
+    }
+
+    /** A problem of identity-service. */
+    function problem(status: number, code: string): Response {
+      return json(
+        status,
+        { type: 'about:blank', title: 'Problem', status, code },
+        'application/problem+json',
+      );
+    }
+
+    it('approves, starts and finishes an SSO approval and issues a code as the user, without the organization', async () => {
+      const flow = {
+        authorizationUrl: 'https://idp.example.test/saml2/sso',
+        browserBinding: 'ExampleOnlyFederatedBrowserBinding0000000000',
+        expiresAt: '2026-12-11T14:40:00Z',
+      };
+      answer
+        .mockReturnValueOnce(noStore({ ...approval, internalNote: 'not public' }))
+        .mockReturnValueOnce(json(200, flow))
+        .mockReturnValueOnce(noStore(approval))
+        .mockReturnValueOnce(noStore(handoff));
+
+      await runWithOrganizationContext(inOrganization, async () => {
+        await expect(
+          client.approveDesktopHandoff(CAMILLE_SESSION.sessionId, {
+            ...challenge,
+            password: 'atelier-nord-sprint-14',
+          }),
+        ).resolves.toEqual(approval);
+        await expect(
+          client.startDesktopHandoffSsoApproval(CAMILLE_SESSION.sessionId, {
+            ...challenge,
+            attemptSequence: 1796900000000,
+          }),
+        ).resolves.toEqual(flow);
+        await expect(
+          client.finishDesktopHandoffSsoApproval(CAMILLE_SESSION.sessionId, {
+            receipt,
+            code: '261845',
+          }),
+        ).resolves.toEqual(approval);
+        await expect(
+          client.issueDesktopHandoff(CAMILLE_SESSION.sessionId, {
+            ...challenge,
+            approvalId: approval.approvalId,
+          }),
+        ).resolves.toEqual(handoff);
+      });
+
+      expect(calls).toMatchObject([
+        {
+          method: 'POST',
+          url: `${sessions}/desktop-handoff-approvals`,
+          body: { ...challenge, password: 'atelier-nord-sprint-14' },
+          principal: accountPrincipal,
+        },
+        {
+          method: 'POST',
+          url: `${sessions}/desktop-handoff-approvals/sso`,
+          body: { ...challenge, attemptSequence: 1796900000000 },
+          principal: accountPrincipal,
+        },
+        {
+          method: 'POST',
+          url: `${sessions}/desktop-handoff-approvals/sso/finish`,
+          body: { receipt, code: '261845' },
+          principal: accountPrincipal,
+        },
+        {
+          method: 'POST',
+          url: `${sessions}/desktop-handoffs`,
+          body: { ...challenge, approvalId: approval.approvalId },
+          principal: accountPrincipal,
+        },
+      ]);
+    });
+
+    it.each([
+      [
+        'approveDesktopHandoff',
+        (client: IdentityServiceClient) =>
+          client.approveDesktopHandoff(CAMILLE_SESSION.sessionId, { ...challenge, code: '261845' }),
+        approval,
+      ],
+      [
+        'finishDesktopHandoffSsoApproval',
+        (client: IdentityServiceClient) =>
+          client.finishDesktopHandoffSsoApproval(CAMILLE_SESSION.sessionId, { receipt }),
+        approval,
+      ],
+      [
+        'issueDesktopHandoff',
+        (client: IdentityServiceClient) =>
+          client.issueDesktopHandoff(CAMILLE_SESSION.sessionId, challenge),
+        handoff,
+      ],
+    ] as const)(
+      'answers a %s without no-store as 503 upstream.failed',
+      async (_name, call, body) => {
+        answer.mockReturnValueOnce(noStore(body, 'private, max-age=60'));
+
+        await expect(
+          runWithOrganizationContext(inOrganization, () => call(client)),
+        ).rejects.toMatchObject({ problem: { status: 503, code: 'upstream.failed' } });
+      },
+    );
+
+    it.each([
+      ['refused', 'ECONNREFUSED', 'upstream.unreachable'],
+      ['not resolved', 'ENOTFOUND', 'upstream.unreachable'],
+      ['reset once the request may have left', 'ECONNRESET', 'upstream.failed'],
+      ['closed once the request may have left', 'UND_ERR_SOCKET', 'upstream.failed'],
+    ])(
+      'answers an issue whose connection was %s (%s) as %s, without retrying',
+      async (_failure, code, expected) => {
+        answer.mockImplementationOnce(() => {
+          throw new TypeError('fetch failed', {
+            cause: Object.assign(new Error('connection'), { code }),
+          });
+        });
+
+        await expect(
+          runWithOrganizationContext(inOrganization, () =>
+            client.issueDesktopHandoff(CAMILLE_SESSION.sessionId, challenge),
+          ),
+        ).rejects.toMatchObject({
+          problem: { status: 503, code: expected, details: { service: IDENTITY_SERVICE } },
+        });
+        expect(calls).toHaveLength(1);
+      },
+    );
+
+    it.each(['is destroyed', 'is reset'])(
+      'answers an issue whose answer %s after HTTP 200 as upstream.failed, without retrying',
+      async (failure) => {
+        const requests: (string | undefined)[] = [];
+        let interruptBody: (() => void) | undefined;
+        const producer = createServer((request, response) => {
+          requests.push(request.url);
+          request.resume();
+          interruptBody = () => {
+            if (failure === 'is reset') {
+              response.socket?.resetAndDestroy();
+            } else {
+              response.destroy();
+            }
+          };
+          response.writeHead(200, {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store',
+          });
+          response.write('{"code":"SwVximMcG-9I');
+        });
+        producer.listen(0, '127.0.0.1');
+        await once(producer, 'listening');
+
+        try {
+          const address = producer.address();
+          if (address === null || typeof address === 'string') {
+            throw new Error('The loopback server did not obtain a TCP port.');
+          }
+          const issuingHttp = new InternalHttpClient({
+            service: IDENTITY_SERVICE,
+            baseUrl: `http://127.0.0.1:${String(address.port)}`,
+            signer,
+            callTimeoutMs: 1500,
+            fetch: async (input, init) => {
+              const response = await fetch(input, init);
+              interruptBody?.();
+              return response;
+            },
+          });
+          const issuing = new IdentityServiceClient(issuingHttp, issuingHttp);
+
+          await expect(
+            runWithOrganizationContext(inOrganization, () =>
+              issuing.issueDesktopHandoff(CAMILLE_SESSION.sessionId, challenge),
+            ),
+          ).rejects.toMatchObject({
+            problem: {
+              status: 503,
+              code: 'upstream.failed',
+              details: { service: IDENTITY_SERVICE },
+            },
+          });
+          expect(requests).toEqual([
+            `/internal/v1/sessions/${CAMILLE_SESSION.sessionId}/desktop-handoffs`,
+          ]);
+        } finally {
+          const closed = once(producer, 'close');
+          producer.close();
+          producer.closeAllConnections();
+          await closed;
+        }
+      },
+    );
+
+    it.each([
+      [
+        'approveDesktopHandoff',
+        (client: IdentityServiceClient) =>
+          client.approveDesktopHandoff(CAMILLE_SESSION.sessionId, { ...challenge, code: '261845' }),
+      ],
+      [
+        'startDesktopHandoffSsoApproval',
+        (client: IdentityServiceClient) =>
+          client.startDesktopHandoffSsoApproval(CAMILLE_SESSION.sessionId, challenge),
+      ],
+      [
+        'finishDesktopHandoffSsoApproval',
+        (client: IdentityServiceClient) =>
+          client.finishDesktopHandoffSsoApproval(CAMILLE_SESSION.sessionId, { receipt }),
+      ],
+      [
+        'issueDesktopHandoff',
+        (client: IdentityServiceClient) =>
+          client.issueDesktopHandoff(CAMILLE_SESSION.sessionId, challenge),
+      ],
+    ] as const)(
+      'answers %s while the handoff is off as 503 upstream.unavailable, relays an ended session and never retries',
+      async (_name, call) => {
+        answer
+          .mockReturnValueOnce(problem(404, 'http.not-found'))
+          .mockReturnValueOnce(problem(404, 'session.not-found'))
+          .mockReturnValueOnce(new Response(null, { status: 503 }));
+
+        await runWithOrganizationContext(inOrganization, async () => {
+          const off: unknown = await call(client).catch((error: unknown) => error);
+          expect(off).toBeInstanceOf(ProblemException);
+          expect((off as ProblemException).problem).toMatchObject({
+            status: 503,
+            code: 'upstream.unavailable',
+            details: { service: IDENTITY_SERVICE },
+          });
+          await expect(call(client)).rejects.toMatchObject({
+            problem: { status: 404, code: 'session.not-found' },
+          });
+          await expect(call(client)).rejects.toMatchObject({
+            problem: { status: 503, code: 'upstream.unavailable' },
+          });
+        });
+        expect(calls).toHaveLength(3);
+      },
+    );
+
+    it('redeems a code as the actor anonymous, keeping the members of the contract only', async () => {
+      const issued = {
+        token: 'opaque-desktop-token',
+        session: {
+          id: CAMILLE_SESSION.sessionId,
+          expiresAt: '2027-01-10T14:31:00Z',
+          persistent: true,
+        },
+        user: CAMILLE,
+      };
+      answer.mockReturnValueOnce(json(200, { ...issued, internalNote: 'not public' }));
+      const browser = {
+        ipAddress: '86.247.12.30',
+        userAgent: 'Mozilla/5.0 CadenwayDesktop/1.0.0',
+      };
+
+      await expect(
+        client.redeemDesktopHandoff({
+          code: handoff.code,
+          codeVerifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
+          client: browser,
+        }),
+      ).resolves.toEqual(issued);
+      expect(calls).toMatchObject([
+        {
+          method: 'POST',
+          url: 'http://identity-service.test:3010/internal/v1/auth/desktop-handoffs/redemption',
+          body: {
+            code: handoff.code,
+            codeVerifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
+            client: browser,
+          },
+          principal: { actor: { type: 'anonymous', id: null }, organizationId: null, scopes: [] },
+        },
+      ]);
+    });
+
+    it('relays the 503 organization.unavailable of a redemption, which the public operation declares', async () => {
+      answer.mockReturnValueOnce(problem(503, 'organization.unavailable'));
+
+      await expect(
+        client.redeemDesktopHandoff({
+          code: handoff.code,
+          codeVerifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
+          client: { ipAddress: '86.247.12.30', userAgent: null },
+        }),
+      ).rejects.toMatchObject({
+        problem: {
+          status: 503,
+          code: 'organization.unavailable',
+          details: { service: IDENTITY_SERVICE },
+        },
+      });
+      expect(calls).toHaveLength(1);
+    });
+
+    it.each([
+      ['introspect', (client: IdentityServiceClient) => client.introspect('cookie-token')],
+      [
+        'startDesktopHandoffSsoApproval',
+        (client: IdentityServiceClient) =>
+          client.startDesktopHandoffSsoApproval(CAMILLE_SESSION.sessionId, challenge),
+      ],
+      [
+        'finishDesktopHandoffSsoApproval',
+        (client: IdentityServiceClient) =>
+          client.finishDesktopHandoffSsoApproval(CAMILLE_SESSION.sessionId, { receipt }),
+      ],
+      [
+        'issueDesktopHandoff',
+        (client: IdentityServiceClient) =>
+          client.issueDesktopHandoff(CAMILLE_SESSION.sessionId, challenge),
+      ],
+      [
+        'finishSsoReauthentication',
+        (client: IdentityServiceClient) =>
+          client.finishSsoReauthentication(CAMILLE_SESSION.sessionId, { receipt }),
+      ],
+    ] as const)(
+      'keeps answering the 503 organization.unavailable of %s as upstream.unavailable',
+      async (_name, call) => {
+        answer.mockImplementation(() => problem(503, 'organization.unavailable'));
+
+        await expect(
+          runWithOrganizationContext(inOrganization, () => call(client)),
+        ).rejects.toMatchObject({
+          problem: {
+            status: 503,
+            code: 'upstream.unavailable',
+            details: { service: IDENTITY_SERVICE },
+          },
+        });
+        expect(calls.length).toBeGreaterThan(0);
+      },
+    );
+
+    it('never retries a redemption and answers it 503 upstream.unavailable while the handoff is off', async () => {
+      answer
+        .mockReturnValueOnce(new Response(null, { status: 503 }))
+        .mockReturnValueOnce(problem(404, 'http.not-found'))
+        .mockReturnValueOnce(problem(422, 'auth.desktop-handoff-refused'));
+      const redemption = {
+        code: handoff.code,
+        codeVerifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
+        client: { ipAddress: '86.247.12.30', userAgent: null },
+      };
+
+      await expect(client.redeemDesktopHandoff(redemption)).rejects.toMatchObject({
+        problem: { status: 503, code: 'upstream.unavailable' },
+      });
+      await expect(client.redeemDesktopHandoff(redemption)).rejects.toMatchObject({
+        problem: {
+          status: 503,
+          code: 'upstream.unavailable',
+          details: { service: IDENTITY_SERVICE },
+        },
+      });
+      await expect(client.redeemDesktopHandoff(redemption)).rejects.toMatchObject({
+        problem: { status: 422, code: 'auth.desktop-handoff-refused' },
+      });
+      expect(calls).toHaveLength(3);
     });
   });
 

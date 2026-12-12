@@ -12,6 +12,8 @@ import { AuthController } from './presentation/http/controllers/auth/auth.contro
 import { ReauthenticationController } from './presentation/http/controllers/reauthentication/reauthentication.controller.js';
 import { SignInChallengeController } from './presentation/http/controllers/sign-in-challenge/sign-in-challenge.controller.js';
 import { SsoReauthenticationController } from './presentation/http/controllers/sso-reauthentication/sso-reauthentication.controller.js';
+import { DesktopHandoffController } from './presentation/http/controllers/desktop-handoff/desktop-handoff.controller.js';
+import { DesktopHandoffRedemptionController } from './presentation/http/controllers/desktop-handoff/desktop-handoff-redemption.controller.js';
 
 import { discoverSignInMethodsProvider } from './composition/providers/use-cases/auth/discover-sign-in-methods.provider.js';
 import { signUpProvider } from './composition/providers/use-cases/auth/sign-up.provider.js';
@@ -28,6 +30,11 @@ import { reauthenticateProvider } from './composition/providers/use-cases/auth/r
 import { requestReauthenticationEmailCodeProvider } from './composition/providers/use-cases/auth/request-reauthentication-email-code.provider.js';
 import { startSsoReauthenticationProvider } from './composition/providers/use-cases/auth/start-sso-reauthentication.provider.js';
 import { finishSsoReauthenticationProvider } from './composition/providers/use-cases/auth/finish-sso-reauthentication.provider.js';
+import { approveDesktopHandoffProvider } from './composition/providers/use-cases/auth/approve-desktop-handoff.provider.js';
+import { startDesktopHandoffSsoApprovalProvider } from './composition/providers/use-cases/auth/start-desktop-handoff-sso-approval.provider.js';
+import { finishDesktopHandoffSsoApprovalProvider } from './composition/providers/use-cases/auth/finish-desktop-handoff-sso-approval.provider.js';
+import { issueDesktopHandoffProvider } from './composition/providers/use-cases/auth/issue-desktop-handoff.provider.js';
+import { redeemDesktopHandoffProvider } from './composition/providers/use-cases/auth/redeem-desktop-handoff.provider.js';
 import { inspectSignInChallengeProvider } from './composition/providers/use-cases/auth/inspect-sign-in-challenge.provider.js';
 import { answerSignInChallengeWithAuthenticatorAppProvider } from './composition/providers/use-cases/auth/answer-sign-in-challenge-with-authenticator-app.provider.js';
 import { answerSignInChallengeWithBackupCodeProvider } from './composition/providers/use-cases/auth/answer-sign-in-challenge-with-backup-code.provider.js';
@@ -43,6 +50,16 @@ const SSO_REAUTHENTICATION_ROUTES = [
   { path: 'v1/auth/reauthentication/sso/finish', method: RequestMethod.POST },
 ] as const;
 
+/**
+ * The finish of the company SSO approval of a desktop sign-in, which clears the receipt on every
+ * outcome. The desktop handoff routes are all `private, no-store` (set by the gateway application),
+ * so `noStore` never applies to them.
+ */
+const DESKTOP_HANDOFF_SSO_FINISH_ROUTE = {
+  path: 'v1/auth/desktop/handoffs/approvals/sso/finish',
+  method: RequestMethod.POST,
+} as const;
+
 /** Expires the federated receipt cookie before the guards, so that every outcome clears it. */
 function clearFederatedReceipt(_request: Request, response: Response, next: NextFunction): void {
   response.setHeader('Set-Cookie', CLEARED_FEDERATED_RECEIPT_COOKIE);
@@ -54,10 +71,11 @@ function clearFederatedReceipt(_request: Request, response: Response, next: Next
  *
  * @description
  * The routes of `openapi/public/auth.yaml` under `/v1/auth`: sign-up, sign-in and its two-step
- * challenge, sign-out, password reset and re-authentication. Every answer, errors included,
- * carries `Cache-Control: no-store`, but those of the re-authentication at the company SSO, which
- * carry `private, no-store` set by the gateway application before any parser. Its finish expires
- * the receipt cookie before its guards, so a refused request clears it too.
+ * challenge, sign-out, password reset, re-authentication and the desktop sign-in handoff. Every
+ * answer, errors included, carries `Cache-Control: no-store`, but those of the re-authentication at
+ * the company SSO and of the desktop handoff, which carry `private, no-store` set by the gateway
+ * application before any parser. The two SSO finishes expire the receipt cookie before their
+ * guards, so a refused request clears it too.
  * The capability owns its Identity port and imports the shared authentication and rate-limit
  * guards.
  */
@@ -80,6 +98,11 @@ function clearFederatedReceipt(_request: Request, response: Response, next: Next
     requestReauthenticationEmailCodeProvider,
     startSsoReauthenticationProvider,
     finishSsoReauthenticationProvider,
+    approveDesktopHandoffProvider,
+    startDesktopHandoffSsoApprovalProvider,
+    finishDesktopHandoffSsoApprovalProvider,
+    issueDesktopHandoffProvider,
+    redeemDesktopHandoffProvider,
     inspectSignInChallengeProvider,
     answerSignInChallengeWithAuthenticatorAppProvider,
     answerSignInChallengeWithBackupCodeProvider,
@@ -91,6 +114,8 @@ function clearFederatedReceipt(_request: Request, response: Response, next: Next
     SignInChallengeController,
     ReauthenticationController,
     SsoReauthenticationController,
+    DesktopHandoffController,
+    DesktopHandoffRedemptionController,
   ],
 })
 export class AuthRoutesModule implements NestModule {
@@ -99,8 +124,8 @@ export class AuthRoutesModule implements NestModule {
    * Method configure
    *
    * @description
-   * Applies `noStore` to the routes of the module but the SSO re-authentication ones, before
-   * their guards, and clears the receipt on the SSO re-authentication finish.
+   * Applies `noStore` to the routes of the module but the SSO re-authentication and desktop
+   * handoff ones, before their guards, and clears the receipt on the two SSO finishes.
    *
    * @param {MiddlewareConsumer} consumer - Middleware registry of NestJS.
    */
@@ -114,7 +139,9 @@ export class AuthRoutesModule implements NestModule {
         ReauthenticationController,
         SsoReauthenticationController,
       );
-    consumer.apply(clearFederatedReceipt).forRoutes(SSO_REAUTHENTICATION_ROUTES[1]);
+    consumer
+      .apply(clearFederatedReceipt)
+      .forRoutes(SSO_REAUTHENTICATION_ROUTES[1], DESKTOP_HANDOFF_SSO_FINISH_ROUTE);
   }
   // #endregion
 }

@@ -29,6 +29,7 @@ const SAML_PATH = `${PATH}/saml/callback`;
 const CONTINUATION = `${ALLOWED_ORIGIN}/auth/federated/continue`;
 const LINK_CONTINUATION = `${ALLOWED_ORIGIN}/account/security/sign-in-providers/continue`;
 const REAUTHENTICATION_CONTINUATION = `${ALLOWED_ORIGIN}/auth/reauthentication/continue`;
+const DESKTOP_APPROVAL_CONTINUATION = `${ALLOWED_ORIGIN}/auth/desktop/approve/continue`;
 const AUTHORIZATION_URL = 'https://identity-provider.example.test/authorize';
 const STATE = 'example-state-proof'.repeat(2);
 const CODE = 'example-oauth-code';
@@ -65,6 +66,7 @@ describe('federated sign-in HTTP', () => {
       FEDERATED_CONTINUATION_URL: CONTINUATION,
       FEDERATED_LINK_CONTINUATION_URL: LINK_CONTINUATION,
       FEDERATED_REAUTHENTICATION_CONTINUATION_URL: REAUTHENTICATION_CONTINUATION,
+      FEDERATED_DESKTOP_APPROVAL_CONTINUATION_URL: DESKTOP_APPROVAL_CONTINUATION,
     });
     app = await createGatewayApplication(config, log, FederatedRouteTestModule);
     Object.assign(app.get(IdentityServiceClient), identity, authority);
@@ -291,6 +293,36 @@ describe('federated sign-in HTTP', () => {
       expect(response.status).toBe(303);
       expectPublicResponse('post', SAML_PATH, response);
       expect(response.headers.location).toBe(REAUTHENTICATION_CONTINUATION);
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(response.headers['referrer-policy']).toBe('no-referrer');
+      expect(response.headers['set-cookie']).toEqual([
+        `__Host-cw_federated_receipt=${RECEIPT}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=120`,
+        '__Host-cw_federated_flow=; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=0',
+      ]);
+      expect(identity.introspect).not.toHaveBeenCalled();
+      expect(response.text).not.toContain(RECEIPT);
+    },
+  );
+
+  it.each([{ intent: undefined }, { intent: 'link' as const }, { intent: 'sign-in' as const }])(
+    'routes a SAML receipt of purpose desktop-handoff-approval to its continuation before its intent $intent',
+    async ({ intent }) => {
+      authority.completeSamlSignIn.mockResolvedValueOnce({
+        receipt: RECEIPT,
+        purpose: 'desktop-handoff-approval',
+        expiresAt: new Date(Date.now() + 240_000).toISOString(),
+        ...(intent === undefined ? {} : { intent }),
+      });
+      const response = await request(server)
+        .post(SAML_PATH)
+        .set('Origin', 'https://identity-provider.example.test')
+        .set('Cookie', `__Host-cw_federated_flow=${BINDING}; __Host-cw_session=stale-session`)
+        .type('form')
+        .send({ SAMLResponse: FORM_ASSERTION, RelayState: STATE });
+
+      expect(response.status).toBe(303);
+      expectPublicResponse('post', SAML_PATH, response);
+      expect(response.headers.location).toBe(DESKTOP_APPROVAL_CONTINUATION);
       expect(response.headers['cache-control']).toBe('private, no-store');
       expect(response.headers['referrer-policy']).toBe('no-referrer');
       expect(response.headers['set-cookie']).toEqual([
@@ -571,6 +603,35 @@ describe('federated callbacks without a link continuation', () => {
     expect(warn).toHaveBeenCalledWith(
       { purpose: 'reauthentication' },
       'federated re-authentication receipt refused: no re-authentication continuation is configured',
+    );
+    const logged = JSON.stringify([warn.mock.calls, logLines]);
+    warn.mockRestore();
+    for (const value of [RECEIPT, BINDING, STATE]) {
+      expect(logged).not.toContain(value);
+    }
+  });
+
+  it('refuses a desktop approval receipt while its continuation is unset, without the receipt cookie', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    authority.completeSamlSignIn.mockResolvedValueOnce({
+      receipt: RECEIPT,
+      purpose: 'desktop-handoff-approval',
+      expiresAt: new Date(Date.now() + 240_000).toISOString(),
+    });
+    const response = await request(server)
+      .post(SAML_PATH)
+      .set('Cookie', `__Host-cw_federated_flow=${BINDING}`)
+      .type('form')
+      .send({ SAMLResponse: FORM_ASSERTION, RelayState: STATE });
+
+    expect(response.status).toBe(422);
+    expectPublicResponse('post', SAML_PATH, response);
+    expect(response.body).toMatchObject({ code: 'auth.federated-sign-in-refused' });
+    expect(response.headers.location).toBeUndefined();
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(
+      { purpose: 'desktop-handoff-approval' },
+      'federated desktop approval receipt refused: no desktop approval continuation is configured',
     );
     const logged = JSON.stringify([warn.mock.calls, logLines]);
     warn.mockRestore();

@@ -118,6 +118,16 @@ export interface AppConfig
   readonly FEDERATED_REAUTHENTICATION_CONTINUATION_URL?: string | undefined;
 
   /**
+   * Fixed browser destination after the SAML callback of a flow started by
+   * `POST /v1/auth/desktop/handoffs/approvals/sso` (a receipt of
+   * `purpose: desktop-handoff-approval`): `<webapp origin>/auth/desktop/approve/continue`.
+   * Validated when set: it requires `FEDERATED_CONTINUATION_URL` on the same origin, since the
+   * flow returns through the SAML callback of the sign-in. Unset, the start answers
+   * `503 upstream.unavailable` before any flow is created, so no desktop approval receipt exists.
+   */
+  readonly FEDERATED_DESKTOP_APPROVAL_CONTINUATION_URL?: string | undefined;
+
+  /**
    * Property IDENTITY_SERVICE_URL
    *
    * @description
@@ -290,12 +300,14 @@ const allowedOriginsSchema: z.ZodType<readonly string[]> = z
 
 /** The continuations of the flows that return through the provider callbacks of the sign-in. */
 type ReturningContinuation =
-  'FEDERATED_LINK_CONTINUATION_URL' | 'FEDERATED_REAUTHENTICATION_CONTINUATION_URL';
+  | 'FEDERATED_LINK_CONTINUATION_URL'
+  | 'FEDERATED_REAUTHENTICATION_CONTINUATION_URL'
+  | 'FEDERATED_DESKTOP_APPROVAL_CONTINUATION_URL';
 
 /**
  * The fixed Webapp path of each federated continuation variable: the sign-in continuation, the
- * continuation of a flow that links a sign-in provider and the one of a re-authentication at the
- * company SSO.
+ * continuation of a flow that links a sign-in provider, the one of a re-authentication at the
+ * company SSO and the one of a company SSO approval of a desktop sign-in.
  */
 const CONTINUATION_PATHS: readonly (readonly [
   'FEDERATED_CONTINUATION_URL' | ReturningContinuation,
@@ -304,12 +316,14 @@ const CONTINUATION_PATHS: readonly (readonly [
   ['FEDERATED_CONTINUATION_URL', '/auth/federated/continue'],
   ['FEDERATED_LINK_CONTINUATION_URL', '/account/security/sign-in-providers/continue'],
   ['FEDERATED_REAUTHENTICATION_CONTINUATION_URL', '/auth/reauthentication/continue'],
+  ['FEDERATED_DESKTOP_APPROVAL_CONTINUATION_URL', '/auth/desktop/approve/continue'],
 ];
 
 /** The continuations that need the sign-in continuation on their origin. */
 const RETURNING_CONTINUATIONS: readonly ReturningContinuation[] = [
   'FEDERATED_LINK_CONTINUATION_URL',
   'FEDERATED_REAUTHENTICATION_CONTINUATION_URL',
+  'FEDERATED_DESKTOP_APPROVAL_CONTINUATION_URL',
 ];
 
 /**
@@ -382,6 +396,10 @@ export const appConfigSchema: z.ZodType<AppConfig> = z
       (value: unknown) => (value === '' ? undefined : value),
       z.url({ protocol: /^https?$/u }).optional(),
     ),
+    FEDERATED_DESKTOP_APPROVAL_CONTINUATION_URL: z.preprocess(
+      (value: unknown) => (value === '' ? undefined : value),
+      z.url({ protocol: /^https?$/u }).optional(),
+    ),
     IDENTITY_SERVICE_URL: serviceUrlSchema,
     ORGANIZATION_SERVICE_URL: serviceUrlSchema,
     BILLING_SERVICE_URL: serviceUrlSchema,
@@ -427,9 +445,9 @@ export const appConfigSchema: z.ZodType<AppConfig> = z
     }
   })
   .superRefine((config, context) => {
-    // A link or re-authentication flow returns through the provider callback of the sign-in,
-    // which needs the sign-in continuation; the continuations belong to one Webapp origin. The
-    // sign-in continuation alone stays valid: the link or re-authentication start then answers
+    // A link, re-authentication or desktop approval flow returns through the provider callback of
+    // the sign-in, which needs the sign-in continuation; the continuations belong to one Webapp
+    // origin. The sign-in continuation alone stays valid: the start of such a flow then answers
     // 503, so no such flow exists.
     const signIn = config.FEDERATED_CONTINUATION_URL;
     for (const variable of RETURNING_CONTINUATIONS) {
